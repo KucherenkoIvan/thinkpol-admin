@@ -39,11 +39,14 @@
 //	    chains: [us]            # optional: chains besides those the rules and presets use
 //	    overlay: true           # other devices may have paths to it (devices; default true)
 //	    tunnel: true            # it gets the rules, chains and presets (devices; default true)
+//	    exit: us                # optional: the chain of its default rule and presets
 //	paths:                      # [one end, relays..., other end]
 //	  - [device-a, server-1]
 //	  - [device-a, server-1, device-b]
 //	  - [device-a, [server-1, server-2], server-3]   # a list: used in this order
 //	  - [device-b, {fastest: [server-1, server-2]}, server-3]   # the fastest first
+//	links:                      # optional: the transports two neighbours try, in this order
+//	  - {between: [device-a, server-1], transports: [reality]}
 //	rules:                      # optional, every device's: first match wins
 //	  - domain-suffix:example.ru -> direct
 //	  - default -> chain:nl
@@ -82,8 +85,8 @@
 //     dials the server, which must have ingress on, so no device's section
 //     has the address of a server with ingress off; of two servers, the one
 //     declared first dials. The
-//     dialer's link lists all of the other node's endpoints; the dialed node
-//     gets an inbound link per transport.
+//     dialer's link lists the other node's endpoints, all or those of links; the
+//     dialed node gets an inbound link per transport of these.
 //   - Credentials: one random secret per link and transport: the dialer's
 //     credential and the listener's verifier, the same bytes (udp's shared
 //     secret, reality's 8-byte short id). The next maps keep it: see Link
@@ -96,7 +99,8 @@
 //   - Names: with a space name, each device's section holds it, the
 //     device's own name and its peers' (a node is named only to the
 //     devices that have it as a peer); servers' sections hold no names.
-//   - Rules: every device's section gets the space's rules, unless its tunnel is
+//   - Rules: every device's section gets the space's rules, with its own exit in
+//     the default one, unless its tunnel is
 //     off; then it also gets no chains, and keeps its paths to every exit.
 //   - Chains: a device gets those the rules and presets use and those its
 //     node names, and needs a path to the exit of each. Its paths to other
@@ -158,6 +162,13 @@
 // machine may have only its link's.
 //
 // One command at a time changes a space: it locks the key directory.
+//
+// The maps directory in there has what each map was built from ([History]).
+//
+// # Editing a spec
+//
+// The edits ([Spec.Rename], [Spec.SetExit] and the rest) change the lines of a
+// spec's text that they are about and keep all others, comments included.
 //
 // # A map that would cut nodes off
 //

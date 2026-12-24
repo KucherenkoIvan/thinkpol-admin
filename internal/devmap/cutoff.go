@@ -16,6 +16,8 @@ import (
 type mapShape struct {
 	Nodes map[string]nodeShape `json:"nodes"`
 	Dials []string             `json:"dials"` // "<dialer> <dialed>"
+	// Tried are the endpoints of those that don't use all that the dialed has.
+	Tried map[string][]string `json:"tried,omitempty"`
 	// Paths are those a map can travel over: between a device, which asks, and a
 	// server, which answers.
 	Paths [][]string `json:"paths"`
@@ -34,16 +36,21 @@ func (p *planner) shape() *mapShape {
 	m := &mapShape{Nodes: map[string]nodeShape{}}
 	for i, n := range p.s.Nodes {
 		ns := nodeShape{Name: n.Name, Server: n.Kind == netmap.NodeServer, IPv4: p.ipv4[i], IPv6: p.ipv6[i]}
-		for _, e := range n.Endpoints {
-			ns.Endpoints = append(ns.Endpoints, e.String())
-		}
+		ns.Endpoints = addressTexts(n.Endpoints)
 		if n.Reality != nil {
 			ns.ServerNames = n.Reality.ServerNames
 		}
 		m.Nodes[p.ids[i].String()] = ns
 	}
 	for _, l := range p.links {
-		m.Dials = append(m.Dials, p.ids[l.From].String()+" "+p.ids[l.To].String())
+		dial := p.ids[l.From].String() + " " + p.ids[l.To].String()
+		m.Dials = append(m.Dials, dial)
+		if tried := p.s.endpointsOf(l); len(tried) < len(p.s.Nodes[l.To].Endpoints) {
+			if m.Tried == nil {
+				m.Tried = map[string][]string{}
+			}
+			m.Tried[dial] = addressTexts(tried)
+		}
 	}
 	for _, path := range p.s.Paths {
 		var ids []string
@@ -55,6 +62,22 @@ func (p *planner) shape() *mapShape {
 		}
 	}
 	return m
+}
+
+func addressTexts(all []Address) []string {
+	var out []string
+	for _, a := range all {
+		out = append(out, a.String())
+	}
+	return out
+}
+
+// tried are the endpoints that from dials to at.
+func (m *mapShape) tried(from, to string) []string {
+	if some, ok := m.Tried[from+" "+to]; ok {
+		return some
+	}
+	return m.Nodes[to].Endpoints
 }
 
 func (m *mapShape) wellFormed() bool {
@@ -108,7 +131,14 @@ func (m *mapShape) breaks(next *mapShape, path []string) *change {
 			return &change{fmt.Sprintf("%s dials %s now, not the other way round", was.Name, m.Nodes[from].Name),
 				fmt.Sprintf("keep %s before %s in the spec", m.Nodes[from].Name, was.Name)}
 		}
-		same := slices.DeleteFunc(slices.Clone(was.Endpoints), func(e string) bool { return !slices.Contains(now.Endpoints, e) })
+		both := func(a, b []string) []string {
+			return slices.DeleteFunc(slices.Clone(a), func(e string) bool { return !slices.Contains(b, e) })
+		}
+		same := both(m.tried(from, to), next.tried(from, to))
+		if len(same) == 0 && len(both(was.Endpoints, now.Endpoints)) > 0 {
+			return &change{fmt.Sprintf("no transport between %s and %s stays on", m.Nodes[from].Name, was.Name),
+				"keep one that works now on, switch it off in the next map"}
+		}
 		if len(same) == 0 {
 			return &change{was.Name + "'s address changes", "keep the old address too, remove it in the next map"}
 		}
@@ -153,12 +183,13 @@ func (m *mapShape) groups(works func(path []string) bool) map[string]string {
 	return group
 }
 
-type cutNode struct{ name, reason, instead string }
+// CutNode is one that a map cuts off, why, and what to do instead.
+type CutNode struct{ Name, Reason, instead string }
 
 // cutOff returns the nodes, of those in both maps, that next would separate from
 // the others: neither next nor the map after it could reach them through the
 // network. Those that nothing reached before either aren't among them.
-func (m *mapShape) cutOff(next *mapShape, order []string) []cutNode {
+func (m *mapShape) cutOff(next *mapShape, order []string) []CutNode {
 	was := m.groups(func([]string) bool { return true })
 	now := m.groups(func(path []string) bool { return m.breaks(next, path) == nil })
 	order = slices.DeleteFunc(slices.Clone(order), func(id string) bool { return now[id] == "" })
@@ -176,7 +207,7 @@ func (m *mapShape) cutOff(next *mapShape, order []string) []cutNode {
 			network[was[id]] = g
 		}
 	}
-	var cut []cutNode
+	var cut []CutNode
 	for _, id := range order {
 		alone := !slices.ContainsFunc(m.Paths, func(p []string) bool { return otherEnd(p, id) != "" })
 		if alone || now[id] == network[was[id]] {
@@ -187,8 +218,8 @@ func (m *mapShape) cutOff(next *mapShape, order []string) []cutNode {
 	return cut
 }
 
-func (m *mapShape) explain(next *mapShape, now map[string]string, id string) cutNode {
-	c := cutNode{name: m.Nodes[id].Name, reason: "it is connected only through others that this map cuts off",
+func (m *mapShape) explain(next *mapShape, now map[string]string, id string) CutNode {
+	c := CutNode{Name: m.Nodes[id].Name, Reason: "it is connected only through others that this map cuts off",
 		instead: "do what is said for those, and it stays connected too"}
 	var servers []string
 	var why *change
@@ -207,9 +238,9 @@ func (m *mapShape) explain(next *mapShape, now map[string]string, id string) cut
 	if why == nil {
 		return c
 	}
-	c.reason, c.instead = why.what, why.instead
+	c.Reason, c.instead = why.what, why.instead
 	if !m.Nodes[id].Server && len(servers) == 1 {
-		c.reason = servers[0] + " is its only server, and " + c.reason
+		c.Reason = servers[0] + " is its only server, and " + c.Reason
 	}
 	return c
 }
@@ -225,15 +256,15 @@ func otherEnd(path []string, id string) string {
 	return ""
 }
 
-func cutOffError(cut []cutNode) error {
+func cutOffError(cut []CutNode) error {
 	width := 0
 	for _, c := range cut {
-		width = max(width, len(c.name))
+		width = max(width, len(c.Name))
 	}
 	var b strings.Builder
 	b.WriteString("this map would cut off:\n")
 	for _, c := range cut {
-		fmt.Fprintf(&b, "  %-*s   %s\n", width, c.name, c.reason)
+		fmt.Fprintf(&b, "  %-*s   %s\n", width, c.Name, c.Reason)
 		fmt.Fprintf(&b, "  %-*s   %s\n", width, "", c.instead)
 	}
 	b.WriteString("no map was written; tpol-admin map build -force writes it, and they need it by hand then")

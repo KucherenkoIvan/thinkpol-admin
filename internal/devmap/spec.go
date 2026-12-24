@@ -43,9 +43,17 @@ type Spec struct {
 	Rules   []netmap.Rule
 	Chains  []Chain
 	Presets netmap.RulePresets
+	Orders  []Order
 	// Lists all go into the map's header, and into the sections of the nodes
 	// that name them.
 	Lists []List
+}
+
+// Order is of the transports that the link between two nodes tries; it leaves
+// out those that are off.
+type Order struct {
+	Between    [2]int
+	Transports []string
 }
 
 type Chain struct {
@@ -85,6 +93,9 @@ type Node struct {
 	// OverlayOff: no other device has a path to this one. TunnelOff: it gets no
 	// rules, chains and presets.
 	OverlayOff, TunnelOff bool
+	// Exit is the chain that stands in for the default rule's and the presets';
+	// empty: theirs.
+	Exit string
 	// LinkMTU is the MTU of the network under the node's links in IPv6
 	// terms (the largest IPv6 packet it carries: an IPv4 path MTU plus
 	// 20); 0 when not written. Only datagram transports (udp) budget on it.
@@ -114,6 +125,8 @@ func (a Address) String() string { return a.Transport + "://" + a.AddrPort.Strin
 
 // Path's ends are WireGuard peers of each other; the nodes in between relay.
 type Path struct {
+	// Line is its index in the spec's list: one with lists of nodes makes several.
+	Line int
 	// Nodes are indexes into Spec.Nodes; Hops are where each was written.
 	Nodes []int
 	Hops  []Pos
@@ -193,6 +206,24 @@ type rawSpec struct {
 	Rules   []scalar   `yaml:"rules"`
 	Chains  []rawChain `yaml:"chains"`
 	Presets rawPresets `yaml:"presets"`
+	Links   []rawOrder `yaml:"links"`
+}
+
+type rawOrder struct {
+	pos        Pos
+	Between    []scalar `yaml:"between"`
+	Transports []scalar `yaml:"transports"`
+}
+
+func (o *rawOrder) UnmarshalYAML(node ast.Node) error {
+	type fields rawOrder // without this method
+	var f fields
+	if err := yaml.NodeToValue(node, &f, yaml.Strict()); err != nil {
+		return err
+	}
+	*o = rawOrder(f)
+	o.pos = posOf(node)
+	return nil
 }
 
 type rawChain struct {
@@ -245,6 +276,7 @@ type rawNode struct {
 	Chains    []scalar    `yaml:"chains"`
 	Overlay   scalar      `yaml:"overlay"`
 	Tunnel    scalar      `yaml:"tunnel"`
+	Exit      scalar      `yaml:"exit"`
 	LinkMTU   scalar      `yaml:"link_mtu"`
 }
 
@@ -439,6 +471,7 @@ func (c *checker) spec(raw *rawSpec) *Spec {
 		s.Nodes = append(s.Nodes, n)
 	}
 	c.paths(s, raw.Paths, byName)
+	c.orders(s, raw.Links, byName)
 	c.spaceName(s, raw)
 	c.rules(s, raw, byName, listByName)
 	c.presets(s, raw, listByName)
@@ -470,6 +503,19 @@ func (c *checker) rules(s *Spec, raw *rawSpec, byName, listByName map[string]int
 			continue
 		}
 		n.Chains = c.nodeRefs(n.Name, "chain", rn.Chains, chains)
+		if v := rn.Exit; v.set() {
+			switch name, ok := c.value(v); {
+			case !ok:
+			case n.Kind == netmap.NodeServer:
+				c.errorf(v.pos, "%s: a server has no exit setting: it is a device's", n.Name)
+			case n.TunnelOff:
+				c.errorf(v.pos, "%s: an exit with tunnel: false", n.Name)
+			case !hasKey(chains, name):
+				c.errorf(v.pos, "%s: unknown chain %q (declare it under chains)", n.Name, name)
+			default:
+				n.Exit = name
+			}
+		}
 	}
 	for _, v := range raw.Rules {
 		text, ok := c.value(v)
@@ -891,7 +937,7 @@ func parseAddress(text string) (Address, error) {
 // members first: the order each hop's members are used in.
 func (c *checker) paths(s *Spec, raw []rawPath, byName map[string]int) {
 	seen := map[string]Pos{}
-	for _, rp := range raw {
+	for line, rp := range raw {
 		if len(rp.hops) < 2 {
 			c.errorf(rp.pos, "a path needs at least two nodes, its two ends")
 			continue
@@ -902,7 +948,7 @@ func (c *checker) paths(s *Spec, raw []rawPath, byName map[string]int) {
 		}
 		var paths []Path
 		for _, p := range combinations(hops) {
-			p.Pos, p.Fastest = rp.pos, rp.hops[1].fastest
+			p.Pos, p.Fastest, p.Line = rp.pos, rp.hops[1].fastest, line
 			reversed := slices.Clone(p.Nodes)
 			slices.Reverse(reversed)
 			key, reverse := fmt.Sprint(p.Nodes), fmt.Sprint(reversed)
@@ -922,6 +968,75 @@ func (c *checker) paths(s *Spec, raw []rawPath, byName map[string]int) {
 			s.Paths = append(s.Paths, paths...)
 		}
 	}
+}
+
+func (c *checker) orders(s *Spec, raw []rawOrder, byName map[string]int) {
+	links, _ := Links(s) // Plan reports what is wrong with them
+	seen := map[Link]bool{}
+	for _, ro := range raw {
+		nodes := c.nodeRefs("links", "node", ro.Between, byName)
+		if len(nodes) != 2 {
+			c.errorf(ro.pos, "links: between is two nodes, e.g. [device-a, server-1]")
+			continue
+		}
+		i := slices.IndexFunc(links, func(l Link) bool { return l == Link{nodes[0], nodes[1]} || l == Link{nodes[1], nodes[0]} })
+		if i < 0 {
+			c.errorf(ro.pos, "links: %s and %s aren't neighbours on a path", s.Nodes[nodes[0]].Name, s.Nodes[nodes[1]].Name)
+			continue
+		}
+		if seen[links[i]] {
+			c.errorf(ro.pos, "links: %s and %s are there twice", s.Nodes[nodes[0]].Name, s.Nodes[nodes[1]].Name)
+		}
+		seen[links[i]] = true
+		dialed, o := s.Nodes[links[i].To], Order{Between: [2]int(nodes)}
+		for _, v := range ro.Transports {
+			switch name, ok := c.value(v); {
+			case !ok:
+			case !slices.Contains(dialed.transports(), name):
+				c.errorf(v.pos, "links: %s has no %s endpoint", dialed.Name, name)
+			case slices.Contains(o.Transports, name):
+				c.errorf(v.pos, "links: %s is there twice", name)
+			default:
+				o.Transports = append(o.Transports, name)
+			}
+		}
+		if len(ro.Transports) == 0 {
+			c.errorf(ro.pos, "links: transports is missing: the ones to use, in this order")
+		}
+		s.Orders = append(s.Orders, o)
+	}
+}
+
+// transports are those of the endpoints, in their order.
+func (n Node) transports() []string {
+	var all []string
+	for _, e := range n.Endpoints {
+		if !slices.Contains(all, e.Transport) {
+			all = append(all, e.Transport)
+		}
+	}
+	return all
+}
+
+// TransportsOf are those a link tries, in this order.
+func (s *Spec) TransportsOf(l Link) []string {
+	for _, o := range s.Orders {
+		if o.Between == [2]int{l.From, l.To} || o.Between == [2]int{l.To, l.From} {
+			return o.Transports
+		}
+	}
+	return s.Nodes[l.To].transports()
+}
+
+// endpointsOf are what a link's dialer tries, in this order.
+func (s *Spec) endpointsOf(l Link) []Address {
+	order, out := s.TransportsOf(l), slices.Clone(s.Nodes[l.To].Endpoints)
+	if slices.Equal(order, s.Nodes[l.To].transports()) {
+		return out
+	}
+	out = slices.DeleteFunc(out, func(a Address) bool { return !slices.Contains(order, a.Transport) })
+	slices.SortStableFunc(out, func(a, b Address) int { return slices.Index(order, a.Transport) - slices.Index(order, b.Transport) })
+	return out
 }
 
 // member is a node of a hop, by its index in Spec.Nodes.

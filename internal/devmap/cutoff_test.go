@@ -84,6 +84,8 @@ func TestAMapThatCutsNodesOff(t *testing.T) {
 		{"reality: the old name goes at once", strings.Replace(realityOnlySpec, "[www.example.net]", "[www.example.net, www.example.com]", 1), []string{"[www.example.net, www.example.com]", "[www.example.com]"}, []string{"a", "b"}, "s"},
 		{"a path between two servers carries nothing", cutSpec + "  - [s1, s2]\n", []string{"  - [a, s2]\n", ""}, []string{"s2", "phone"}, "s2"},
 		{"reality beside udp: another name", strings.Replace(realityOnlySpec, "[reality:", "[udp://192.0.2.1:4500, reality:", 1), []string{"[www.example.net]", "[www.example.com]"}, nil, ""},
+		{"a transport of a link goes", pairSpec, []string{"paths:", "links: [{between: [s, a], transports: [udp]}]\npaths:"}, nil, ""},
+		{"a link turns to the other transport", pairSpec + "links: [{between: [a, s], transports: [udp]}]\n", []string{"[udp]", "[reality]"}, []string{"a"}, "transport"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			b := newBuilder(t)
@@ -93,7 +95,18 @@ func TestAMapThatCutsNodesOff(t *testing.T) {
 			}
 			mapBefore, file := readFile(t, b.opts.Out), b.file()
 			b.spec(strings.NewReplacer(tt.replace...).Replace(tt.spec))
-			_, err := b.at(day0.Add(day), false, false)
+			ahead, err := LookAhead(b.f.spec, b.f.keys, b.opts.KeysDir, day0.Add(day))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var foreseen []string
+			for _, c := range ahead.CutOff {
+				foreseen = append(foreseen, c.Name)
+			}
+			if !slices.Equal(foreseen, tt.cut) {
+				t.Errorf("foreseen %v, want %v", foreseen, tt.cut)
+			}
+			_, err = b.at(day0.Add(day), false, false)
 			if got := refused(t, err); !slices.Equal(got, tt.cut) {
 				t.Fatalf("cut off %v, want %v: %v", got, tt.cut, err)
 			}

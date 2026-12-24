@@ -1,0 +1,230 @@
+package devmap
+
+import (
+	"net/netip"
+	"slices"
+	"strings"
+	"testing"
+)
+
+const editSpec = `# дом
+space: {name: home}
+lists:
+- {name: ru, file: ru.geoip}
+
+nodes:
+  - name: server-1   # the way in
+    kind: server
+    endpoints: ["udp://${ADDR}:4500", 'reality://${ADDR}:443'] # both
+    reality: {target: 192.0.2.80:443, server_names: [www.example.net]}
+    ingress: true
+    relay: true
+    egress: true
+  # hidden
+  - {name: server-2, kind: server, endpoints: ["udp://[2001:db8::2]:4500"], relay: true, ingress: true}
+  - {name: server-3, kind: server, endpoints: ["udp://203.0.113.3:4500"], egress: true}
+  - name: "laptop"
+    kind: device
+    lists: [ru]
+  - name: phone
+    kind: device
+    lists:
+      - ru
+
+# who reaches whom
+paths:
+  - [laptop, server-1]
+  - [laptop, [server-1, server-2], server-3]  # два пути
+  - - phone
+    - server-1
+  - [phone, {fastest: [server-1, server-2]}, server-3]
+  - [laptop, server-1, phone]
+rules:
+  - geoip:ru -> direct
+  - domain-suffix:example.com -> chain:nl # work
+  - default -> chain:nl
+chains:
+  - {name: nl, exit: server-3}
+# the end`
+
+func editFixture(t *testing.T) *Spec {
+	t.Helper()
+	return newFixture(t, "spec.yaml", []byte(editSpec), map[string]string{"ADDR": "192.0.2.10"}).spec
+}
+
+// diff is the lines that went and those that came.
+func diff(was, now string) string {
+	a, b := strings.Split(was, "\n"), strings.Split(now, "\n")
+	var out []string
+	for i, text := range [][]string{a, b} {
+		for _, line := range text {
+			if !slices.Contains([][]string{b, a}[i], line) {
+				out = append(out, "-+"[i:i+1]+strings.TrimPrefix(line, "  "))
+			}
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+func ap(s string) netip.AddrPort { return netip.MustParseAddrPort(s) }
+
+func TestAnEditChangesOnlyItsLines(t *testing.T) {
+	type result = func(s *Spec) (*Spec, error)
+	moved := []Address{{"udp", ap("192.0.2.11:4500")}, {"reality", ap("192.0.2.11:443")}}
+	for name, test := range map[string]struct {
+		edit result
+		want string
+	}{
+		"a name": {func(s *Spec) (*Spec, error) { return s.Rename("server-1", "relay") }, `
+-- name: server-1   # the way in
+-- [laptop, server-1]
+-- [laptop, [server-1, server-2], server-3]  # два пути
+-  - server-1
+-- [phone, {fastest: [server-1, server-2]}, server-3]
+-- [laptop, server-1, phone]
++- name: relay   # the way in
++- [laptop, relay]
++- [laptop, [relay, server-2], server-3]  # два пути
++  - relay
++- [phone, {fastest: [relay, server-2]}, server-3]
++- [laptop, relay, phone]`},
+		"a quoted name": {func(s *Spec) (*Spec, error) { return s.Rename("phone", "mine") }, `
+-- name: phone
+-- - phone
+-- [phone, {fastest: [server-1, server-2]}, server-3]
+-- [laptop, server-1, phone]
++- name: mine
++- - mine
++- [mine, {fastest: [server-1, server-2]}, server-3]
++- [laptop, server-1, mine]`},
+		"an exit goes": {func(s *Spec) (*Spec, error) { return s.Remove("server-3") }, `
+-- {name: server-3, kind: server, endpoints: ["udp://203.0.113.3:4500"], egress: true}
+-- [laptop, [server-1, server-2], server-3]  # два пути
+-- [phone, {fastest: [server-1, server-2]}, server-3]
+-- domain-suffix:example.com -> chain:nl # work
+-- default -> chain:nl
+-- {name: nl, exit: server-3}
++- default -> direct`},
+		"a relay in lists goes": {func(s *Spec) (*Spec, error) { return s.Remove("server-2") }, `
+-- {name: server-2, kind: server, endpoints: ["udp://[2001:db8::2]:4500"], relay: true, ingress: true}
+-- [laptop, [server-1, server-2], server-3]  # два пути
+-- [phone, {fastest: [server-1, server-2]}, server-3]
++- [laptop, [server-1], server-3]  # два пути
++- [phone, {fastest: [server-1]}, server-3]`},
+		"another exit": {func(s *Spec) (*Spec, error) { return s.SetExit("phone", "server-1") }, `
++  exit: server-1
++- name: server-1
++  exit: server-1`},
+		"the exit it has":  {func(s *Spec) (*Spec, error) { return s.SetExit("phone", "server-3") }, ""},
+		"no exit":          {func(s *Spec) (*Spec, error) { return s.SetExit("phone", "") }, "+  tunnel: false"},
+		"a site":           {func(s *Spec) (*Spec, error) { return s.SetSite("example.org", "server-3") }, "+- domain-suffix:example.org -> chain:nl"},
+		"no site":          {func(s *Spec) (*Spec, error) { return s.SetSite("example.com", "") }, "-- domain-suffix:example.com -> chain:nl # work"},
+		"no talk":          {func(s *Spec) (*Spec, error) { return s.SetTalk("phone", "laptop", false) }, "-- [laptop, server-1, phone]"},
+		"a second server":  {func(s *Spec) (*Spec, error) { return s.Link("phone", "server-2") }, "+- [phone, server-2]\n+- [phone, server-2, laptop]"},
+		"a link of a list": {func(s *Spec) (*Spec, error) { return s.Unlink("laptop", "server-2") }, "-- [laptop, [server-1, server-2], server-3]  # два пути\n+- [laptop, [server-1], server-3]  # два пути"},
+		"transports": {func(s *Spec) (*Spec, error) { return s.SetTransports("laptop", "server-1", []string{"reality"}) }, `
++links:
++- between: [laptop, server-1]
++  transports: [reality]`},
+		"an address": {func(s *Spec) (*Spec, error) { return s.SetEndpoints("server-1", moved) }, `
+-  endpoints: ["udp://${ADDR}:4500", 'reality://${ADDR}:443'] # both
++  endpoints: ["udp://192.0.2.11:4500", 'reality://192.0.2.11:443'] # both`},
+		"an address beside the old one": {func(s *Spec) (*Spec, error) {
+			return s.SetEndpoints("server-1", slices.Concat(moved, s.Nodes[0].Endpoints))
+		}, `
+-  endpoints: ["udp://${ADDR}:4500", 'reality://${ADDR}:443'] # both
++  endpoints: [udp://192.0.2.11:4500, reality://192.0.2.11:443, "udp://${ADDR}:4500", 'reality://${ADDR}:443'] # both`},
+		"a server copied back": {func(s *Spec) (*Spec, error) {
+			without, err := s.Remove("server-1")
+			if err != nil {
+				return nil, err
+			}
+			return without.CopyNode(s, "server-1")
+		}, `
+-- [laptop, server-1]
+-- [laptop, [server-1, server-2], server-3]  # два пути
+-- - phone
+-  - server-1
+-- [phone, {fastest: [server-1, server-2]}, server-3]
+-- [laptop, server-1, phone]
++- [laptop, [server-2], server-3]  # два пути
++- [phone, {fastest: [server-2]}, server-3]`},
+	} {
+		s := editFixture(t)
+		out, err := test.edit(s)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+		} else if got := diff(s.Source, out.Source); got != strings.TrimPrefix(test.want, "\n") {
+			t.Errorf("%s:\n%s", name, got)
+		}
+	}
+}
+
+// What the canvas writes in turn, the builder takes, and it can be undone.
+func TestEditsOfWhatEditsWrote(t *testing.T) {
+	s := editFixture(t)
+	step := func(out *Spec, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		s = out
+	}
+	step(s.SetTransports("phone", "server-1", []string{"reality", "udp"}))
+	step(s.SetTransports("phone", "server-1", []string{"udp"}))
+	step(s.Rename("phone", "mobile"))
+	step(s.SetExit("mobile", "server-1"))
+	step(s.SetSite("example.com", "server-1"))
+	step(s.SetExit("mobile", ""))
+	step(s.SetTalk("laptop", "mobile", false))
+	f := newFixture(t, "spec.yaml", []byte(s.Source), s.Vars)
+	_, sections, _ := f.sections(t, 1)
+	if got := sections["mobile"]; len(got.Rules) > 0 || len(got.Links) != 2 || len(got.Links[0].Endpoints) != 1 || got.Links[0].Endpoints[0].Transport != "udp" {
+		t.Errorf("%+v", got)
+	}
+	step(s.SetTransports("server-1", "mobile", []string{"udp", "reality"}))
+	step(s.SetExit("mobile", "server-3"))
+	step(s.Rename("mobile", "phone"))
+	step(s.SetTalk("phone", "laptop", true))
+	step(s.SetSite("example.com", "server-3"))
+	want := `-- [laptop, server-1, phone]
++- [phone, server-1, laptop]
++- [phone, server-2, laptop]
++- name: server-1
++  exit: server-1
++links:`
+	if got := diff(editSpec, s.Source); got != want {
+		t.Error(got)
+	}
+}
+
+func TestAnExitOfItsOwn(t *testing.T) {
+	s, err := editFixture(t).SetExit("phone", "server-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, sections, _ := newFixture(t, "spec.yaml", []byte(s.Source), s.Vars).sections(t, 1)
+	last := func(name string) string { r := sections[name].Rules; return r[len(r)-1].String() }
+	if last("phone") != "default -> chain:server-1" || last("laptop") != "default -> chain:nl" || sections["phone"].Presets.Chain != "server-1" {
+		t.Errorf("phone %s, laptop %s", last("phone"), last("laptop"))
+	}
+	for _, chain := range sections["laptop"].Chains {
+		if chain.Name != "nl" {
+			t.Errorf("laptop knows of the chain %s", chain.Name)
+		}
+	}
+	out, _, err := s.AddDevice(Device{Name: "tablet", Server: "server-2", Tunnel: true, Exit: "server-2"})
+	if err == nil {
+		t.Errorf("server-2 is no exit: %s", diff(s.Source, out.Source))
+	}
+	if s, _, err = s.AddDevice(Device{Name: "tablet", Server: "server-1", Tunnel: true, Exit: "server-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if n := s.Nodes[s.node("tablet")]; s.ExitOf(n) != "server-1" {
+		t.Errorf("%+v", n)
+	}
+	f := newFixture(t, "spec.yaml", []byte(s.Source), s.Vars)
+	if _, _, err := Plan(f.spec, f.keys, 1, nil); err != nil {
+		t.Error(err)
+	}
+}
