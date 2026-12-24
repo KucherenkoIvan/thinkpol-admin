@@ -24,7 +24,7 @@ The folder is the one the commands below work in: `spec.yaml`, `keys/`, `map.bin
 - Everything else waits as a list of changes under **Publish**, with who has to reconnect and who would be cut off. Each line can be taken back. Publish builds the next map and gives it to thinkpol. An earlier map can be restored from the list of maps.
 - Undo and Redo work until a map is published or a link is made. They survive a restart.
 
-An edit is written into `spec.yaml` at once, and only the lines it is about: comments, order and what the canvas doesn't show stay. The spec may be edited by hand as well, also while the app runs; the canvas follows, and Undo starts anew. A server is added by hand. Cards' places and the history are in `tpol-admin.db` beside the spec.
+An edit is written into `spec.yaml` at once, and only the lines it is about: comments, order and what the canvas doesn't show stay. A device given another exit keeps its link to the old one, which the spec then says with `chains:`. The spec may be edited by hand as well, also while the app runs; the canvas follows, and Undo starts anew. A server is added by hand. Cards' places and the history are in `tpol-admin.db` beside the spec.
 
 | Key | |
 |---|---|
