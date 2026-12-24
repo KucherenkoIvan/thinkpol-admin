@@ -10,11 +10,12 @@ export const heightOf = (node: NodeView) => (node.invite === 'opened' ? CARD.ask
 
 export const middle = (p: Point & { height: number }): Point => ({ x: p.x + CARD.width / 2, y: p.y + p.height / 2 })
 
+// side is the one a link leaves a card by. From the top or bottom to a card
+// beside it, a steep link would run behind the cards in between.
 function side(from: Point, to: Point) {
   const dx = to.x - from.x
-  const dy = to.y - from.y
-  if (Math.abs(dx) * 0.55 > Math.abs(dy)) return dx > 0 ? 'right' : 'left'
-  return dy > 0 ? 'bottom' : 'top'
+  if (Math.abs(dx) > CARD.width) return dx > 0 ? 'right' : 'left'
+  return to.y > from.y ? 'bottom' : 'top'
 }
 
 // linkEnds spreads the links along the sides of the cards they come to, in the

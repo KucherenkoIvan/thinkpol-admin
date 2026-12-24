@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { after, describe, test } from 'node:test'
 import { chromium } from 'playwright-core'
+import { linkEnds } from '../src/drawing.ts'
 
 const bin = (name) => new URL(`../../bin/${name}`, import.meta.url).pathname
 const chrome = await chromium.launch({ channel: 'chrome' })
@@ -97,6 +98,17 @@ function owner(page, app) {
     },
   }
 }
+
+test('a link runs behind no other card, however far down its device is', () => {
+  const devices = [0, 1, 2, 3, 4, 5].map((i) => [`device-${i}`, { x: 0, y: i * 104, height: 54 }])
+  const places = new Map([...devices, ['server', { x: 352, y: 0, height: 54 }]])
+  const links = devices.map(([id]) => ({ id: `${id}~server`, from: id, to: 'server' }))
+  const ends = linkEnds(links, places)
+  for (const { id, from } of links) {
+    assert.equal(ends.get(`${id} ${from}`).x, 212) // its right side
+    assert.equal(ends.get(`${id} server`).x, 352)
+  }
+})
 
 describe('the page', { concurrency: 3 }, () => {
   scenario('a machine joins, its exit is set, undone, taken back; a restart keeps it all', async (o, restart) => {
