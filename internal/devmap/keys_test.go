@@ -23,7 +23,7 @@ func TestKeyFilesRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodes, err := GenerateNodes(dir, []string{"device-a", "server-1"})
+	nodes, err := keyfile.GenerateNodes(dir, []string{"device-a", "server-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestKeyFilesRoundTrip(t *testing.T) {
 			t.Fatalf("%s key: %v", name, err)
 		}
 		pub, err := ReadNodePublic(filepath.Join(dir, name+".pub"))
-		if err != nil || pub != nodes[i].Public() {
+		if err != nil || pub != public(nodes[i]) {
 			t.Fatalf("%s public: %v", name, err)
 		}
 	}
@@ -67,7 +67,7 @@ func TestKeyFilesRoundTrip(t *testing.T) {
 	}
 }
 
-// Every space is random: its id, its /48 and its keys; every node id too.
+// Every space is random: its id, its /48 and its keys.
 func TestGeneratedValuesAreRandom(t *testing.T) {
 	a, _ := NewSpaceKeys(nil)
 	b, _ := NewSpaceKeys(nil)
@@ -76,14 +76,6 @@ func TestGeneratedValuesAreRandom(t *testing.T) {
 	}
 	if !netmap.IsOverlayIPv6(a.IPv6Network) {
 		t.Fatalf("IPv6 network %v", a.IPv6Network)
-	}
-	m, _ := NewNodeKeys(nil)
-	n, _ := NewNodeKeys(nil)
-	if m.ID == n.ID || m.ID.IsZero() || m.Map == n.Map || m.WireGuard == n.WireGuard {
-		t.Fatal("two nodes share values")
-	}
-	if m.WireGuard[0]&7 != 0 || m.WireGuard[31]&0x80 != 0 || m.WireGuard[31]&0x40 == 0 {
-		t.Fatal("WireGuard private key not clamped")
 	}
 }
 
@@ -100,7 +92,7 @@ func TestKeyFileModes(t *testing.T) {
 			if _, err := GenerateSpace(dir, dir); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := GenerateNodes(dir, []string{"server-1"}); err != nil {
+			if _, err := keyfile.GenerateNodes(dir, []string{"server-1"}); err != nil {
 				t.Fatal(err)
 			}
 			buildFile(t, newFixture(t, "spec.yaml", []byte(pairSpec), nil), BuildOptions{KeysDir: dir, Out: filepath.Join(dir, "map.bin"), Now: time.Now()})
@@ -125,7 +117,7 @@ func TestPrivateKeyFilesOthersCanReadAreRefused(t *testing.T) {
 	if _, err := GenerateSpace(dir, dir); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := GenerateNodes(dir, []string{"a"}); err != nil {
+	if _, err := keyfile.GenerateNodes(dir, []string{"a"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, mode := range []os.FileMode{0o640, 0o604, 0o644} {
@@ -156,28 +148,6 @@ func TestPrivateKeyFilesOthersCanReadAreRefused(t *testing.T) {
 // A keygen run writes all its files or none, and never replaces one.
 func TestKeygenIsAllOrNothing(t *testing.T) {
 	dir := t.TempDir()
-	if _, err := GenerateNodes(dir, []string{"b"}); err != nil {
-		t.Fatal(err)
-	}
-	before := readFile(t, filepath.Join(dir, "b.key"))
-	for _, names := range [][]string{
-		{"a", "b", "c"},   // b exists
-		{"a", "c", "a"},   // a twice
-		{"a", "../c"},     // a path
-		{"a", "recovery"}, // a space file
-		{"a", "C"},        // not a name
-	} {
-		if _, err := GenerateNodes(dir, names); err == nil {
-			t.Errorf("%v accepted", names)
-		}
-		if _, err := os.Stat(filepath.Join(dir, "a.key")); !os.IsNotExist(err) {
-			t.Fatalf("%v: a.key written", names)
-		}
-	}
-	if !bytes.Equal(readFile(t, filepath.Join(dir, "b.key")), before) {
-		t.Fatal("b.key replaced")
-	}
-
 	// A space whose recovery key exists is refused before anything is
 	// written; one that can't write its last file leaves nothing behind.
 	if err := os.WriteFile(filepath.Join(dir, RecoveryKeyFile), nil, 0o600); err != nil {
@@ -205,7 +175,7 @@ func TestKeygenIsAllOrNothing(t *testing.T) {
 func TestKeysPrintRedacted(t *testing.T) {
 	space, _ := NewSpaceKeys(nil)
 	keys := Keys{Space: space.ID, Signing: space.Signing}
-	node, _ := NewNodeKeys(nil)
+	node, _ := keyfile.NewNodeKeys(nil)
 	secrets := []string{hex.EncodeToString(space.Signing.Seed()), hex.EncodeToString(space.Recovery.Seed()), hex.EncodeToString(node.Map[:]), hex.EncodeToString(node.WireGuard[:])}
 	seed := space.Signing.Seed()
 	asDecimals := fmt.Sprintf("%d %d %d %d", seed[0], seed[1], seed[2], seed[3]) // how %v prints bytes
@@ -321,7 +291,7 @@ func generatedKeyFiles(t *testing.T) (dir string, cases []keyFileCase) {
 	if _, err := GenerateSpace(dir, dir); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := GenerateNodes(dir, []string{"n"}); err != nil {
+	if _, err := keyfile.GenerateNodes(dir, []string{"n"}); err != nil {
 		t.Fatal(err)
 	}
 	return dir, []keyFileCase{

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KucherenkoIvan/thinkpol-vpn/keyfile"
 	"github.com/KucherenkoIvan/thinkpol-vpn/lists"
 	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
 )
@@ -15,7 +16,7 @@ import (
 type fixture struct {
 	spec  *Spec
 	space SpaceKeys
-	nodes map[string]NodeKeys
+	nodes map[string]keyfile.NodeKeys
 	keys  Keys
 }
 
@@ -33,15 +34,15 @@ func newFixture(t *testing.T, file string, data []byte, vars map[string]string) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := fixture{spec: s, space: space, nodes: map[string]NodeKeys{}}
+	f := fixture{spec: s, space: space, nodes: map[string]keyfile.NodeKeys{}}
 	f.keys = Keys{Space: space.ID, IPv6Network: space.IPv6Network, Signing: space.Signing, RecoveryKey: space.Trust().RecoveryKey, Nodes: map[string]NodePublic{}}
 	for _, n := range s.Nodes {
-		k, err := NewNodeKeys(random)
+		k, err := keyfile.NewNodeKeys(random)
 		if err != nil {
 			t.Fatal(err)
 		}
 		f.nodes[n.Name] = k
-		f.keys.Nodes[n.Name] = k.Public()
+		f.keys.Nodes[n.Name] = public(k)
 	}
 	return f
 }
@@ -99,4 +100,8 @@ func testList(path string) ([]byte, error) {
 	}
 	set, _ := b.Build()
 	return set.Blob(), nil
+}
+
+func public(k keyfile.NodeKeys) NodePublic {
+	return NodePublic{ID: k.ID, Map: k.Map.Public(), WireGuard: k.WireGuard.Public()}
 }

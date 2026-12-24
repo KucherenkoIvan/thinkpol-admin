@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/KucherenkoIvan/thinkpol-vpn/keyfile"
 	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
 )
 
@@ -97,7 +98,7 @@ func TestSpecErrorsNameTheirLocation(t *testing.T) {
 			[]string{"spec.yaml:5:9: s has ingress off, so d can't connect to it", "spec.yaml:6:6: s has ingress off, so d can't connect to it"}},
 		{"space name not a label", "space:\n  name: Home\n" + nodes, []string{`spec.yaml:2:9: space name "Home"`}},
 		// Node names are overlay names, checked once (netmap.CheckLabel,
-		// by CheckName): a name no overlay name can take is refused with
+		// by keyfile.CheckName): a name no overlay name can take is refused with
 		// or without a space name.
 		{"node name with a trailing dash", "nodes:\n  - name: d-\n    kind: device\n", []string{"spec.yaml:2:11: node name \"d-\""}},
 		{"rule unparsable", nodes + "rules:\n  - everything -> direct\n", []string{"spec.yaml:8:5: rule:"}},
@@ -273,11 +274,11 @@ func TestReadLists(t *testing.T) {
 	}
 	f := fixture{spec: s}
 	f.space, _ = NewSpaceKeys(nil)
-	f.nodes = map[string]NodeKeys{}
+	f.nodes = map[string]keyfile.NodeKeys{}
 	f.keys = Keys{Space: f.space.ID, IPv6Network: f.space.IPv6Network, Signing: f.space.Signing, RecoveryKey: f.space.Trust().RecoveryKey, Nodes: map[string]NodePublic{}}
 	for _, n := range s.Nodes {
-		k, _ := NewNodeKeys(nil)
-		f.nodes[n.Name], f.keys.Nodes[n.Name] = k, k.Public()
+		k, _ := keyfile.NewNodeKeys(nil)
+		f.nodes[n.Name], f.keys.Nodes[n.Name] = k, public(k)
 	}
 	m, secs, _ := f.sections(t, 1)
 	if h := m.Header().Blobs; len(h) != 2 || h[0].Name != "" || h[0] != unnamed(s.Lists[0].Ref) || h[1] != unnamed(s.Lists[1].Ref) {

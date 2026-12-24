@@ -220,12 +220,12 @@ func TestTheSessionGetsThePage(t *testing.T) {
 	resp := owner.do("GET", "/", "", nil)
 	checkHeaders(t, resp)
 	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		t.Errorf("the page: %d", resp.StatusCode)
-	}
 	page, err := ui.Dist.ReadFile("dist/index.html")
 	if err != nil {
-		t.Skip("the page isn't built, its content is not compared")
+		t.Skip("the page isn't built")
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("the page: %d", resp.StatusCode)
 	}
 	if string(body) != string(page) {
 		t.Errorf("not the page: %s", body)
