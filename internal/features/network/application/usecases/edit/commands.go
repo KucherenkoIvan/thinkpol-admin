@@ -128,20 +128,27 @@ func (c *Commands) invite(ctx context.Context, device, server domain.Node) error
 	if invite == nil {
 		return err
 	}
-	return errors.Join(err, c.change(ctx, func(s *domain.Space) error { return s.Invited(device.ID, server.ID, *invite) }))
+	return errors.Join(c.sent(err), c.change(ctx, func(s *domain.Space) error { return s.Invited(device.ID, server.ID, *invite) }))
 }
 
 // Approve lets the machine in that shows the code.
 func (c *Commands) Approve(ctx context.Context, id domain.NodeID, code string) error {
-	return c.onWaiting(ctx, id, func(device, _ domain.Node) error {
-		return errors.Join(c.builder.Approve(ctx, device, code), c.refresh(ctx))
+	return c.onWaiting(ctx, id, func(device, server domain.Node) error {
+		return errors.Join(c.sent(c.builder.Approve(ctx, device, server, code)), c.refresh(ctx))
 	})
 }
 
 func (c *Commands) Decline(ctx context.Context, id domain.NodeID) error {
 	return c.onWaiting(ctx, id, func(device, _ domain.Node) error {
-		return errors.Join(c.builder.Decline(ctx, *device.Invite), c.refresh(ctx))
+		return errors.Join(c.sent(c.builder.Decline(ctx, *device.Invite)), c.refresh(ctx))
 	})
+}
+
+func (c *Commands) sent(err error) error {
+	if err == nil {
+		c.machines.Sent()
+	}
+	return err
 }
 
 func (c *Commands) onWaiting(ctx context.Context, id domain.NodeID, do func(device, server domain.Node) error) error {
@@ -158,18 +165,22 @@ func (c *Commands) onWaiting(ctx context.Context, id domain.NodeID, do func(devi
 	return do(device, server)
 }
 
-// Remove ends the link of a device that waits first.
-func (c *Commands) Remove(ctx context.Context, id domain.NodeID) error {
+// Cut is an edit that may take a link away: the invite that was for it ends first.
+func (c *Commands) Cut(ctx context.Context, edit domain.Edit) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	space, err := c.read(ctx)
 	if err != nil {
 		return err
 	}
-	if device, _, err := space.Waiting(id); err == nil && device.Invite.URL != "" && !device.Invite.Over {
-		if err := c.builder.Decline(ctx, *device.Invite); err != nil {
+	invites, err := space.Ends(edit)
+	if err != nil {
+		return err
+	}
+	for _, invite := range invites {
+		if err := c.sent(c.builder.Decline(ctx, invite)); err != nil {
 			return err
 		}
 	}
-	return c.act(ctx, domain.Do(domain.Remove(id)))
+	return c.act(ctx, domain.Do(edit))
 }

@@ -78,11 +78,15 @@ func (m *Machines) Send(ctx context.Context) error {
 	if _, err := links.HandIn(ctx, m.api, env); err != nil {
 		return domain.Refuse("not sent: " + short(err))
 	}
+	m.Sent()
+	return nil
+}
+
+func (m *Machines) Sent() {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.sent = time.Now()
 	m.health.Sent = m.sent
-	m.mu.Unlock()
-	return nil
 }
 
 func short(err error) string {
@@ -189,6 +193,7 @@ func (m *Machines) ask(ctx context.Context, q question, servers []string) {
 		return
 	}
 	stream, err := m.api.WatchServers(ctx, &localapiv1.WatchServersRequest{Servers: servers})
+	var asking map[string][]byte
 	for err == nil {
 		var r *localapiv1.WatchServersResponse
 		if r, err = stream.Recv(); err != nil {
@@ -205,8 +210,12 @@ func (m *Machines) ask(ctx context.Context, q question, servers []string) {
 				sealed[w.GetPlace()] = w.GetSealed()
 			}
 		}
-		if codes, err := m.folder.Codes(sealed); err == nil {
-			m.codes = codes
+		if !reflect.DeepEqual(sealed, asking) { // a code takes a second to make
+			m.mu.Unlock()
+			codes, err := m.folder.Codes(sealed)
+			if m.mu.Lock(); err == nil {
+				m.codes, asking = codes, sealed
+			}
 		}
 		m.show(m.folder.Live())
 	}

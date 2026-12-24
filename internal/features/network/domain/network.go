@@ -27,6 +27,8 @@ type Network struct {
 	Links []Link
 	Rules []Rule
 	Talks []Pair // devices that may talk to each other
+	// Default is the exit of a device that has none of its own.
+	Default NodeID
 	// Source is the spec that says all this, but for the devices that wait to
 	// join. Empty after an edit, until it is written.
 	Source string
@@ -151,7 +153,8 @@ func (n *Node) moveEndpoints(move func(*Endpoint)) {
 	n.Endpoints = all
 }
 
-func (n Network) clone() (c Network) {
+// Clone shares nothing with n.
+func (n Network) Clone() (c Network) {
 	body, err := json.Marshal(n)
 	if err == nil {
 		err = json.Unmarshal(body, &c)
@@ -165,7 +168,7 @@ func (n Network) clone() (c Network) {
 // Joined is the network without the devices that wait to join.
 func (n Network) Joined() Network {
 	waiting := func(id NodeID) bool { o := n.node(id); return o != nil && o.Invite != nil }
-	c := n.clone()
+	c := n.Clone()
 	c.Links = slices.DeleteFunc(c.Links, func(l Link) bool { return waiting(l.A) || waiting(l.B) })
 	c.Nodes = slices.DeleteFunc(c.Nodes, func(o Node) bool { return o.Invite != nil })
 	return c
@@ -225,9 +228,12 @@ func (n *Network) remove(id NodeID) {
 	n.Links = slices.DeleteFunc(n.Links, func(l Link) bool { return l.has(id) })
 	n.Talks = slices.DeleteFunc(n.Talks, func(p Pair) bool { return p.has(id) })
 	n.Rules = slices.DeleteFunc(n.Rules, func(r Rule) bool { return r.Server == id })
+	if n.Default == id {
+		n.Default = ""
+	}
 	for i, o := range n.Nodes {
 		if o.Exit == id {
-			n.Nodes[i].Exit = ""
+			n.Nodes[i].Exit = n.Default
 		}
 	}
 }
@@ -235,7 +241,7 @@ func (n *Network) remove(id NodeID) {
 // copyNode brings a node over from another network with what it had there, as
 // far as the other ends are here.
 func (n *Network) copyNode(from Network, id NodeID) {
-	from = from.clone()
+	from = from.Clone()
 	node := *from.node(id)
 	node.Exit = ""
 	n.Nodes = append(n.Nodes, node)
@@ -250,9 +256,13 @@ func (n *Network) copyNode(from Network, id NodeID) {
 		}
 	}
 	for _, o := range from.Nodes {
-		if (o.ID == id || o.Exit == id) && n.node(o.Exit) != nil && n.node(o.ID) != nil && n.exitFor(o.ID) == "" {
+		// what remove gave the others instead is taken back
+		if now := n.exitFor(o.ID); (o.ID == id || o.Exit == id) && n.node(o.Exit) != nil && n.node(o.ID) != nil && (now == "" || now == n.Default) {
 			n.node(o.ID).Exit = o.Exit
 		}
+	}
+	if from.Default == id {
+		n.Default = id
 	}
 	if sites := from.sitesThrough(id); len(sites) > 0 {
 		n.setSites(id, sites)

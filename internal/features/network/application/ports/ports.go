@@ -26,7 +26,7 @@ type Builder interface {
 	Build(ctx context.Context, space domain.Space, anyway bool) error
 	// Invite may return an invite with an error: then only its map wasn't sent.
 	Invite(ctx context.Context, device, server domain.Node) (*domain.Invite, error)
-	Approve(ctx context.Context, device domain.Node, code string) error
+	Approve(ctx context.Context, device, server domain.Node, code string) error
 	Decline(ctx context.Context, invite domain.Invite) error
 }
 
@@ -35,6 +35,8 @@ type Machines interface {
 	Health(ctx context.Context) (domain.Health, error)
 	Samples(ctx context.Context, link domain.Pair) (domain.Samples, error)
 	Send(ctx context.Context) error
+	// Sent is for a map that the Builder sent.
+	Sent()
 }
 
 // Live is the last map as the machines know it.

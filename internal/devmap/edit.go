@@ -376,7 +376,8 @@ func (s *Spec) alone(node int) bool {
 // KeepLinks has the devices keep their links to servers whose exit they have no use
 // for, which the map leaves out otherwise (withNeededPaths): in it an exit can be
 // changed without cutting the device off. A link that the live map leaves out
-// already stays so. names are the live spec's for the nodes here.
+// already stays so. names are the live spec's for the nodes here. A chain that a
+// device has no path to the exit of any more goes: no map could be built.
 func (s *Spec) KeepLinks(live *Spec, names map[string]string) (*Spec, error) {
 	bare := *s
 	bare.Nodes = slices.Clone(s.Nodes)
@@ -393,7 +394,6 @@ func (s *Spec) KeepLinks(live *Spec, names map[string]string) (*Spec, error) {
 		var keep, now, seen []string
 		for c, ch := range s.Chains {
 			exit := s.Nodes[ch.Exit].Name
-			had := was >= 0 && slices.ContainsFunc(live.Nodes[was].Chains, func(l int) bool { return live.Chains[l].Name == ch.Name })
 			has := slices.Contains(n.Chains, c)
 			if has {
 				now = append(now, ch.Name)
@@ -405,7 +405,7 @@ func (s *Spec) KeepLinks(live *Spec, names map[string]string) (*Spec, error) {
 			}
 			seen = append(seen, exit)
 			reached := slices.ContainsFunc(s.Paths, func(p Path) bool { return p.otherEnd(i) == ch.Exit })
-			if reached && (had || dropped || has && !used) {
+			if reached && (has || dropped) {
 				keep = append(keep, ch.Name)
 			}
 		}
@@ -452,13 +452,16 @@ func (s *Spec) giveLists(t *specText, node int) {
 // SetSite sends a site through a server for every device whose tunnel is on, or
 // with an empty one where the other rules say.
 func (s *Spec) SetSite(site, server string) (*Spec, error) {
-	at, after := -1, 0
+	at, to, covered := -1, 0, false
 	for i, r := range s.Rules {
-		if IsSite(r) {
-			after = i + 1
-			if r.Match.Value == site {
-				at = i
-			}
+		if !IsSite(r) {
+			continue
+		}
+		if r.Match.Value == site {
+			at = i
+		}
+		if covered = covered || strings.HasSuffix(site, "."+r.Match.Value); !covered { // the first match wins
+			to = i + 1
 		}
 	}
 	out, err := s.edit(func(t *specText) {
@@ -475,7 +478,7 @@ func (s *Spec) SetSite(site, server string) (*Spec, error) {
 		if len(s.Rules) == 0 {
 			t.insert(0, []string{"default -> direct"}, "rules")
 		}
-		t.insert(after, []string{rule}, "rules")
+		t.insert(to, []string{rule}, "rules")
 	})
 	for i, n := range s.Nodes {
 		if err == nil && server != "" && n.Kind == netmap.NodeDevice && !n.TunnelOff && !s.alone(i) {

@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
 )
 
 const editSpec = `# дом
@@ -226,5 +228,31 @@ func TestAnExitOfItsOwn(t *testing.T) {
 	f := newFixture(t, "spec.yaml", []byte(s.Source), s.Vars)
 	if _, _, err := Plan(f.spec, f.keys, 1, nil); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestTheFirstOfTwoSitesIsTheOneUnderTheOther(t *testing.T) {
+	s, err := editFixture(t).SetSite("mail.example.com", "server-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mail, all := strings.Index(s.Source, ":mail.example.com"), strings.Index(s.Source, ":example.com"); mail > all {
+		t.Errorf("mail.example.com goes where example.com does:\n%s", s.Source)
+	}
+}
+
+// Its traffic doesn't go past the space only because it was cut off.
+func TestADeviceWithoutAPathSendsNothingOutside(t *testing.T) {
+	s, err := editFixture(t).Unlink("phone", "server-1")
+	if err == nil {
+		s, err = s.Unlink("phone", "server-2")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, sections, _ := newFixture(t, "spec.yaml", []byte(s.Source), s.Vars).sections(t, 1)
+	phone := sections["phone"]
+	if len(phone.Rules) != len(s.Rules) || phone.Rules[len(phone.Rules)-1].String() != "default -> block" || len(phone.Chains) > 0 || phone.Presets != (netmap.RulePresets{}) {
+		t.Errorf("%v, %+v", phone.Rules, phone.Presets)
 	}
 }

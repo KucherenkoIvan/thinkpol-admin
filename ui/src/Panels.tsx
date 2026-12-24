@@ -149,9 +149,9 @@ function Changes({ view }: { view: View }) {
 function Holders({ view }: { view: View }) {
   return (
     <ul className="list">
-      {view.nodes.flatMap(({ id, name, has, upToDate }) => {
+      {view.nodes.flatMap(({ id, name, kind, has, upToDate }) => {
         if (!has) return []
-        const down = !upToDate && view.alarms.some((alarm) => ends(alarm.on).includes(id))
+        const down = kind === 'server' && !upToDate && view.alarms.some((alarm) => ends(alarm.on).includes(id))
         return (
           <li key={id}>
             <Mark of={upToDate ? 'ok' : down ? 'broken' : 'coming'} />

@@ -33,6 +33,7 @@ func project(s *devmap.Spec, ids ids) domain.Network {
 	for _, ch := range s.Chains {
 		exits[ch.Name] = id(ch.Exit)
 	}
+	n.Default = exits[s.DefaultChain()]
 	for i, o := range s.Nodes {
 		node := domain.Node{
 			ID: id(i), Name: o.Name, Kind: domain.Device, Icon: icon(o), IPv4: o.IPv4,

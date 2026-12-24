@@ -81,13 +81,13 @@ func order(n domain.Network, p domain.Pair) (names []string, linked bool) {
 // else. Nodes that aren't in it come from the maps before.
 func rewrite(s source, want domain.Network, before []source) (source, error) {
 	s.ids = maps.Clone(s.ids)
-	was := s.ways()
+	was, exits := s.ways(), s.network()
 	for _, step := range []func(domain.Network, []source) error{s.setNodes, s.setLinks, s.setRoutes} {
 		if err := step(want, before); err != nil {
 			return s, err
 		}
 	}
-	if err := s.setWays(want, was); err != nil {
+	if err := s.setWays(want, was, exits); err != nil {
 		return s, err
 	}
 	names := map[string]string{}
@@ -236,8 +236,8 @@ func (s *source) setRoutes(want domain.Network, _ []source) error {
 
 // setWays makes those for the devices that talk, and gives back the others that
 // went with a link and are still wanted. One that was there may have no other
-// way.
-func (s *source) setWays(want domain.Network, was []domain.Pair) error {
+// way, and an exit that a device fell back to may have none yet.
+func (s *source) setWays(want domain.Network, was []domain.Pair, before domain.Network) error {
 	for _, p := range want.Talks {
 		if !slices.Contains(s.network().Talks, p) {
 			if err := s.take(s.SetTalk(s.name(p.A), s.name(p.B), true)); err != nil && !slices.Contains(was, p) {
@@ -251,10 +251,11 @@ func (s *source) setWays(want domain.Network, was []domain.Pair) error {
 			continue
 		}
 		alone := !slices.ContainsFunc(was, func(p domain.Pair) bool { return p.A == d.ID || p.B == d.ID })
+		old, _ := node(before, d.ID)
 		for _, server := range is.Nodes {
 			goes := d.Exit == server.ID ||
 				!d.Outside && slices.ContainsFunc(is.Rules, func(r domain.Rule) bool { return r.Server == server.ID })
-			if goes && (alone || slices.Contains(was, domain.Between(d.ID, server.ID))) {
+			if goes && (alone || d.Exit != old.Exit || slices.Contains(was, domain.Between(d.ID, server.ID))) {
 				_ = s.take(s.Reach(d.Name, server.Name))
 			}
 		}

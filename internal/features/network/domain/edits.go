@@ -12,7 +12,7 @@ import (
 type Edit func(*Network) error
 
 func (n Network) with(edit Edit) (Network, error) {
-	next := n.clone()
+	next := n.Clone()
 	next.Source = ""
 	if err := edit(&next); err != nil {
 		return n, err

@@ -4,7 +4,7 @@ import { getSamples } from './api'
 import type { LinkView, NodeView, Samples, View } from './api.gen'
 import { cx, type Desk, ends, isPair, known, nameOf, type OpenWindow, useHands } from './desk'
 import { CARD, freeSpot, type Places } from './drawing'
-import { Age, Field, Icon, left, Mark } from './parts'
+import { Age, Field, Icon, left } from './parts'
 
 type WindowProps = { window: OpenWindow; view: View; desk: Desk }
 
@@ -222,15 +222,6 @@ function Invite({ node, linked }: { node: NodeView; linked: boolean }) {
           <button className="button main" onClick={() => act({ do: 'new-invite', on: node.id })}>
             New link
           </button>
-        </div>
-      </Section>
-    )
-  if (node.invite !== 'ready')
-    return (
-      <Section>
-        <div className="row">
-          <span>Link</span>
-          <Mark of="coming" />
         </div>
       </Section>
     )

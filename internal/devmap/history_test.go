@@ -59,7 +59,11 @@ func TestEveryMapIsKept(t *testing.T) {
 	}
 	versions := func(want ...time.Time) []PastMap {
 		t.Helper()
-		all, err := History(dir)
+		last, err := ReadPublished(dir, time.Time{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		all, err := last.History(dir)
 		var got []uint64
 		for _, m := range all {
 			got = append(got, m.Version)

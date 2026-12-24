@@ -231,6 +231,46 @@ func TestALinkStaysInTheMapWithoutItsExit(t *testing.T) {
 	}
 }
 
+func TestADeviceWhoseExitGoesTakesTheSpaces(t *testing.T) {
+	spec := strings.Replace(example.Spec, "{name: nas, kind: device}", "{name: nas, kind: device, exit: far}", 1)
+	spec = strings.Replace(spec, "  - [nas, relay-home]\n", "", 1)
+	o := newOwner(t, spec)
+	nas, home, relay := o.id("nas"), o.id("relay-home"), o.id("relay")
+	exit := func() domain.NodeID { n, _ := node(o.get().Draft, nas); return n.Exit }
+	o.do(domain.Do(domain.Remove(relay)))
+	if exit() != home || strings.Contains(o.text(), "tunnel: false") || o.get().Ahead.Problem != "" {
+		t.Errorf("%q, %s\n%s", exit(), o.get().Ahead.Problem, o.text())
+	}
+	o.do(func(s *domain.Space) error { return s.TakeBack("node:" + string(relay)) })
+	if exit() != relay || o.text() != spec {
+		t.Errorf("%q\n%s", exit(), o.text())
+	}
+	o.do(domain.Do(domain.Remove(home))) // the space's own
+	if desktop, _ := node(o.get().Draft, o.id("desktop")); exit() != relay || desktop.Exit != "" {
+		t.Errorf("%q, %+v", exit(), desktop)
+	}
+	o.do((*domain.Space).TakeAllBack)
+	o.wantLines()
+}
+
+func TestAnEarlierMapBringsItsVariables(t *testing.T) {
+	spec := strings.ReplaceAll(example.Spec, "198.51.100.7", "${RELAY}")
+	t.Setenv("RELAY", "198.51.100.7")
+	o := newOwner(t, spec)
+	if err := os.Unsetenv("RELAY"); err != nil { // the app was started without it
+		t.Fatal(err)
+	}
+	o.do(domain.Do(domain.SetAddress(o.id("relay"), "203.0.113.1")))
+	if err := example.Build(o.dir); err != nil {
+		t.Fatal(err)
+	}
+	o.do(func(s *domain.Space) error { return s.Restore(1) })
+	if s := o.get(); s.Broken != "" || o.text() != spec {
+		t.Errorf("%q\n%s", s.Broken, o.text())
+	}
+	o.wantLines("· relay address 198.51.100.7")
+}
+
 // TestRandomEdits checks after each that the spec says what was wanted, and that
 // undo leads back through the very same texts.
 func TestRandomEdits(t *testing.T) {
@@ -361,9 +401,12 @@ func TestAHandEditWins(t *testing.T) {
 	if o.text() != example.Spec {
 		t.Errorf("%s", o.text())
 	}
-	// a comment is no change
-	o.write("# mine\n" + o.text())
-	o.wantLines()
+	// a comment is no change, and what says nothing new is left where it is
+	o.write("# mine\n" + strings.Replace(o.text(), "{name: desktop, ", "{name: desktop, chains: [home], ", 1))
+	o.do(func(*domain.Space) error { return nil }, domain.Do(domain.Rename(nas, "attic")))
+	if !strings.Contains(o.text(), "chains: [home]") {
+		t.Errorf("%s", o.text())
+	}
 }
 
 func TestABrokenSpec(t *testing.T) {
@@ -379,6 +422,9 @@ func TestABrokenSpec(t *testing.T) {
 	}
 	if err := o.try(domain.Do(domain.Rename(nas, "cellar"))); reason(err) != s.Broken {
 		t.Error(err)
+	}
+	if _, err := o.Invite(t.Context(), domain.Node{Name: "tablet"}, domain.Node{ID: o.id("relay")}); reason(err) != s.Broken {
+		t.Error(err) // its link would be lost
 	}
 	o.do(func(s *domain.Space) error { return s.Move(nas, domain.Place{X: 7}) })
 	if o.text() != broken {

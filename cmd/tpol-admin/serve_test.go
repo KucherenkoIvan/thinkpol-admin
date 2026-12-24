@@ -426,11 +426,13 @@ func TestPublish(t *testing.T) {
 	h.ids["pair"] = domain.NodeID(domain.Between(h.ids["nas"], h.ids["relay-home"]).String())
 	b.ok(h.say(`{"do":"unlink","on":"<pair>"}`))
 	b.ok(`{"do":"publish"}`)
+	until(t, next, func(v domain.View) bool { return v.Version == 3 && !v.Publishing })
 	b.ok(h.say(`{"do":"address","on":"<relay>","to":"203.0.113.1"}`))
 	if _, body := b.act(`{"do":"publish"}`); !strings.Contains(body, "it would cut off ") {
 		t.Error(body)
 	}
 	b.ok(`{"do":"publish","to":"anyway"}`)
+	until(t, next, func(v domain.View) bool { return v.Version == 4 && !v.Publishing })
 	b.ok(h.say(`{"do":"remove","on":"<laptop>"}`))
 	if _, body := b.act(`{"do":"publish","to":"anyway"}`); !strings.Contains(body, "this machine would leave the space") {
 		t.Error(body)
@@ -526,12 +528,37 @@ func TestADeviceJoinsOnTheCanvas(t *testing.T) {
 	}
 	invited := func(id string) string {
 		t.Helper()
-		return until(t, next, func(v domain.View) bool { return device(v, domain.NodeID(id)).Invite == "ready" }).
-			Nodes[5].InviteURL
+		v := until(t, next, func(v domain.View) bool { return device(v, domain.NodeID(id)).Invite == "ready" })
+		if v.Unsent {
+			t.Error("a map that this machine is about to take counts as not sent")
+		}
+		return device(v, domain.NodeID(id)).InviteURL
 	}
 	b.ok(`{"do":"add","place":{"x":70,"y":80}}`)
 	b.ok(`{"do":"rename","on":"n1","to":"tablet"}`)
 	b.ok(h.say(`{"do":"pull","layer":"network","on":"n1","to":"<relay>"}`))
+	invited("n1")
+	open := func(server string) (n int) {
+		t.Helper()
+		s, err := h.Section(server)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range s.Places {
+			if !p.Declined {
+				n++
+			}
+		}
+		return n
+	}
+	// through the other server after all, at once: the first link ends
+	h.ids["wrong"] = domain.NodeID(domain.Between("n1", h.ids["relay"]).String())
+	b.ok(h.say(`{"do":"unlink","on":"<wrong>"}`))
+	if n := open("relay"); n > 0 {
+		t.Errorf("%d links that nobody sees still work", n)
+	}
+	until(t, next, func(v domain.View) bool { return device(v, "n1").Invite == "" })
+	b.ok(h.say(`{"do":"pull","layer":"network","on":"n1","to":"<relay-home>"}`))
 	url := invited("n1")
 	b.ok(h.say(`{"do":"exit","on":"n1","to":"<relay>"}`))
 	code, err := h.Ask(url)
@@ -542,6 +569,11 @@ func TestADeviceJoinsOnTheCanvas(t *testing.T) {
 	if _, body := b.act(`{"do":"approve","on":"n1","to":"000 000"}`); !strings.Contains(body, "shows another code") {
 		t.Error(body)
 	}
+	b.ok(h.say(`{"do":"rename","on":"<relay-home>","to":"home"}`))
+	if _, body := b.act(`{"do":"approve","on":"n1","to":"` + code + `"}`); !strings.Contains(body, "publish home first") {
+		t.Error(body)
+	}
+	b.ok(`{"do":"undo"}`)
 	b.ok(`{"do":"approve","on":"n1","to":"` + code + `"}`)
 	v := until(t, next, func(v domain.View) bool { return v.Machines == 6 })
 	if len(v.Changes) != 1 || len(v.Nodes) != 6 || device(v, "n1").ID != "" {
@@ -561,9 +593,8 @@ func TestADeviceJoinsOnTheCanvas(t *testing.T) {
 	b.ok(`{"do":"new-invite","on":"n2"}`)
 	until(t, next, func(v domain.View) bool { return device(v, "n2").Invite == "ready" })
 	b.ok(`{"do":"remove","on":"n2"}`)
-	s, err := h.Section("relay-home")
-	if err != nil || slices.ContainsFunc(s.Places, func(p netmap.Place) bool { return !p.Declined }) {
-		t.Errorf("a link that nobody sees still works: %+v, %v", s.Places, err)
+	if n := open("relay-home"); n > 0 {
+		t.Errorf("%d links that nobody sees still work", n)
 	}
 }
 

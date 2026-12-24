@@ -35,7 +35,9 @@ func (h *Handlers) do(ctx context.Context, r ActionRequest) (added domain.NodeID
 	case "pull":
 		return "", h.act.Pull(ctx, domain.Layer(r.Layer), node, domain.NodeID(r.To))
 	case "remove":
-		return "", h.act.Remove(ctx, node)
+		return "", h.act.Cut(ctx, domain.Remove(node))
+	case "unlink":
+		return "", h.act.Cut(ctx, domain.Unlink(domain.ParsePair(r.On)))
 	case "publish":
 		return "", h.act.Publish(ctx, r.To == "anyway")
 	case "new-invite":
@@ -63,7 +65,6 @@ func (r ActionRequest) action(added *domain.NodeID) (domain.Action, bool) {
 		"address":          domain.SetAddress(node, r.To),
 		"port":             domain.SetPort(node, r.To),
 		"drop-old-address": domain.DropOldAddress(node),
-		"unlink":           domain.Unlink(pair),
 		"raise-transport":  domain.RaiseTransport(pair, r.To),
 		"switch-transport": domain.SwitchTransport(pair, r.To),
 		"exit":             domain.SetExit(node, domain.NodeID(r.To)),

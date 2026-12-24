@@ -38,7 +38,7 @@
 //	    lists: [ru]             # optional: the lists the node uses
 //	    chains: [us]            # optional: chains besides those the rules and presets use
 //	    overlay: true           # other devices may have paths to it (devices; default true)
-//	    tunnel: true            # it gets the rules, chains and presets, once it has a path (devices; default true)
+//	    tunnel: true            # it gets the rules, chains and presets (devices; default true)
 //	    exit: us                # optional: the chain of its default rule and presets
 //	paths:                      # [one end, relays..., other end]
 //	  - [device-a, server-1]
@@ -101,7 +101,8 @@
 //     devices that have it as a peer); servers' sections hold no names.
 //   - Rules: every device's section gets the space's rules, with its own exit in
 //     the default one, unless its tunnel is
-//     off; then it also gets no chains, and keeps its paths to every exit.
+//     off; then it also gets no chains, and keeps its paths to every exit. One
+//     without any path gets block for what they send through a chain.
 //   - Chains: a device gets those the rules and presets use and those its
 //     node names, and needs a path to the exit of each. Its paths to other
 //     chains' exits are left out before anything is derived from them, so
@@ -163,7 +164,7 @@
 //
 // One command at a time changes a space: it locks the key directory.
 //
-// The maps directory in there has what each map was built from ([History]).
+// The maps directory in there has what each map was built from ([Published.History]).
 //
 // # Editing a spec
 //

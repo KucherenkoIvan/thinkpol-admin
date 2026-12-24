@@ -283,7 +283,7 @@ func (s *Space) Restore(version int) error {
 // goBack leaves the devices that wait to join: they are in no map.
 func (s Space) goBack(to Network) Edit {
 	return edit(func(n *Network) {
-		*n = to.clone()
+		*n = to.Clone()
 		n.KeepWaiting(s.Draft)
 	})
 }

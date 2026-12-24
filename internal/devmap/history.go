@@ -49,13 +49,9 @@ type PastMap struct {
 	Nodes   map[string]NodePublic
 }
 
-// History is every map built in the folder since it is kept, the oldest first.
-// The last is what ReadPublished has.
-func History(keysDir string) ([]PastMap, error) {
-	last, err := ReadPublished(keysDir, time.Time{})
-	if err != nil {
-		return nil, err
-	}
+// History is every map built in the folder since it is kept, the oldest first,
+// with last as the last of them.
+func (last *Published) History(keysDir string) ([]PastMap, error) {
 	files, err := os.ReadDir(filepath.Join(keysDir, historyDir))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err

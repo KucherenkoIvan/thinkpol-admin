@@ -9,7 +9,6 @@ package folder
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -147,11 +146,11 @@ func (f *Folder) read() (reading, error) {
 }
 
 func (f *Folder) readMaps(r *reading) error {
-	all, err := devmap.History(f.links.KeysDir)
+	published, err := devmap.ReadPublished(f.links.KeysDir, time.Now())
 	if err != nil {
 		return err
 	}
-	published, err := devmap.ReadPublished(f.links.KeysDir, time.Now())
+	all, err := published.History(f.links.KeysDir)
 	if err != nil {
 		return err
 	}
@@ -191,13 +190,16 @@ func sameMap(a, b devmap.PastMap) bool {
 }
 
 func (f *Folder) readDraft(r *reading) error {
-	vars := r.past[0].Vars
 	s, err := devmap.ParseSpec(f.links.Spec, []byte(r.text), func(name string) (string, bool) {
 		if v, ok := os.LookupEnv(name); ok {
 			return v, true
 		}
-		v, ok := vars[name]
-		return v, ok
+		for _, s := range r.past { // an earlier map's text may be back
+			if v, ok := s.Vars[name]; ok {
+				return v, true
+			}
+		}
+		return "", false
 	})
 	if err != nil {
 		return err
@@ -346,7 +348,7 @@ func (f *Folder) Get(ctx context.Context, tx ddd.Transaction) (domain.Space, err
 	}
 	if s.Broken == "" || s.Draft.Source == "" {
 		waiting := s.Draft
-		s.Draft = clone(r.shown)
+		s.Draft = r.shown.Clone()
 		s.Draft.KeepWaiting(waiting)
 	}
 	s.Placed()
@@ -367,17 +369,6 @@ func (f *Folder) settle(s *domain.Space, places []devmap.Place) {
 		}
 		n.Invite.Over = i < 0 || places[i].Decision == devmap.Declined || !time.Now().Before(places[i].Until)
 	}
-}
-
-func clone(n domain.Network) (c domain.Network) {
-	body, err := json.Marshal(n)
-	if err == nil {
-		err = json.Unmarshal(body, &c)
-	}
-	if err != nil {
-		panic(err) // a field that can't be saved either
-	}
-	return c
 }
 
 // Save writes the files last: if saving fails after that, the spec counts as

@@ -36,6 +36,25 @@ func (s Space) Waiting(id NodeID) (device, server Node, err error) {
 	return *d, server, refuse("no link to a server")
 }
 
+// Ends are the open invites whose device an edit takes away or leaves without its
+// link: nobody would see them any more.
+func (s Space) Ends(edit Edit) ([]Invite, error) {
+	if s.Broken != "" {
+		return nil, refuse(s.Broken)
+	}
+	next, err := s.Draft.with(edit)
+	if err != nil {
+		return nil, err
+	}
+	var ends []Invite
+	for _, n := range s.Draft.Nodes {
+		if n.Invite != nil && n.Invite.URL != "" && !n.Invite.Over && s.Draft.linked(n.ID) && !next.linked(n.ID) {
+			ends = append(ends, *n.Invite)
+		}
+	}
+	return ends, nil
+}
+
 // Invited links a waiting device to a server by a new invite. A map went out for
 // it, so there is no way back to the drafts before.
 func (s *Space) Invited(device, server NodeID, invite Invite) error {

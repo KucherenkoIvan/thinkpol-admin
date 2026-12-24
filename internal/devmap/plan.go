@@ -462,7 +462,7 @@ func (p *planner) addDeviceSettings() error {
 				sec.Peers[j].Name = p.names[sec.Peers[j].ID]
 			}
 		}
-		if n.TunnelOff || s.alone(i) {
+		if n.TunnelOff {
 			continue
 		}
 		for _, r := range s.Rules {
@@ -474,6 +474,15 @@ func (p *planner) addDeviceSettings() error {
 			return p.fail(n, "the presets' domestic list %s: add it to the node's lists", l)
 		}
 		sec.Rules, sec.Presets = s.rulesOf(n)
+		if s.alone(i) { // what goes through the space stays inside
+			sec.Presets = netmap.RulePresets{}
+			for j, r := range sec.Rules {
+				if r.Action.Kind == netmap.ActionChain {
+					sec.Rules[j].Action = netmap.Action{Kind: netmap.ActionBlock}
+				}
+			}
+			continue
+		}
 		for _, ch := range s.chainsOf(n) {
 			if !slices.ContainsFunc(sec.Peers, func(pp netmap.Peer) bool { return pp.ID == p.ids[ch.Exit] }) {
 				return p.fail(n, "no path to %s, the exit of chain %s", s.Nodes[ch.Exit].Name, ch.Name)

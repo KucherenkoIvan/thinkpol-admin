@@ -167,8 +167,15 @@ func (t *Thinkpol) HandInMap(_ context.Context, req *localapiv1.HandInMapRequest
 		t.mu.Unlock()
 		return nil, &refusal{code: "map_not_newer"}
 	}
+	t.env, t.Handed = req.GetMap(), t.Handed+1
+	first := t.header == 0
 	t.mu.Unlock()
-	t.change(func() { t.header, t.own, t.env = version, own, req.GetMap(); t.Handed++ })
+	take := func() { t.change(func() { t.header, t.own = version, own }) }
+	if first {
+		take()
+	} else { // the installed one looks for it every few seconds
+		time.AfterFunc(100*time.Millisecond, take)
+	}
 	return &localapiv1.HandInMapResponse{Version: version}, nil
 }
 
