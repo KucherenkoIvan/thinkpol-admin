@@ -288,6 +288,11 @@ func (p Path) otherEnd(node int) int {
 	return -1
 }
 
+// pathTo says that a path ends at both.
+func (s *Spec) pathTo(node, other int) bool {
+	return slices.ContainsFunc(s.Paths, func(p Path) bool { return p.otherEnd(node) == other })
+}
+
 func (s *Spec) Unlink(node, other string) (*Spec, error) {
 	a, b := s.node(node), s.node(other)
 	return s.edit(func(t *specText) {
@@ -307,7 +312,7 @@ func (s *Spec) Unlink(node, other string) (*Spec, error) {
 // linked to, if it has none.
 func (s *Spec) Reach(device, node string) (*Spec, error) {
 	from, to := s.node(device), s.node(node)
-	if slices.ContainsFunc(s.Paths, func(p Path) bool { return p.otherEnd(from) == to }) {
+	if s.pathTo(from, to) {
 		return s, nil
 	}
 	out, found := s, false
@@ -373,9 +378,10 @@ func (s *Spec) alone(node int) bool {
 	return !slices.ContainsFunc(s.Paths, func(p Path) bool { return slices.Contains(p.Nodes, node) })
 }
 
-// KeepLinks has the devices keep their links to servers whose exit they have no use
-// for, which the map leaves out otherwise (withNeededPaths): in it an exit can be
-// changed without cutting the device off. A link that the live map leaves out
+// KeepLinks has the devices keep their paths to linked servers whose exit they have
+// no use for, which the map leaves out otherwise (withNeededPaths): in it an exit
+// can be changed without cutting the device off, and thinkpol answers only about
+// servers that this machine has a path to. A path that the live map leaves out
 // already stays so. names are the live spec's for the nodes here. A chain that a
 // device has no path to the exit of any more goes: no map could be built.
 func (s *Spec) KeepLinks(live *Spec, names map[string]string) (*Spec, error) {
@@ -384,7 +390,7 @@ func (s *Spec) KeepLinks(live *Spec, names map[string]string) (*Spec, error) {
 	for i := range bare.Nodes {
 		bare.Nodes[i].Chains = nil
 	}
-	mapped, liveMapped := bare.withNeededPaths(), live.withNeededPaths()
+	liveMapped := live.withNeededPaths()
 	out := s
 	for i, n := range s.Nodes {
 		if n.Kind != netmap.NodeDevice {
@@ -399,13 +405,12 @@ func (s *Spec) KeepLinks(live *Spec, names map[string]string) (*Spec, error) {
 				now = append(now, ch.Name)
 			}
 			used := n.TunnelOff || slices.ContainsFunc(bare.chainsOf(bare.Nodes[i]), func(o Chain) bool { return o.Exit == ch.Exit })
-			dropped := !used && !slices.Contains(seen, exit) && s.linked(i, ch.Exit) && !mapped.linked(i, ch.Exit)
+			dropped := !used && !slices.Contains(seen, exit) && s.linked(i, ch.Exit)
 			if there := live.node(names[exit]); dropped && was >= 0 && there >= 0 {
-				dropped = !live.linked(was, there) || liveMapped.linked(was, there)
+				dropped = !live.pathTo(was, there) || liveMapped.pathTo(was, there)
 			}
 			seen = append(seen, exit)
-			reached := slices.ContainsFunc(s.Paths, func(p Path) bool { return p.otherEnd(i) == ch.Exit })
-			if reached && (has || dropped) {
+			if s.pathTo(i, ch.Exit) && (has || dropped) {
 				keep = append(keep, ch.Name)
 			}
 		}
