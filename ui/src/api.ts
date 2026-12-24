@@ -1,16 +1,16 @@
-import type { Drawing, PlaceRequest } from './api.gen'
+import type { ActionRequest, ActionResponse, Pull, Samples, Scene, View } from './api.gen'
 
 const url = (path: string) => `/api/${path}?key=${localStorage.getItem('key')}` // stored by public/open.js
 
-// watchDrawing holds the live stream only while the tab is visible: browsers
+// watchView holds the live stream only while the tab is visible: browsers
 // allow six connections to a host, all tabs together.
-export function watchDrawing(show: (drawing: Drawing) => void, setConnected: (connected: boolean) => void) {
+export function watchView(show: (view: View) => void, setConnected: (connected: boolean) => void) {
   let stream: EventSource | undefined
   const close = () => stream?.close()
   const follow = () => {
     close()
     if (document.hidden) return
-    stream = new EventSource(url('drawing'))
+    stream = new EventSource(url('view'))
     stream.onmessage = (event) => {
       setConnected(true)
       show(JSON.parse(event.data))
@@ -25,24 +25,40 @@ export function watchDrawing(show: (drawing: Drawing) => void, setConnected: (co
   }
 }
 
-// the newest place of each machine that isn't saved yet
-const unsaved = new Map<string, PlaceRequest>()
+export type Action = Partial<ActionRequest> & { do: string }
+export type Answer = { added: string; refused?: undefined } | { refused: string }
 
-export const isUnsaved = (id: string) => unsaved.has(id)
+let last: Promise<unknown> = Promise.resolve()
 
-// moveMachine saves one place at a time, so that they arrive in order.
-export async function moveMachine(id: string, place: PlaceRequest, onFailure: () => void) {
-  const saving = unsaved.size > 0
-  unsaved.delete(id) // so that the new place goes to the end, where the loop finds it
-  unsaved.set(id, place)
-  if (saving) return // the loop below is running and will come to it
-  for (const [id, place] of unsaved) {
-    const saved = await fetch(url(`machines/${id}/place`), { method: 'PUT', body: JSON.stringify(place) }).then(
-      (response) => response.ok,
-      () => false,
-    )
-    if (unsaved.get(id) !== place) continue // moved again meanwhile
-    unsaved.delete(id)
-    if (!saved) onFailure()
+// send does one thing at a time, so that they arrive in order.
+export function send(action: Action): Promise<Answer> {
+  const answer = last.then(() => post(action))
+  last = answer
+  return answer
+}
+
+async function post(action: Action): Promise<Answer> {
+  try {
+    const response = await fetch(url('actions'), { method: 'POST', body: JSON.stringify(action) })
+    const body = await response.json()
+    if (response.ok) return body as ActionResponse
+    const reason: string | undefined = body.error.details?.reason
+    return { refused: reason ?? (body.error.code === 'not_found' ? 'it is no longer there' : 'not saved') }
+  } catch {
+    return { refused: 'not saved' }
   }
 }
+
+async function get<T>(path: string): Promise<T | undefined> {
+  try {
+    const response = await fetch(url(path))
+    return response.ok ? await response.json() : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export const getPulls = (layer: string, from: string) => get<Pull[]>(`pulls/${layer}/${from}`)
+export const getSamples = (link: string) => get<Samples>(`samples/${link}`)
+export const getScenes = () => get<Scene[]>('example')
+export const playScene = (scene: string) => fetch(url(`example/${scene}`), { method: 'POST' })
