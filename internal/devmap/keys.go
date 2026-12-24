@@ -73,6 +73,22 @@ func (k NodeKeys) Public() NodePublic {
 	return NodePublic{ID: k.ID, Map: k.Map.Public(), WireGuard: k.WireGuard.Public()}
 }
 
+func (p NodePublic) MarshalText() ([]byte, error) {
+	return []byte(p.ID.String() + " " + p.Map.String() + " " + p.WireGuard.String()), nil
+}
+
+func (p *NodePublic) UnmarshalText(b []byte) error {
+	f := strings.Fields(string(b))
+	if len(f) != 3 {
+		return errors.New("not a node's id and public keys")
+	}
+	var errs [3]error
+	p.ID, errs[0] = netmap.ParseNodeID(f[0])
+	p.Map, errs[1] = netmap.ParseNodePublicKey(f[1])
+	p.WireGuard, errs[2] = netmap.ParseWireGuardKey(f[2])
+	return errors.Join(errs[:]...)
+}
+
 // NewSpaceKeys reads crypto/rand when random is nil.
 func NewSpaceKeys(random io.Reader) (SpaceKeys, error) {
 	random = orCryptoRand(random)
@@ -179,14 +195,22 @@ func spaceFiles(dir, recoveryDir string, k SpaceKeys) []keyFile {
 }
 
 func nodeFiles(dir, name string, k NodeKeys) []keyFile {
-	pub := k.Public()
 	id := k.ID.String()
 	return []keyFile{
 		{filepath.Join(dir, NodeKeyFile(name)), fmt.Sprintf("Keys of node %s: private, only %s gets this file", name, name), keyfile.NodeKey(),
 			map[keyfile.Field]string{keyfile.NodeID(): id, keyfile.MapPrivateKey(): hex.EncodeToString(k.Map[:]), keyfile.WireGuardPrivateKey(): hex.EncodeToString(k.WireGuard[:])}},
-		{filepath.Join(dir, NodePublicFile(name)), fmt.Sprintf("Id and public keys of node %s, for the map builder", name), keyfile.NodePublic(),
-			map[keyfile.Field]string{keyfile.NodeID(): id, keyfile.MapPublicKey(): pub.Map.String(), keyfile.WireGuardPublicKey(): pub.WireGuard.String()}},
+		nodePublicFile(dir, name, k.Public()),
 	}
+}
+
+func nodePublicFile(dir, name string, pub NodePublic) keyFile {
+	return keyFile{filepath.Join(dir, NodePublicFile(name)), fmt.Sprintf("Id and public keys of node %s, for the map builder", name), keyfile.NodePublic(),
+		map[keyfile.Field]string{keyfile.NodeID(): pub.ID.String(), keyfile.MapPublicKey(): pub.Map.String(), keyfile.WireGuardPublicKey(): pub.WireGuard.String()}}
+}
+
+// WriteNodePublic never replaces a file.
+func WriteNodePublic(dir, name string, pub NodePublic) error {
+	return writeKeyFiles([]keyFile{nodePublicFile(dir, name, pub)})
 }
 
 func writeKeyFiles(files []keyFile) (err error) {
@@ -304,6 +328,20 @@ func (s staged) commit() error {
 
 // discard does nothing after commit.
 func (s staged) discard() { _ = os.Remove(s.tmp) }
+
+// ReplaceFile keeps a symlink to the file. Only the owner can read it then.
+func ReplaceFile(path string, data []byte) error {
+	path, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return err
+	}
+	s, err := stage(path, data)
+	if err != nil {
+		return err
+	}
+	defer s.discard()
+	return s.commit()
+}
 
 type keyFields map[string]scalar
 

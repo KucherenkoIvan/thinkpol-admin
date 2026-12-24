@@ -1,0 +1,275 @@
+package devmap
+
+import (
+	"crypto/ecdh"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/KucherenkoIvan/thinkpol-vpn/join"
+	"github.com/KucherenkoIvan/thinkpol-vpn/linksettings"
+	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
+)
+
+// LinkLife is how long a link works, and how long its secret goes on working
+// once the machine is approved.
+const LinkLife = 7 * 24 * time.Hour
+
+// lockFolder fails at once if another process, or another call, has the lock.
+func lockFolder(keysDir string) (unlock func(), err error) {
+	f, err := os.Open(keysDir)
+	if err != nil {
+		return nil, err
+	}
+	if err := tryLock(f); err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("another tpol-admin is changing the space of %s right now", keysDir)
+	}
+	return func() { _ = f.Close() }, nil
+}
+
+// published is what the last map was built from, whatever has happened to the
+// spec, the lists and the keys' files since.
+type published struct {
+	Version uint64                `json:"version"`
+	Spec    string                `json:"spec"`
+	Vars    map[string]string     `json:"vars,omitempty"`
+	Lists   []publishedList       `json:"lists,omitempty"` // in the spec's order
+	Nodes   map[string]NodePublic `json:"nodes"`
+}
+
+type publishedList struct {
+	SHA256 []byte `json:"sha256"`
+	Size   uint64 `json:"size"`
+}
+
+func newPublished(s *Spec, k Keys, version uint64) *published {
+	p := &published{Version: version, Spec: s.Source, Vars: s.Vars, Nodes: map[string]NodePublic{}}
+	for _, l := range s.Lists {
+		p.Lists = append(p.Lists, publishedList{l.Ref.SHA256[:], l.Ref.Size})
+	}
+	for _, n := range s.Nodes {
+		p.Nodes[n.Name] = k.Nodes[n.Name]
+	}
+	return p
+}
+
+func (p *published) spec() (*Spec, error) {
+	s, err := ParseSpec("the last map's spec", []byte(p.Spec), lookupIn(p.Vars))
+	if err != nil {
+		return nil, err
+	}
+	if len(s.Lists) != len(p.Lists) {
+		return nil, fmt.Errorf("%s: holds another number of lists than its spec", SecretsFile)
+	}
+	for i, l := range p.Lists {
+		ref := netmap.BlobRef{Kind: netmap.BlobGeoIP, Size: l.Size, Name: s.Lists[i].Name}
+		copy(ref.SHA256[:], l.SHA256)
+		s.Lists[i].Ref = ref
+	}
+	return s, nil
+}
+
+type Decision string
+
+const (
+	Undecided Decision = ""
+	Approved  Decision = "approved"
+	Declined  Decision = "declined"
+)
+
+// Place is what a link reserves: a machine's place on one server.
+type Place struct {
+	// Name is the admin's for the machine, the one in the spec once approved.
+	Name string `json:"name"`
+	// Node is the id the machine will have, Server that of the link's server.
+	Node       string `json:"node"`
+	Server     string `json:"server"`
+	Transport  string `json:"transport"`
+	Credential []byte `json:"credential"`
+	// Until is the link's end; once approved, that of its secret.
+	Until    time.Time `json:"until"`
+	Decision Decision  `json:"decision,omitempty"`
+}
+
+func (p Place) String() string   { return "Place(" + p.Name + ", redacted)" }
+func (p Place) GoString() string { return p.String() }
+
+// Published is a space as its last map has it, to make the next one with only
+// one thing changed. Unpublished edits of the spec stay out.
+type Published struct {
+	Spec      *Spec
+	keys      Keys
+	secrets   *Secrets
+	path, out string
+	// Close lets others change the space (OpenPublished).
+	Close func()
+}
+
+// OpenPublished keeps everyone else from changing the space until Close.
+func OpenPublished(keysDir, out string, now time.Time) (*Published, error) {
+	unlock, err := lockFolder(keysDir)
+	if err != nil {
+		return nil, err
+	}
+	p, err := ReadPublished(keysDir, now)
+	if err != nil {
+		unlock()
+		return nil, err
+	}
+	p.out, p.Close = out, unlock
+	return p, nil
+}
+
+// ReadPublished is for looking only.
+func ReadPublished(keysDir string, now time.Time) (*Published, error) {
+	p := &Published{path: filepath.Join(keysDir, SecretsFile)}
+	var err error
+	if p.keys, err = LoadKeys(keysDir, &Spec{}); err != nil {
+		return nil, err
+	}
+	p.secrets, err = readSecrets(p.path, p.keys.Space, now)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && p.secrets.published == nil {
+		return nil, fmt.Errorf("%s doesn't say what the space's last map was built from: build one with tpol-admin map build and send it with tpol-admin map send", p.path)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if p.Spec, err = p.secrets.published.spec(); err != nil {
+		return nil, err
+	}
+	p.keys.Nodes = p.secrets.published.Nodes
+	return p, nil
+}
+
+func (p *Published) Version() uint64                   { return p.secrets.published.Version }
+func (p *Published) Space() netmap.SpaceID             { return p.keys.Space }
+func (p *Published) RequestKey() netmap.NodePrivateKey { return p.secrets.requestKey }
+
+// Places are the links' that haven't been over for long, the oldest first.
+func (p *Published) Places() []Place { return slices.Clone(p.secrets.places) }
+
+// Place is the newest of that name.
+func (p *Published) Place(name string) (*Place, error) {
+	for i := range slices.Backward(p.secrets.places) {
+		if p.secrets.places[i].Name == name {
+			return &p.secrets.places[i], nil
+		}
+	}
+	return nil, fmt.Errorf("no link was made for %s", name)
+}
+
+// ServerName is false for a server that is gone from the space.
+func (p *Published) ServerName(id string) (string, bool) {
+	for _, n := range p.Spec.Nodes {
+		if p.keys.Nodes[n.Name].ID.String() == id {
+			return n.Name, true
+		}
+	}
+	return "", false
+}
+
+func (p *Published) ServerID(name string) (string, error) {
+	i := p.Spec.node(name)
+	if i < 0 {
+		return "", fmt.Errorf("the space's last map has no server %s", name)
+	}
+	if n := p.Spec.Nodes[i]; !n.Ingress || len(n.Endpoints) == 0 {
+		return "", fmt.Errorf("devices can't connect to %s: a link needs a server with ingress: true and endpoints", name)
+	}
+	return p.keys.Nodes[name].ID.String(), nil
+}
+
+// AddPlace reserves a place in the next map and returns the link to it.
+func (p *Published) AddPlace(name, server string) (join.Link, error) {
+	id, err := p.ServerID(server)
+	if err != nil {
+		return join.Link{}, err
+	}
+	n := p.Spec.Nodes[p.Spec.node(server)]
+	// The disguised transport, if the server has it.
+	at := max(0, slices.IndexFunc(n.Endpoints, func(a Address) bool { return a.Transport == linksettings.Reality }))
+	e := netmap.Endpoint{Transport: n.Endpoints[at].Transport, Address: n.Endpoints[at].AddrPort}
+	e.Credential = make([]byte, transports[e.Transport].secretSize)
+	_, _ = rand.Read(e.Credential)
+	if e.Transport == linksettings.Reality {
+		serverID := p.keys.Nodes[server].ID
+		listener, err := p.secrets.get(serverID, serverID, realityListenerKey, linksettings.KeySize)
+		if err != nil {
+			return join.Link{}, err
+		}
+		key, err := ecdh.X25519().NewPrivateKey(listener.Secret)
+		if err != nil {
+			return join.Link{}, err
+		}
+		if e.Settings, err = realityDial(n.Reality, key); err != nil {
+			return join.Link{}, err
+		}
+	}
+	fresh, err := NewNodeKeys(nil)
+	if err != nil {
+		return join.Link{}, err
+	}
+	if p.secrets.requestKey == (netmap.NodePrivateKey{}) {
+		p.secrets.requestKey = fresh.Map
+	}
+	until := p.secrets.now.Add(LinkLife).Truncate(time.Second)
+	p.secrets.places = append(p.secrets.places, Place{
+		Name: name, Node: fresh.ID.String(), Server: id, Transport: e.Transport, Credential: e.Credential, Until: until,
+	})
+	return join.Link{
+		Server: e, Space: p.keys.Space, SigningKey: p.keys.Trust().SigningKey, Admin: p.secrets.requestKey.Public(), Until: until,
+	}, nil
+}
+
+// Approve makes the place the machine's own: the next map has it as a device.
+// It returns AddDevice's unreachable devices.
+func (p *Published) Approve(pl *Place, d Device, wireGuard netmap.WireGuardKey, mapKey netmap.NodePublicKey) (NodePublic, []string, error) {
+	pub := NodePublic{Map: mapKey, WireGuard: wireGuard}
+	var err error
+	if pub.ID, err = netmap.ParseNodeID(pl.Node); err != nil {
+		return pub, nil, err
+	}
+	spec, unreachable, err := p.Spec.AddDevice(d)
+	if err != nil {
+		return pub, nil, err
+	}
+	p.Spec, p.keys.Nodes[d.Name] = spec, pub
+	pl.Name, pl.Decision, pl.Until = d.Name, Approved, p.secrets.now.Add(LinkLife).Truncate(time.Second)
+	// The waiting machine has only the link's secret, so the server takes it on.
+	p.secrets.kept[pl.Node+" "+pl.Server+" "+pl.Transport] = secret{Previous: pl.Credential, PreviousUntil: pl.Until}
+	return pub, unreachable, nil
+}
+
+// Write builds and writes the next map (BuildFile). It replaces no secrets.
+func (p *Published) Write() (version uint64, env []byte, err error) {
+	version = max(uint64(max(p.secrets.now.Unix(), 1)), p.Version()+1)
+	if env, err = Build(p.Spec, p.keys, version, p.secrets); err != nil {
+		return 0, nil, err
+	}
+	p.secrets.published = newPublished(p.Spec, p.keys, version)
+	return version, env, p.secrets.write(p.path, p.out, env)
+}
+
+func (p *planner) addPlaces() error {
+	for _, pl := range p.secrets.places {
+		i := slices.IndexFunc(p.ids, func(id netmap.NodeID) bool { return id.String() == pl.Server })
+		// A server that left the spec, or lets no devices in any more, ends its links.
+		if pl.Decision == Approved || !pl.Until.After(p.secrets.now) || i < 0 || !p.s.Nodes[i].Ingress {
+			continue
+		}
+		node, err := netmap.ParseNodeID(pl.Node)
+		if err != nil {
+			return err
+		}
+		p.sections[i].Places = append(p.sections[i].Places, netmap.Place{
+			Node: node, Transport: pl.Transport, Credential: pl.Credential, Until: pl.Until, Declined: pl.Decision == Declined,
+		})
+	}
+	return nil
+}

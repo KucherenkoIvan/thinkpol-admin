@@ -24,10 +24,27 @@ The commands that make a space's signed maps from a YAML spec. `tpol-admin <comm
 | `map spec` | the spec's format, annotated |
 | `map build <spec.yaml>` | build and sign a map |
 | `map rotate <spec.yaml>` | the same, with new link secrets |
+| `map send` | give the built map to the thinkpol on this machine; it spreads from there |
 | `map inspect <map.bin>` | check a map and print what is in it |
 | `lists build <source>` | GeoIP lists for a spec, from a v2fly or DB-IP file |
 
 A machine's own keys are made by `thinkpol` on that machine; the builder needs only their public file.
+
+## Letting a machine in by a link
+
+Run these in the space's folder, on one of its devices with thinkpol running. The space's last map must be built and sent.
+
+| Command | |
+|---|---|
+| `link new <name> -via <server>` | print a link for one machine; it works for 7 days |
+| `link list` | the links, and who asks to join: the machine, what it wants, its six digits |
+| `link approve <name> <code>` | let it in. The code is what its user reads out to you, by voice |
+| `link decline <name>` | end the link; the machine is told |
+
+Each sends the next map at once, made from the last one with only that change; other edits of the spec wait for `map build`. `approve` adds the machine to `spec.yaml` as well (`-spec` for another file). It takes the machine's own two switches unless you say otherwise:
+
+- **`-overlay`:** a path to every other device, through the link's server, and through a second server for a device connected elsewhere.
+- **`-tunnel`:** the space's rules, with paths to the exits they use.
 
 ## Who gets in
 
@@ -54,6 +71,7 @@ internal/
   shared/infra/storage/      embedded database and migrations
   shared/infra/web/          session, headers, the page
   devmap/                    the map builder: spec, keys, link secrets
+  links/                     links: make, list, approve, decline
   features/network/          domain, ports, use-cases, adapters (demo, sqlite, rest)
 ui/                          the page: React, TypeScript, Vite, React Flow
 ```

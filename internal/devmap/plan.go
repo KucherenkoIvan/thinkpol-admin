@@ -104,6 +104,9 @@ func Plan(s *Spec, k Keys, version uint64, secrets *Secrets) (netmap.Contents, N
 	if err := p.addLinkSecrets(); err != nil {
 		return netmap.Contents{}, nil, err
 	}
+	if err := p.addPlaces(); err != nil {
+		return netmap.Contents{}, nil, err
+	}
 	p.limitOverlayMTUs()
 	secrets.next = p.shape()
 	if err := p.addDeviceSettings(); err != nil {
@@ -151,6 +154,9 @@ func (p *planner) fail(n Node, format string, args ...any) error {
 // and those the spec allows it.
 func (s *Spec) chainsOf(n Node) []Chain {
 	var out []Chain
+	if n.TunnelOff {
+		return nil
+	}
 	for i, ch := range s.Chains {
 		if ch.Name == s.Presets.Chain || slices.Contains(n.Chains, i) ||
 			slices.ContainsFunc(s.Rules, func(r netmap.Rule) bool { return r.Action == netmap.ToChain(ch.Name) }) {
@@ -165,7 +171,7 @@ func (s *Spec) chainsOf(n Node) []Chain {
 func (s *Spec) withNeededPaths() *Spec {
 	hidden := func(dev, peer int) bool {
 		endsAtPeer := func(ch Chain) bool { return ch.Exit == peer }
-		return s.Nodes[dev].Kind == netmap.NodeDevice && slices.ContainsFunc(s.Chains, endsAtPeer) &&
+		return s.Nodes[dev].Kind == netmap.NodeDevice && !s.Nodes[dev].TunnelOff && slices.ContainsFunc(s.Chains, endsAtPeer) &&
 			!slices.ContainsFunc(s.chainsOf(s.Nodes[dev]), endsAtPeer)
 	}
 	out := *s
@@ -271,7 +277,7 @@ func (p *planner) makeRealityKeys() error {
 		if n.Reality == nil {
 			continue
 		}
-		b, err := p.secrets.get(p.ids[i], p.ids[i], "reality listener key", linksettings.KeySize)
+		b, err := p.secrets.get(p.ids[i], p.ids[i], realityListenerKey, linksettings.KeySize)
 		if err != nil {
 			return err
 		}
@@ -296,8 +302,12 @@ func (p *planner) endpointSettings(to int, tr string, key *ecdh.PrivateKey) ([]b
 	if key == nil { // only in a file changed by hand
 		return nil, p.fail(p.s.Nodes[to], "%s holds no previous reality key for it, but previous secrets of its links", SecretsFile)
 	}
+	return realityDial(p.s.Nodes[to].Reality, key)
+}
+
+func realityDial(r *Reality, key *ecdh.PrivateKey) ([]byte, error) {
 	return proto.Marshal(&transportv1.RealityDialSettings{
-		ServerName:  p.s.Nodes[to].Reality.ServerNames[0],
+		ServerName:  r.ServerNames[0],
 		PublicKey:   key.PublicKey().Bytes(),
 		Fingerprint: linksettings.FingerprintChrome,
 	})
@@ -381,7 +391,7 @@ func (p *planner) addLinkSecrets() error {
 				made[e.Transport] = sec
 				in := netmap.InboundLink{Peer: p.ids[l.From], PeerKind: from.Kind, Transport: e.Transport, Credential: sec.Secret, LinkMTU: mtu}
 				if sec.Previous != nil {
-					in.Previous = &netmap.PreviousCredential{Credential: sec.Previous, Until: p.secrets.previousUntil()}
+					in.Previous = &netmap.PreviousCredential{Credential: sec.Previous, Until: p.secrets.previousUntil(sec)}
 				}
 				p.sections[l.To].Inbound = append(p.sections[l.To].Inbound, in)
 			}
@@ -391,11 +401,13 @@ func (p *planner) addLinkSecrets() error {
 				return err
 			}
 			ep := netmap.Endpoint{Transport: e.Transport, Address: e.AddrPort, Credential: sec.Secret, Settings: settings, LinkMTU: mtu}
-			if sec.Previous != nil {
+			// Whoever has this map as the dialer of a link's place got it from
+			// the server, which so has it too.
+			if sec.Previous != nil && sec.PreviousUntil.IsZero() {
 				if settings, err = p.endpointSettings(l.To, e.Transport, keys.previous); err != nil {
 					return err
 				}
-				ep.Previous = &netmap.PreviousCredential{Credential: sec.Previous, Settings: settings, Until: p.secrets.previousUntil()}
+				ep.Previous = &netmap.PreviousCredential{Credential: sec.Previous, Settings: settings, Until: p.secrets.previousUntil(sec)}
 			}
 			link.Endpoints = append(link.Endpoints, ep)
 		}
@@ -441,6 +453,9 @@ func (p *planner) addDeviceSettings() error {
 			for j := range sec.Peers {
 				sec.Peers[j].Name = p.names[sec.Peers[j].ID]
 			}
+		}
+		if n.TunnelOff {
+			continue
 		}
 		for _, r := range s.Rules {
 			if r.Match.NamesAList() && !slices.ContainsFunc(n.Lists, func(l int) bool { return s.Lists[l].Name == r.Match.Value }) {
@@ -667,6 +682,11 @@ func checkWithTransports(sec netmap.Section) error {
 	}
 	for _, in := range sec.Inbound {
 		if err := transports[in.Transport].checkInbound(in.Credential, in.Settings); err != nil {
+			return err
+		}
+	}
+	for _, pl := range sec.Places {
+		if err := transports[pl.Transport].checkInbound(pl.Credential, pl.Settings); err != nil {
 			return err
 		}
 	}

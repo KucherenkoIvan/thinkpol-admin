@@ -25,6 +25,9 @@ var Reference string
 // Spec is a validated spec (see the package doc for the format).
 type Spec struct {
 	File string
+	// Source is the text, Vars the ${NAME}s it was read with.
+	Source string
+	Vars   map[string]string
 	// IPv4Network is 100.64.0.0/10 unless the spec narrows it. IPv6Network is
 	// invalid when the spec leaves it to the space's keys.
 	IPv4Network netip.Prefix
@@ -78,6 +81,9 @@ type Node struct {
 	// Chains are indexes into Spec.Chains: those a device gets besides the
 	// ones the space's rules and presets use.
 	Chains []int
+	// OverlayOff: no other device has a path to this one. TunnelOff: it gets no
+	// rules, chains and presets.
+	OverlayOff, TunnelOff bool
 	// LinkMTU is the MTU of the network under the node's links in IPv6
 	// terms (the largest IPv6 packet it carries: an IPv4 path MTU plus
 	// 20); 0 when not written. Only datagram transports (udp) budget on it.
@@ -160,11 +166,12 @@ func ParseSpec(file string, data []byte, lookup func(string) (string, bool)) (*S
 	if err := yaml.UnmarshalWithOptions(data, &raw, yaml.Strict()); err != nil {
 		return nil, decodeError(file, err)
 	}
-	c := checker{file: file, lookup: lookup}
+	c := checker{file: file, lookup: lookup, vars: map[string]string{}}
 	s := c.spec(&raw)
 	if len(c.errs) > 0 {
 		return nil, errors.Join(c.errs...)
 	}
+	s.Source, s.Vars = string(data), c.vars
 	return s, nil
 }
 
@@ -248,6 +255,8 @@ type rawNode struct {
 	Egress    scalar      `yaml:"egress"`
 	Lists     []scalar    `yaml:"lists"`
 	Chains    []scalar    `yaml:"chains"`
+	Overlay   scalar      `yaml:"overlay"`
+	Tunnel    scalar      `yaml:"tunnel"`
 	LinkMTU   scalar      `yaml:"link_mtu"`
 }
 
@@ -353,6 +362,7 @@ func posOf(n ast.Node) Pos {
 type checker struct {
 	file   string
 	lookup func(string) (string, bool)
+	vars   map[string]string
 	errs   []error
 }
 
@@ -379,6 +389,7 @@ func (c *checker) value(s scalar) (string, bool) {
 			c.errorf(s.pos, "%s is not set", ref)
 			ok = false
 		}
+		c.vars[name] = v
 		return v
 	})
 	if ok && strings.Contains(text, "${") {
@@ -604,6 +615,8 @@ func (c *checker) node(s *Spec, rn rawNode, ipv4s, ipv6s map[netip.Addr]string) 
 	n.Ingress = c.setting(label, "ingress", rn.Ingress, n.Kind)
 	n.Relay = c.setting(label, "relay", rn.Relay, n.Kind)
 	n.Egress = c.setting(label, "egress", rn.Egress, n.Kind)
+	n.OverlayOff = c.switchedOff(label, "overlay", rn.Overlay, n.Kind)
+	n.TunnelOff = c.switchedOff(label, "tunnel", rn.Tunnel, n.Kind)
 	n.LinkMTU = c.linkMTU(label, rn.LinkMTU)
 	c.nodeAddresses(&n, label, rn)
 	n.Reality = c.nodeReality(n, label, rn)
@@ -793,28 +806,36 @@ func (c *checker) linkMTU(label string, v scalar) int {
 	return mtu
 }
 
+// setting is a server's, off unless written.
 func (c *checker) setting(label, what string, v scalar, kind netmap.NodeKind) bool {
-	if !v.set() {
-		return false
-	}
-	text, ok := c.value(v)
-	if !ok {
-		return false
-	}
-	var on bool
-	switch text {
-	case "true":
-		on = true
-	case "false":
-	default:
-		c.errorf(v.pos, "%s: %s %q is neither true nor false", label, what, text)
-		return false
-	}
-	if kind == netmap.NodeDevice {
+	text, ok := c.trueOrFalse(label, what, v)
+	if ok && kind == netmap.NodeDevice {
 		c.errorf(v.pos, "%s: a device has no %s setting: it is a server's", label, what)
 		return false
 	}
-	return on
+	return text == "true"
+}
+
+// switchedOff is a device's, on unless written.
+func (c *checker) switchedOff(label, what string, v scalar, kind netmap.NodeKind) bool {
+	text, ok := c.trueOrFalse(label, what, v)
+	if ok && kind == netmap.NodeServer {
+		c.errorf(v.pos, "%s: a server has no %s setting: it is a device's", label, what)
+		return false
+	}
+	return text == "false"
+}
+
+func (c *checker) trueOrFalse(label, what string, v scalar) (string, bool) {
+	if !v.set() {
+		return "", false
+	}
+	text, ok := c.value(v)
+	if ok && text != "true" && text != "false" {
+		c.errorf(v.pos, "%s: %s %q is neither true nor false", label, what, text)
+		ok = false
+	}
+	return text, ok
 }
 
 func is6(a Address) bool { return a.AddrPort.Addr().Is6() }
@@ -970,6 +991,13 @@ func (c *checker) pathHops(s *Spec, rp rawPath, byName map[string]int) ([][]memb
 				fail(m.pos, "%s is a device and can't relay: only servers sit inside a path", n.Name)
 			case !n.Relay:
 				fail(m.pos, "%s has relay off, so no path goes through it (relay: true lets it forward)", n.Name)
+			}
+		}
+	}
+	if a, b := s.Nodes[hops[0][0].node], s.Nodes[hops[len(hops)-1][0].node]; a.Kind == netmap.NodeDevice && b.Kind == netmap.NodeDevice {
+		for _, n := range []Node{a, b} {
+			if n.OverlayOff {
+				fail(rp.pos, "%s has overlay off, so no device has a path to it", n.Name)
 			}
 		}
 	}

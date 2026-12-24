@@ -108,6 +108,11 @@ nodes:
   - name: device-b
     kind: device
     lists: [ru]
+    # Optional, on a device: both are on unless written. With overlay: false no
+    # other device may have a path to it. With tunnel: false it gets no rules,
+    # chains and presets, so nothing leads its internet traffic into the space.
+    overlay: true
+    tunnel: true
 
   - name: server-4            # the exit of a chain only device-a gets
     kind: server

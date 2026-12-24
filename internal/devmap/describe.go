@@ -80,6 +80,9 @@ func DescribeSection(w io.Writer, s netmap.Section, names Names) error {
 		p.line(1, "- peer: %s, %v%s", names.Of(in.Peer), in.PeerKind, refused)
 		p.line(2, "%s, credential %s%s", in.Transport, fingerprint(in.Credential), settings(in.Settings)+previous(in.Previous))
 	})
+	for _, pl := range s.Places {
+		p.line(0, "place for %s: %s, credential %s, until %s, declined: %t", names.Of(pl.Node), pl.Transport, fingerprint(pl.Credential), Date(pl.Until), pl.Declined)
+	}
 	p.list(0, "routes", len(s.Routes), func(i int) {
 		r := s.Routes[i]
 		p.line(1, "- to: %s", names.Of(r.Destination))

@@ -37,6 +37,8 @@
 //	    kind: device
 //	    lists: [ru]             # optional: the lists the node uses
 //	    chains: [us]            # optional: chains besides those the rules and presets use
+//	    overlay: true           # other devices may have paths to it (devices; default true)
+//	    tunnel: true            # it gets the rules, chains and presets (devices; default true)
 //	paths:                      # [one end, relays..., other end]
 //	  - [device-a, server-1]
 //	  - [device-a, server-1, device-b]
@@ -94,7 +96,8 @@
 //   - Names: with a space name, each device's section holds it, the
 //     device's own name and its peers' (a node is named only to the
 //     devices that have it as a peer); servers' sections hold no names.
-//   - Rules: every device's section gets the space's rules.
+//   - Rules: every device's section gets the space's rules, unless its tunnel is
+//     off; then it also gets no chains, and keeps its paths to every exit.
 //   - Chains: a device gets those the rules and presets use and those its
 //     node names, and needs a path to the exit of each. Its paths to other
 //     chains' exits are left out before anything is derived from them, so
@@ -143,6 +146,18 @@
 // The file is written before the map. A crash in between leaves secrets no node
 // has as the current ones and the nodes' own as the previous ones, and the next
 // build makes a map of them.
+//
+// # Links
+//
+// The file also holds what the last map was built from ([Published]): the spec
+// with its variables, the lists' hashes and the nodes' public keys. So the next
+// map can have one change in it and none of the edits made to the files since:
+// a place for a machine with a link, or that machine as a device
+// ([Spec.AddDevice] also adds it to the spec's text). A map built from the spec
+// has the open links' places too, and replaces no secret while an approved
+// machine may have only its link's.
+//
+// One command at a time changes a space: it locks the key directory.
 //
 // # A map that would cut nodes off
 //

@@ -21,8 +21,13 @@ func commands() []command {
 		{"space keygen", "[-out dir] [-recovery-out dir]", "make a space's id, IPv6 network, signing and recovery keys", runSpaceKeygen},
 		{"map build", "[-keys dir] [-out file] [-version n] [-force] <spec.yaml>", "build and sign a map from a spec (format: map spec)", runMapBuild},
 		{"map rotate", "[-keys dir] [-out file] [-force] <spec.yaml>", "rebuild the deployed map with new link secrets and a version past it", runMapRotate},
+		{"map send", "[-out file] [-socket path]", "give the built map to the thinkpol on this machine, from where it spreads", runMapSend},
 		{"map inspect", "[-keys dir] [-node-key file] <map.bin>", "verify a map and print its header, and a node's section", runMapInspect},
 		{"map spec", "", "print the map spec format, annotated", runMapSpec},
+		{"link new", "<name> -via <server>", "make a link for one machine to join the space with, and print it", runLinkNew},
+		{"link list", "", "print the links, and who asks to join with which code", runLinkList},
+		{"link approve", "<name> <code> [-name new] [-overlay=false] [-tunnel=false] [-spec file]", "let the machine that shows this code into the space", runLinkApprove},
+		{"link decline", "<name>", "end a link; the machine that waits is told", runLinkDecline},
 		{"lists build", "[-format v2fly|dbip] [-only ru,by] [-out dir] <source>", "build GeoIP list blobs (<out>/<name>.geoip) from a local v2fly geoip.dat or DB-IP Lite CSV; prints the source's attribution", runListsBuild},
 	}
 }
@@ -30,14 +35,26 @@ func commands() []command {
 // errUsage is wrong arguments, with the usage already printed.
 var errUsage = errors.New("usage")
 
-// parseArgs takes the flags and exactly n arguments after them.
+// parseArgs takes the flags and exactly n arguments, in any order.
 func parseArgs(fs *flag.FlagSet, args []string, n int) error {
-	if err := fs.Parse(args); errors.Is(err, flag.ErrHelp) {
-		return err
-	} else if err != nil {
-		return errUsage
+	return parseArgsRange(fs, args, n, n)
+}
+
+func parseArgsRange(fs *flag.FlagSet, args []string, min, max int) error {
+	var rest []string
+	for {
+		if err := fs.Parse(args); errors.Is(err, flag.ErrHelp) {
+			return err
+		} else if err != nil {
+			return errUsage
+		}
+		if fs.NArg() == 0 {
+			break
+		}
+		rest, args = append(rest, fs.Arg(0)), fs.Args()[1:]
 	}
-	if fs.NArg() != n {
+	_ = fs.Parse(append([]string{"--"}, rest...)) // so that fs.Args are these
+	if len(rest) < min || len(rest) > max {
 		fs.Usage()
 		return errUsage
 	}
