@@ -13,6 +13,9 @@ func (e *Refusal) ErrorDetails() map[string]string { return map[string]string{"r
 
 func refuse(reason string) error { return &Refusal{Reason: reason} }
 
+// Refuse is for what only an adapter can tell.
+func Refuse(reason string) error { return refuse(reason) }
+
 // NotFoundError is about something another tab, or an undo, took away.
 type NotFoundError struct{ ddd.DomainError }
 

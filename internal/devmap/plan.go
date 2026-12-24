@@ -150,6 +150,20 @@ func (p *planner) fail(n Node, format string, args ...any) error {
 	return &Error{File: p.s.File, Pos: n.Pos, Msg: n.Name + ": " + fmt.Sprintf(format, args...)}
 }
 
+// rulesOf are the space's, with a device's own exit in them.
+func (s *Spec) rulesOf(n Node) ([]netmap.Rule, netmap.RulePresets) {
+	rules, presets := slices.Clone(s.Rules), s.Presets
+	if n.Exit == "" {
+		return rules, presets
+	}
+	if len(rules) == 0 {
+		rules = []netmap.Rule{{Match: netmap.Match{Kind: netmap.MatchDefault}}}
+	}
+	rules[len(rules)-1].Action = netmap.ToChain(n.Exit)
+	presets.Chain = n.Exit
+	return rules, presets
+}
+
 // chainsOf are the chains a device gets: those the space's rules and presets use,
 // and those the spec allows it.
 func (s *Spec) chainsOf(n Node) []Chain {
@@ -157,9 +171,10 @@ func (s *Spec) chainsOf(n Node) []Chain {
 	if n.TunnelOff {
 		return nil
 	}
+	rules, presets := s.rulesOf(n)
 	for i, ch := range s.Chains {
-		if ch.Name == s.Presets.Chain || slices.Contains(n.Chains, i) ||
-			slices.ContainsFunc(s.Rules, func(r netmap.Rule) bool { return r.Action == netmap.ToChain(ch.Name) }) {
+		if ch.Name == presets.Chain || slices.Contains(n.Chains, i) ||
+			slices.ContainsFunc(rules, func(r netmap.Rule) bool { return r.Action == netmap.ToChain(ch.Name) }) {
 			out = append(out, ch)
 		}
 	}
@@ -333,20 +348,13 @@ func (p *planner) addPeersAndRoutes() error {
 		}
 		sec.Peers[j].Fastest = sec.Peers[j].Fastest || fastest
 	}
-	routes := forwarding{}
 	for _, path := range s.Paths {
 		a, b := path.Nodes[0], path.Nodes[len(path.Nodes)-1]
 		addPeer(a, b, path.Nodes[1], path.Fastest)
 		addPeer(b, a, path.Nodes[len(path.Nodes)-2], path.Fastest)
-		for h := 1; h < len(path.Nodes)-1; h++ {
-			routes.add(path.Nodes[h], b, path.Nodes[h+1], path, false)
-			routes.add(path.Nodes[h], a, path.Nodes[h-1], path, path.Fastest && h == 2) // its next hop is an entry
-		}
 	}
-	if err := routes.checkLoops(s); err != nil {
-		return err
-	}
-	if err := routes.checkSources(s); err != nil {
+	routes, err := s.routes()
+	if err != nil {
 		return err
 	}
 	for _, r := range routes {
@@ -380,7 +388,7 @@ func (p *planner) addLinkSecrets() error {
 		budget := math.MaxInt
 		made := map[string]secret{}
 		link := netmap.Link{Peer: p.ids[l.To]}
-		for _, e := range to.Endpoints {
+		for _, e := range s.endpointsOf(l) {
 			budget = min(budget, linksettings.OverlayMTU(e.Transport, int(mtu)))
 			sec, ok := made[e.Transport]
 			if !ok {
@@ -465,8 +473,16 @@ func (p *planner) addDeviceSettings() error {
 		if l := presetsNeed(s, n); l != "" {
 			return p.fail(n, "the presets' domestic list %s: add it to the node's lists", l)
 		}
-		sec.Rules = slices.Clone(s.Rules)
-		sec.Presets = s.Presets
+		sec.Rules, sec.Presets = s.rulesOf(n)
+		if s.alone(i) { // what goes through the space stays inside
+			sec.Presets = netmap.RulePresets{}
+			for j, r := range sec.Rules {
+				if r.Action.Kind == netmap.ActionChain {
+					sec.Rules[j].Action = netmap.Action{Kind: netmap.ActionBlock}
+				}
+			}
+			continue
+		}
 		for _, ch := range s.chainsOf(n) {
 			if !slices.ContainsFunc(sec.Peers, func(pp netmap.Peer) bool { return pp.ID == p.ids[ch.Exit] }) {
 				return p.fail(n, "no path to %s, the exit of chain %s", s.Nodes[ch.Exit].Name, ch.Name)
@@ -486,6 +502,22 @@ type route struct {
 	next     []int
 	follow   bool // netmap.Route.Follow
 	from     []Path
+}
+
+// routes refuses paths that can't work side by side.
+func (s *Spec) routes() (forwarding, error) {
+	routes := forwarding{}
+	for _, path := range s.Paths {
+		a, b := path.Nodes[0], path.Nodes[len(path.Nodes)-1]
+		for h := 1; h < len(path.Nodes)-1; h++ {
+			routes.add(path.Nodes[h], b, path.Nodes[h+1], path, false)
+			routes.add(path.Nodes[h], a, path.Nodes[h-1], path, path.Fastest && h == 2) // its next hop is an entry
+		}
+	}
+	if err := routes.checkLoops(s); err != nil {
+		return nil, err
+	}
+	return routes, routes.checkSources(s)
 }
 
 func (f forwarding) find(at, dest int) int {

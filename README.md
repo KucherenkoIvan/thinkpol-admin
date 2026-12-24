@@ -2,27 +2,29 @@
 
 The web app in which the owner of a thinkpol network edits it on a canvas. One program that runs on the owner's computer and opens in their browser.
 
-So far the network is a built-in example: its machines, their health and what happens to them are played by the program, nothing real is touched. The line *Example* above the canvas makes things happen there, or loads a network of 28 machines.
-
 ```sh
 make build
-bin/tpol-admin serve
+bin/tpol-admin serve ~/my-space
 ```
 
-`serve` prints a link, and on macOS opens it in the browser. The link works once; for another browser, restart the program.
+The folder is the one the commands below work in: `spec.yaml`, `keys/`, `map.bin`, with a map built. `serve` prints a link, and on macOS opens it in the browser. The link works once; for another browser, restart the program. Run it on one of the space's devices with thinkpol running: new maps go out through it. Without that everything but Publish and joining works.
+
+`make play` opens an example of five machines in a temporary folder, with a stand-in for thinkpol. Nothing real is touched.
 
 | Flag | |
 |---|---|
-| `-dir <folder>` | where the database lives, the current folder by default |
 | `-no-open` | only print the link |
+| `-socket <path>` | thinkpol's local API, if it isn't in the usual place |
 
 ## On the canvas
 
 - **Network** shows what is connected to what, **Overlay** where traffic goes. Pull a line from a card's square to another card: in Network it links a machine to a server, in Overlay it sends a device's traffic out through a server or lets two devices talk.
-- Press a card or a link for its settings and its health. Right-click a card to rename or remove it.
+- Press a card or a link for its settings and its health. Health is what the thinkpol on this machine knows: its own links, and which map it and the servers it reaches run. Right-click a card to rename or remove it.
 - A new device joins by a link: send it, compare the code, press Approve. That puts out a map with only this device added.
-- Everything else waits as a list of changes under **Publish**, with who has to reconnect and who would be cut off. Each line can be taken back. An earlier map can be restored from the list of maps.
-- Undo and Redo work until a map is published. The draft and its history survive a restart.
+- Everything else waits as a list of changes under **Publish**, with who has to reconnect and who would be cut off. Each line can be taken back. Publish builds the next map and gives it to thinkpol. An earlier map can be restored from the list of maps.
+- Undo and Redo work until a map is published or a link is made. They survive a restart.
+
+An edit is written into `spec.yaml` at once, and only the lines it is about: comments, order and what the canvas doesn't show stay. A device given another exit keeps its link to the old one, which the spec then says with `chains:`. The spec may be edited by hand as well, also while the app runs; the canvas follows, and Undo starts anew. A server is added by hand. Cards' places and the history are in `tpol-admin.db` beside the spec.
 
 | Key | |
 |---|---|
@@ -67,7 +69,7 @@ Each sends the next map at once, made from the last one with only that change; o
 
 ## Who gets in
 
-The app will hold a signing key, so nothing but the owner's browser session may reach it.
+The app holds a signing key, so nothing but the owner's browser session may reach it.
 
 - The link's token is swapped for a session cookie (HttpOnly, SameSite=Strict) and a key. The app listens on a free port of `127.0.0.1`, a new one each time. Everything but the link answers 401 without the cookie.
 - The API needs the key as well. A browser sends the cookies of `127.0.0.1` to every port on it, so another local server can learn the cookie. It can't learn the key, which the page keeps in its own origin's storage.
@@ -80,7 +82,7 @@ The secrets live in memory and end with the process. The database file is readab
 
 Go, Node and `golangci-lint` (`make tools`).
 
-`make dev` runs the app with the page from Vite, reloading as you edit. Requests still go through the Go server and its session. `make test-page` does what an owner would, in the installed Chrome against the real program. `make help` lists the rest. Go work needs no build of the page.
+`make dev` is `make play` with the page from Vite, reloading as you edit. While either runs, typing `down relay`, `up`, `off` or `join <link>` makes that happen to the example (`internal/example/play`). Requests still go through the Go server and its session. `make test-page` does what an owner would, in the installed Chrome against the real program. `make help` lists the rest. Go work needs no build of the page.
 
 ## Layout
 
@@ -91,7 +93,8 @@ internal/
   shared/infra/web/          session, headers, the page
   devmap/                    the map builder: spec, keys, link secrets
   links/                     links: make, list, approve, decline
-  features/network/          domain, ports, use-cases, adapters (example, sqlite, rest)
+  example/                   a space to try the app on, for `make play` and the tests
+  features/network/          domain, ports, use-cases, adapters (folder, thinkpol, sqlite, rest)
 ui/                          the page: React, TypeScript, Vite, React Flow
 ```
 

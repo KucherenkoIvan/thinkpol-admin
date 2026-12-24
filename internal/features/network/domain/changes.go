@@ -1,7 +1,6 @@
 package domain
 
 import (
-	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -48,9 +47,10 @@ func edit(change func(n *Network)) Edit {
 	}
 }
 
-// changes leaves out the nodes for which skip says so.
-func changes(old, now Network, skip func(NodeID) bool) []Change {
+// changes leaves out the devices that wait to join.
+func changes(old, now Network) []Change {
 	var all []Change
+	skip := func(id NodeID) bool { o := now.node(id); return o != nil && o.Invite != nil }
 	name := func(id NodeID) string {
 		if o := now.node(id); o != nil {
 			return o.Name
@@ -80,15 +80,23 @@ func changes(old, now Network, skip func(NodeID) bool) []Change {
 		if o.Name != was.Name {
 			add("name", "·", on, Rename(o.ID, was.Name), was.Name, "name", o.Name)
 		}
+		endpoints := restore(func(node *Node) { node.Endpoints = was.Endpoints })
+		before := len(all)
 		addressChange(o, *was, func(sign string, texts ...string) {
-			add("address", sign, on, restore(func(node *Node) { node.setAddresses(was.addresses()...) }),
-				append([]string{was.Name, "address"}, texts...)...)
+			add("address", sign, on, endpoints, append([]string{was.Name, "address"}, texts...)...)
 		})
 		if o.port() != was.port() {
-			add("port", "·", on, SetPort(o.ID, strconv.Itoa(int(was.port()))), was.Name, "port", strconv.Itoa(int(o.port())))
+			add("port", "·", on, restore(func(node *Node) {
+				now := node.port()
+				node.moveEndpoints(func(e *Endpoint) {
+					if e.Port == now {
+						e.Port = was.port()
+					}
+				})
+			}), was.Name, "port", strconv.Itoa(int(o.port())))
 		}
-		if o.Camouflage != was.Camouflage {
-			add("camouflage", "·", on, restore(func(node *Node) { node.Camouflage = was.Camouflage }), was.Name, "camouflage", o.Camouflage)
+		if len(all) == before && !slices.Equal(o.Endpoints, was.Endpoints) {
+			add("endpoints", "·", on, endpoints, was.Name, "endpoints")
 		}
 	}
 	for _, was := range old.Nodes {
@@ -144,7 +152,7 @@ func changes(old, now Network, skip func(NodeID) bool) []Change {
 			if was != "" && n.node(was) == nil {
 				return refuse(name(was) + " is removed")
 			}
-			n.setExit(o.ID, was)
+			n.node(o.ID).Exit = was
 			return nil
 		}
 		add("exit", sign, string(o.ID), takeBack, o.Name, "internet through", name(shown))
@@ -164,7 +172,7 @@ func changes(old, now Network, skip func(NodeID) bool) []Change {
 	for _, s := range slices.Concat(now.Nodes, old.Nodes) {
 		sites, was := now.sitesThrough(s.ID), old.sitesThrough(s.ID)
 		seen := slices.ContainsFunc(all, func(c Change) bool { return c.ID == "sites:"+string(s.ID) })
-		if seen || slices.Equal(sites, was) {
+		if seen || sameSites(sites, was) {
 			continue
 		}
 		shown := "no sites"
@@ -183,72 +191,22 @@ func changes(old, now Network, skip func(NodeID) bool) []Change {
 	return all
 }
 
+func sameSites(a, b []string) bool {
+	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
+}
+
 // addressChange tells a new address from an old one kept beside it.
 func addressChange(now, was Node, add func(sign string, texts ...string)) {
 	a, b := now.addresses(), was.addresses()
 	switch {
-	case slices.Equal(a, b):
+	case slices.Equal(a, b) || len(a) == 0 || len(b) == 0:
 	case len(a) > 1 && a[0] != b[0]:
-		add("·", showAddr(a[0]), "and", showAddr(a[1]))
+		add("·", a[0].String(), "and", a[1].String())
 	case a[0] != b[0]:
-		add("·", showAddr(a[0]))
+		add("·", a[0].String())
 	case len(a) > 1:
-		add("+", showAddr(a[1]))
+		add("+", a[1].String())
 	default:
-		add("−", showAddr(b[1]))
+		add("−", b[1].String())
 	}
-}
-
-func showAddr(a netip.Addr) string {
-	if !a.IsValid() {
-		return ""
-	}
-	return a.String()
-}
-
-// kept says that the link works on while its ends go from one map to the other:
-// nothing about it changed, and each server still answers where it did.
-func kept(old, now Network, p Pair) bool {
-	a, b := old.link(p), now.link(p)
-	if a == nil || b == nil || !a.equal(*b) {
-		return false
-	}
-	for _, id := range []NodeID{p.A, p.B} {
-		was, is := old.node(id), now.node(id)
-		if is.Kind == Server && !slices.ContainsFunc(is.Endpoints, func(e Endpoint) bool { return slices.Contains(was.Endpoints, e) }) {
-			return false
-		}
-	}
-	return true
-}
-
-// reconnecting are the links both maps have but that don't work on.
-func reconnecting(old, now Network) []Pair {
-	var all []Pair
-	for _, l := range now.Links {
-		if old.link(l.Pair) != nil && !kept(old, now, l.Pair) {
-			all = append(all, l.Pair)
-		}
-	}
-	return all
-}
-
-// cutOff are the nodes of both maps that can't get the new one: it goes out
-// from self, over the links that work on.
-func cutOff(old, now Network, self NodeID) []NodeID {
-	reached := []NodeID{self}
-	for i := 0; i < len(reached); i++ {
-		for _, l := range now.Links {
-			if l.has(reached[i]) && !slices.Contains(reached, l.other(reached[i])) && l.works() && kept(old, now, l.Pair) {
-				reached = append(reached, l.other(reached[i]))
-			}
-		}
-	}
-	var cut []NodeID
-	for _, o := range now.Nodes {
-		if old.node(o.ID) != nil && !slices.Contains(reached, o.ID) {
-			cut = append(cut, o.ID)
-		}
-	}
-	return cut
 }

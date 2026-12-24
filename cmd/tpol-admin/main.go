@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"flag"
 	"fmt"
@@ -19,13 +20,18 @@ import (
 	"github.com/KucherenkoIvan/go-kernel/httpapi"
 	"github.com/gin-gonic/gin"
 
+	localapiv1 "github.com/KucherenkoIvan/thinkpol-vpn/proto/gen/thinkpol/localapi/v1"
+
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/devmap"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network"
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/links"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/shared/infra/storage"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/shared/infra/web"
 )
 
 type config struct {
 	dir    string
+	socket string
 	noOpen bool
 	devUI  string
 }
@@ -34,12 +40,13 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func runServe(fs *flag.FlagSet, args []string, stdout, stderr io.Writer) error {
 	var cfg config
-	fs.StringVar(&cfg.dir, "dir", ".", "folder of the database")
 	fs.BoolVar(&cfg.noOpen, "no-open", false, "only print the link, don't open the browser")
 	fs.StringVar(&cfg.devUI, "dev-ui", "", "development: take the page from the Vite server at this URL")
-	if err := parseArgs(fs, args, 0); err != nil {
+	socket := socketFlag(fs)
+	if err := parseArgsRange(fs, args, 0, 1); err != nil {
 		return err
 	}
+	cfg.dir, cfg.socket = cmp.Or(fs.Arg(0), "."), *socket
 	slog.SetDefault(slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn})))
 	return serve(context.Background(), cfg, stdout)
 }
@@ -50,11 +57,27 @@ func serve(ctx context.Context, cfg config, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(cfg.dir, 0o700); err != nil {
+	if _, err := os.Stat(filepath.Join(cfg.dir, "spec.yaml")); err != nil {
+		return err // before a database is made here
+	}
+	unlock, err := devmap.LockFolder(cfg.dir)
+	if err != nil {
+		return fmt.Errorf("%s is open in another tpol-admin", cfg.dir)
+	}
+	defer unlock()
+	thinkpol, err := links.Dial(cfg.socket)
+	if err != nil {
 		return err
 	}
+	defer func() { _ = thinkpol.Close() }()
 	db, err := storage.Open(ctx, filepath.Join(cfg.dir, "tpol-admin.db"))
 	if err != nil {
+		return err
+	}
+	pub := events.NewChannelPublisher()
+	networkFeature, err := network.New(cfg.dir, db, pub, localapiv1.NewLocalServiceClient(thinkpol))
+	if err != nil {
+		_ = db.Close()
 		return err
 	}
 	// Always a new port: a program that had a fixed one before could have left
@@ -65,8 +88,6 @@ func serve(ctx context.Context, cfg config, out io.Writer) error {
 		return err
 	}
 
-	pub := events.NewChannelPublisher()
-	networkFeature := network.New(db, pub)
 	session := web.NewSession(lis.Addr())
 	r := newRouter(lis.Addr(), session, cfg.devUI, page, networkFeature)
 
@@ -78,8 +99,7 @@ func serve(ctx context.Context, cfg config, out io.Writer) error {
 	return app.Run(ctx,
 		app.Adapter{Name: "sqlite", Close: func(context.Context) error { return db.Close() }},
 		app.Adapter{Name: "events", Run: pub.Run, Close: pub.Close},
-		app.Adapter{Name: "changes", Run: networkFeature.RunChanges},
-		app.Adapter{Name: "machines", Run: networkFeature.RunMachines},
+		app.Adapter{Name: "network", Run: networkFeature.Run},
 		app.Adapter{Name: "http", Run: func(ctx context.Context) error { return httpapi.Serve(ctx, r, lis) }},
 	)
 }

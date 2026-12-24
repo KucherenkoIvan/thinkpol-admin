@@ -4,7 +4,9 @@ GOBIN := $(shell go env GOPATH)/bin
 BIN := ui/node_modules/.bin
 VITE := http://127.0.0.1:5173
 
-.PHONY: help dev build test test-page lint fmt types tools
+PLAY := go run ./internal/example/play bin/tpol-admin # the app on a new example space, in a temporary folder
+
+.PHONY: help play dev build test test-page lint fmt types tools
 
 help: ## list targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -13,11 +15,14 @@ ui/node_modules: ui/package-lock.json
 	cd ui && npm ci
 	@touch $@
 
-dev: ui/node_modules ## the app with the page hot-reloading from Vite, database in bin/dev
+play: build ## the app on an example space of five machines, nothing real is touched
+	@$(PLAY)
+
+dev: ui/node_modules ## the same with the page hot-reloading from Vite
 	@$(BIN)/vite ui --host 127.0.0.1 --port 5173 --strictPort & vite=$$!; \
 	trap 'kill $$vite 2>/dev/null' EXIT; trap : INT TERM; \
 	curl -s -o /dev/null --retry 20 --retry-delay 1 --retry-connrefused $(VITE) && kill -0 $$vite && \
-	go run ./cmd/tpol-admin serve -dir bin/dev -dev-ui $(VITE)
+	go build -o bin/tpol-admin ./cmd/tpol-admin && $(PLAY) -dev-ui $(VITE)
 
 build: ui/node_modules ## the page and the binary with it, into bin/
 	cd ui && npm run build
@@ -27,6 +32,7 @@ test: ## all tests
 	go test ./...
 
 test-page: build ## what the owner does on the page, in the installed Chrome
+	go build -o bin/play ./internal/example/play
 	node --test ui/test/page.test.mjs
 
 lint: ui/node_modules ## gofmt check + go vet + golangci-lint + the page's types

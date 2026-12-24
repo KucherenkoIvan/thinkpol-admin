@@ -1,9 +1,12 @@
-// Package edit holds the use-cases of the canvas: seeing the space and acting
-// on it.
+// Package edit holds the use-cases of the canvas: seeing the space, acting on
+// it, and what goes out from it to the machines.
 package edit
 
 import (
 	"context"
+	"errors"
+	"sync"
+	"time"
 
 	"github.com/KucherenkoIvan/go-kernel/ddd"
 
@@ -11,17 +14,57 @@ import (
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
 )
 
-type ActCommand struct {
+type Commands struct {
 	txManager ddd.TxManager
 	spaces    ports.SpaceRepository
+	builder   ports.Builder
+	machines  ports.Machines
 	events    ports.EventProducer
+	mu        sync.Mutex // one after the other: a map is made of what was read
 }
 
-func NewActCommand(txManager ddd.TxManager, spaces ports.SpaceRepository, events ports.EventProducer) *ActCommand {
-	return &ActCommand{txManager: txManager, spaces: spaces, events: events}
+func NewCommands(txManager ddd.TxManager, spaces ports.SpaceRepository, builder ports.Builder, machines ports.Machines, events ports.EventProducer) *Commands {
+	return &Commands{txManager: txManager, spaces: spaces, builder: builder, machines: machines, events: events}
 }
 
-func (c *ActCommand) Execute(ctx context.Context, act domain.Action) error {
+func (c *Commands) Act(ctx context.Context, act domain.Action) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.act(ctx, act)
+}
+
+// Refresh takes in what somebody else wrote.
+func (c *Commands) Refresh(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.refresh(ctx)
+}
+
+func (c *Commands) refresh(ctx context.Context) error {
+	return c.change(ctx, func(*domain.Space) error { return nil })
+}
+
+func (c *Commands) act(ctx context.Context, act domain.Action) error {
+	if _, err := c.read(ctx); err != nil {
+		return err
+	}
+	return c.change(ctx, act)
+}
+
+// read refuses once when somebody else wrote the spec: what is asked was meant
+// for what the owner saw.
+func (c *Commands) read(ctx context.Context) (domain.Space, error) {
+	space, err := c.spaces.Get(ctx, ddd.NoTransaction)
+	if err != nil || !space.Reread {
+		return space, err
+	}
+	if err := c.refresh(ctx); err != nil {
+		return space, err
+	}
+	return space, domain.Refuse("spec.yaml was changed, look again")
+}
+
+func (c *Commands) change(ctx context.Context, act domain.Action) error {
 	return c.txManager.WithinTx(ctx, func(tx ddd.Transaction) error {
 		space, err := c.spaces.Get(ctx, tx)
 		if err != nil {
@@ -35,4 +78,109 @@ func (c *ActCommand) Execute(ctx context.Context, act domain.Action) error {
 		}
 		return c.events.Publish(ctx, tx, domain.NewSpaceChangedEvent())
 	})
+}
+
+// Publish makes a map of the draft and sends it, or sends the last one if that
+// is still to be done. Anyway is the owner's word on who is cut off.
+func (c *Commands) Publish(ctx context.Context, anyway bool) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	space, err := c.read(ctx)
+	if err != nil {
+		return err
+	}
+	health, err := c.machines.Health(ctx)
+	if err != nil {
+		return err
+	}
+	if err := space.CheckPublish(health, time.Now(), anyway); err != nil {
+		return err
+	}
+	if !space.Unsent(health, time.Now()) {
+		if err := c.builder.Build(ctx, space, anyway); err != nil {
+			return err
+		}
+	}
+	return errors.Join(c.machines.Send(ctx), c.change(ctx, (*domain.Space).Published))
+}
+
+// Pull draws a line, and makes an invite where one links a device that waits.
+func (c *Commands) Pull(ctx context.Context, layer domain.Layer, from, to domain.NodeID) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	space, err := c.read(ctx)
+	if err != nil {
+		return err
+	}
+	if device, server, yes := space.Invites(layer, from, to); yes {
+		return c.invite(ctx, device, server)
+	}
+	return c.act(ctx, func(s *domain.Space) error { return s.Pull(layer, from, to) })
+}
+
+// NewInvite is for a device whose link is over.
+func (c *Commands) NewInvite(ctx context.Context, id domain.NodeID) error {
+	return c.onWaiting(ctx, id, func(device, server domain.Node) error { return c.invite(ctx, device, server) })
+}
+
+func (c *Commands) invite(ctx context.Context, device, server domain.Node) error {
+	invite, err := c.builder.Invite(ctx, device, server)
+	if invite == nil {
+		return err
+	}
+	return errors.Join(c.sent(err), c.change(ctx, func(s *domain.Space) error { return s.Invited(device.ID, server.ID, *invite) }))
+}
+
+// Approve lets the machine in that shows the code.
+func (c *Commands) Approve(ctx context.Context, id domain.NodeID, code string) error {
+	return c.onWaiting(ctx, id, func(device, server domain.Node) error {
+		return errors.Join(c.sent(c.builder.Approve(ctx, device, server, code)), c.refresh(ctx))
+	})
+}
+
+func (c *Commands) Decline(ctx context.Context, id domain.NodeID) error {
+	return c.onWaiting(ctx, id, func(device, _ domain.Node) error {
+		return errors.Join(c.sent(c.builder.Decline(ctx, *device.Invite)), c.refresh(ctx))
+	})
+}
+
+func (c *Commands) sent(err error) error {
+	if err == nil {
+		c.machines.Sent()
+	}
+	return err
+}
+
+func (c *Commands) onWaiting(ctx context.Context, id domain.NodeID, do func(device, server domain.Node) error) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	space, err := c.read(ctx)
+	if err != nil {
+		return err
+	}
+	device, server, err := space.Waiting(id)
+	if err != nil {
+		return err
+	}
+	return do(device, server)
+}
+
+// Cut is an edit that may take a link away: the invite that was for it ends first.
+func (c *Commands) Cut(ctx context.Context, edit domain.Edit) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	space, err := c.read(ctx)
+	if err != nil {
+		return err
+	}
+	invites, err := space.Ends(edit)
+	if err != nil {
+		return err
+	}
+	for _, invite := range invites {
+		if err := c.sent(c.builder.Decline(ctx, invite)); err != nil {
+			return err
+		}
+	}
+	return c.act(ctx, domain.Do(edit))
 }

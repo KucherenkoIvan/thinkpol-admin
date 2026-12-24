@@ -28,15 +28,10 @@ export function Overlay({ view, places, selected }: { view: View; places: Places
     const centre = at.y + CARD.height / 2
     const width = (lines: number) => Math.max(1, lines * step - Math.min(1.5, step / 3))
     mine.forEach((route, i) => {
-      const { device, sites, state, broken } = route
+      const { device, sites, state } = route
       const own = routes.filter((r) => r.device === device)
       const from = places.get(device)!
-      const look = cx(
-        sites && 'sites',
-        state,
-        broken && 'broken',
-        ((selected && selected !== device && selected !== server) || view.nodes.find((n) => n.id === device)?.trouble) && 'dim',
-      )
+      const look = cx(sites && 'sites', state, selected && selected !== device && selected !== server && 'dim')
       const path = curve(
         { x: from.x + CARD.width, y: from.y + CARD.height / 2 + (own.indexOf(route) - (own.length - 1) / 2) * 10 },
         { x: at.x, y: centre + (i - (mine.length - 1) / 2) * step },
@@ -49,7 +44,7 @@ export function Overlay({ view, places, selected }: { view: View; places: Places
       const through: Route[] = mine.filter((r) => r.sites === all)
       const middleY = y + (through.length * step) / 2
       y += through.length * step
-      const look = cx(exit.state !== 'live' && 'new', exit.broken && 'broken')
+      const look = cx(exit.state !== 'live' && 'new')
       const dim = selected && selected !== server && !through.some((r) => r.device === selected) && 'dim'
       const key = `${server} ${all}`
       const path = line({ x: at.x + CARD.width, y: middleY }, { x: box.wall, y: middleY })

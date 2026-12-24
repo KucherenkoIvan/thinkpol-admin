@@ -2,9 +2,9 @@ import { useReactFlow } from '@xyflow/react'
 import { type PointerEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { getSamples } from './api'
 import type { LinkView, NodeView, Samples, View } from './api.gen'
-import { cx, type Desk, ends, isPair, nameOf, type OpenWindow, useHands } from './desk'
+import { cx, type Desk, ends, isPair, known, nameOf, type OpenWindow, useHands } from './desk'
 import { CARD, freeSpot, type Places } from './drawing'
-import { Age, Field, Icon, left, Mark } from './parts'
+import { Age, Field, Icon, left } from './parts'
 
 type WindowProps = { window: OpenWindow; view: View; desk: Desk }
 
@@ -77,8 +77,8 @@ function Frame({ window: { key, kind, on, tab }, view, places, taken, children }
   const node = view.nodes.find((n) => n.id === on)
   const link = view.links.find((l) => l.id === on)
   const title = link ? `${nameOf(view, link.from)} – ${nameOf(view, link.to)}` : kind === 'sites' ? `Sites through ${node?.name}` : node!.name
-  const live = kind !== 'sites' && (link ? link.state !== 'new' : node!.state !== 'new')
-  const ill = link ? link.trouble : view.links.some((l) => (l.from === on || l.to === on) && l.trouble)
+  const links = kind === 'sites' ? [] : known(view, on)
+  const live = links.length > 0
   const show = (next: OpenWindow['tab']) =>
     change(({ windows }) => ({ windows: windows.map((w) => (w.key === key ? { ...w, tab: next } : w)) }))
   return (
@@ -105,12 +105,12 @@ function Frame({ window: { key, kind, on, tab }, view, places, taken, children }
             Settings
           </button>
           <button role="tab" aria-selected={tab === 'health'} onClick={() => show('health')}>
-            Health{ill && <i aria-label="something is wrong" />}
+            Health{links.some((l) => l.down) && <i aria-label="something is wrong" />}
           </button>
         </div>
       )}
       <div className={live ? 'page' : undefined} role={live ? 'tabpanel' : undefined}>
-        {live && tab === 'health' ? <Health view={view} on={on} /> : children}
+        {live && tab === 'health' ? <Health view={view} on={on} links={links} /> : children}
         {kind !== 'sites' && !(live && tab === 'health') && (
           <footer>
             <button
@@ -160,7 +160,11 @@ function NodeOnNetwork({ view, node }: { view: View; node: NodeView }) {
             <div key={key}>
               <label className="row">
                 <span>{labels[key]}</span>
-                <Field className={cx('mono', (was || (key === 'address' && node.oldAddress && node.state === 'changed')) && 'changed')} value={value} save={(to) => ({ do: key, on: node.id, to })} />
+                {key === 'camouflage' ? (
+                  <span className="mono">{value}</span>
+                ) : (
+                  <Field className={cx('mono', (was || (key === 'address' && node.oldAddress && node.state === 'changed')) && 'changed')} value={value} save={(to) => ({ do: key, on: node.id, to })} />
+                )}
               </label>
               {was && <s className="was">{was}</s>}
               {key === 'address' && node.oldAddress && (
@@ -183,13 +187,13 @@ function NodeOnNetwork({ view, node }: { view: View; node: NodeView }) {
               <button key={link.id} className="row" onClick={() => open('link', link.id)}>
                 <span>{nameOf(view, link.from === node.id ? link.to : link.from)}</span>
                 <span className="mono">{link.inUse}</span>
-                <span className="mono trouble">{link.trouble && 'no answer'}</span>
+                <span className="mono trouble">{link.down && 'no answer'}</span>
               </button>
             ))}
           </div>
         </Section>
       )}
-      {node.state !== 'new' && (
+      {node.has > 0 && (
         <Section>
           <div className="row">
             <span>Map</span>
@@ -218,15 +222,6 @@ function Invite({ node, linked }: { node: NodeView; linked: boolean }) {
           <button className="button main" onClick={() => act({ do: 'new-invite', on: node.id })}>
             New link
           </button>
-        </div>
-      </Section>
-    )
-  if (node.invite !== 'ready')
-    return (
-      <Section>
-        <div className="row">
-          <span>Link</span>
-          <Mark of="coming" />
         </div>
       </Section>
     )
@@ -340,8 +335,8 @@ function LinkWindow({ view, window: { on } }: WindowProps) {
       {link.transports.map(({ name, on: isOn, changed, says }, i) => (
         <div key={name} className="row">
           <span>{name}</span>
-          <span className={cx('mono', link.trouble && 'trouble')}>{says}</span>
-          {i > 0 && (
+          <span className={cx('mono', link.down && 'trouble')}>{says}</span>
+          {i > 0 && isOn && (
             <button className="small" aria-label={`Move ${name} up`} onClick={() => act({ do: 'raise-transport', on, to: name })}>
               ↑
             </button>
@@ -373,8 +368,7 @@ function SitesWindow({ view, window: { on } }: WindowProps) {
   )
 }
 
-function Health({ view, on }: { view: View; on: string }) {
-  const links = view.links.filter((l) => l.state !== 'new' && (l.id === on || l.from === on || l.to === on))
+function Health({ view, on, links }: { view: View; on: string; links: LinkView[] }) {
   return (
     <div className="scroll">
       {links.map((link) => (
@@ -404,12 +398,12 @@ function LinkHealth({ link, title }: { link: LinkView; title: string }) {
     <Section>
       <h4>
         <span>{title}</span>
-        {link.trouble ? (
+        {link.down ? (
           <span className="mono trouble">
-            no answer <Age since={link.since} />
+            no answer {link.since > 0 && <Age since={link.since} />}
           </span>
         ) : (
-          samples && <span className="mono">{`${now < 10 ? now.toFixed(1) : Math.round(now)} ms · loss ${samples.loss} %`}</span>
+          now > 0 && <span className="mono">{`${now < 10 ? now.toFixed(1) : Math.round(now)} ms`}</span>
         )}
       </h4>
       <Chart delays={delays} />

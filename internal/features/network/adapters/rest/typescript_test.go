@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/adapters/example"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
 )
 
@@ -21,7 +20,7 @@ func TestPageTypes(t *testing.T) {
 	for _, v := range []any{
 		domain.View{}, domain.Alarm{}, domain.NodeView{}, domain.Setting{}, domain.LinkView{}, domain.TransportView{},
 		domain.TalkView{}, domain.Route{}, domain.Exit{}, domain.Change{}, domain.Word{}, domain.MapSummary{}, domain.Pull{},
-		domain.Samples{}, example.Scene{}, ActionRequest{}, PlaceRequest{}, ActionResponse{},
+		domain.Samples{}, ActionRequest{}, PlaceRequest{}, ActionResponse{},
 	} {
 		want += typescript(t, reflect.TypeOf(v))
 	}

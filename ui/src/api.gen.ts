@@ -2,10 +2,12 @@
 
 export type View = {
   name: string
+  problem: string
   version: number
   publishing: boolean
   machines: number
   online: number
+  known: number
   upToDate: number
   alarms: Alarm[]
   nodes: NodeView[]
@@ -16,6 +18,8 @@ export type View = {
   changes: Change[]
   reconnect: string[]
   cutOff: string[]
+  unsent: boolean
+  cantBuild: string
   movedAway: boolean
   maps: MapSummary[]
   canUndo: boolean
@@ -37,8 +41,6 @@ export type NodeView = {
   x: number
   y: number
   state: string
-  trouble: string
-  since: number
   cutOff: boolean
   has: number
   upToDate: boolean
@@ -67,9 +69,9 @@ export type LinkView = {
   from: string
   to: string
   state: string
-  trouble: string
+  known: boolean
+  down: boolean
   since: number
-  alone: boolean
   inUse: string
   traffic: number
   transports: TransportView[]
@@ -94,14 +96,12 @@ export type Route = {
   server: string
   sites: boolean
   state: string
-  broken: boolean
 }
 
 export type Exit = {
   server: string
   sites: string[]
   state: string
-  broken: boolean
 }
 
 export type Change = {
@@ -129,15 +129,7 @@ export type Pull = {
 }
 
 export type Samples = {
-  loss: number
   delays: number[]
-}
-
-export type Scene = {
-  id: string
-  label: string
-  on: boolean
-  ready: boolean
 }
 
 export type ActionRequest = {

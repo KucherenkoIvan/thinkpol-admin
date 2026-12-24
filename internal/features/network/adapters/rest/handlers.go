@@ -13,12 +13,12 @@ import (
 )
 
 type Handlers struct {
-	act     *edit.ActCommand
+	act     *edit.Commands
 	queries *edit.Queries
 	changes *Changes
 }
 
-func NewHandlers(act *edit.ActCommand, queries *edit.Queries, changes *Changes) *Handlers {
+func NewHandlers(act *edit.Commands, queries *edit.Queries, changes *Changes) *Handlers {
 	return &Handlers{act: act, queries: queries, changes: changes}
 }
 
@@ -57,13 +57,8 @@ func (h *Handlers) Act(c *gin.Context) {
 		httpapi.Fail(c, httpapi.BadRequest("invalid_request", err))
 		return
 	}
-	var added domain.NodeID
-	action, known := req.action(&added)
-	if !known {
-		httpapi.Fail(c, httpapi.BadRequest("unknown_action", nil))
-		return
-	}
-	if err := h.act.Execute(c.Request.Context(), action); err != nil {
+	added, err := h.do(c.Request.Context(), req)
+	if err != nil {
 		httpapi.Fail(c, err)
 		return
 	}

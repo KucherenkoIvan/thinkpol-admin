@@ -6,9 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/goccy/go-yaml/ast"
-	"github.com/goccy/go-yaml/parser"
-
 	"github.com/KucherenkoIvan/thinkpol-vpn/keyfile"
 	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
 )
@@ -20,6 +17,8 @@ type Device struct {
 	// server, and through a second one if the device isn't connected to the first.
 	// Tunnel: the space's rules, with paths to the exits they use.
 	Overlay, Tunnel bool
+	// Exit is the server its traffic leaves from; empty: the space's.
+	Exit string
 }
 
 func (s *Spec) node(name string) int {
@@ -39,25 +38,22 @@ func (s *Spec) AddDevice(d Device) (_ *Spec, unreachable []string, err error) {
 		return nil, nil, keyfile.CheckName(d.Name)
 	}
 	node := []string{"name: " + d.Name, "kind: device"}
-	paths := [][]string{{"[" + d.Name + ", " + d.Server + "]"}}
+	var paths []string
 	addPaths := func(to int) bool {
 		ways := s.ways(server, to)
 		for _, way := range ways {
-			hops := []string{d.Name, d.Server}
-			for _, n := range way {
-				hops = append(hops, s.Nodes[n].Name)
-			}
-			paths = append(paths, []string{"[" + strings.Join(hops, ", ") + "]"})
+			paths = append(paths, s.pathText(append([]int{server}, way...), d.Name))
 		}
 		return len(ways) > 0
 	}
+	paths = append(paths, s.pathText([]int{server}, d.Name))
 	if !d.Overlay {
 		node = append(node, "overlay: false")
 	}
 	if !d.Tunnel {
 		node = append(node, "tunnel: false")
 	} else {
-		settings, exits, err := s.tunnelNeeds(server)
+		settings, exits, err := s.tunnelNeeds(server, d.Exit)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -73,46 +69,46 @@ func (s *Spec) AddDevice(d Device) (_ *Spec, unreachable []string, err error) {
 			unreachable = append(unreachable, n.Name)
 		}
 	}
-	text, err := insertItems(s.Source, "nodes", [][]string{node})
-	if err == nil {
-		text, err = insertItems(text, "paths", paths)
-	}
-	if err != nil {
-		return nil, nil, fmt.Errorf("%s: %w", s.File, err)
-	}
-	out, err := ParseSpec(s.File, []byte(text), lookupIn(s.Vars))
+	out, err := s.edit(func(t *specText) {
+		if d.Tunnel && d.Exit != "" {
+			s.addChain(t, d.Exit)
+		}
+		t.insert(len(s.Nodes), node, "nodes")
+		for i, path := range paths {
+			t.insert(s.lines()+i, []string{path}, "paths")
+		}
+	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("with %s added: %w", d.Name, err)
-	}
-	for i := range out.Lists {
-		out.Lists[i].Ref = s.Lists[i].Ref
 	}
 	return out, unreachable, nil
 }
 
 // tunnelNeeds are the settings and the exits, the server left out, that the
-// space's rules ask of a device connected to server.
-func (s *Spec) tunnelNeeds(server int) (settings []string, exits []int, err error) {
-	toExit := func(r netmap.Rule) bool {
-		return r.Match.Kind == netmap.MatchDefault && r.Action.Kind == netmap.ActionChain
-	}
-	if s.Presets.Chain == "" && !slices.ContainsFunc(s.Rules, toExit) {
-		return nil, nil, fmt.Errorf("%s: the space has no default exit (a rule default -> chain:<name>), so the tunnel leads nowhere", s.File)
-	}
-	lists := map[string]bool{}
-	if s.Presets.Domestic != "" {
-		lists[s.Presets.Domestic] = true
-	}
-	for _, r := range s.Rules {
-		if r.Match.NamesAList() {
-			lists[r.Match.Value] = true
+// space's rules ask of a device connected to server, with an exit of its own or
+// none.
+func (s *Spec) tunnelNeeds(server int, exit string) (settings []string, exits []int, err error) {
+	dev, chains := Node{Kind: netmap.NodeDevice}, s
+	if exit != "" {
+		dev.Exit = s.chainTo(exit)
+		if with := *s; !slices.ContainsFunc(s.Chains, func(ch Chain) bool { return ch.Name == dev.Exit }) {
+			with.Chains = append(slices.Clone(s.Chains), Chain{Name: dev.Exit, Exit: s.node(exit)})
+			chains = &with
+		}
+		if dev.Exit == s.DefaultChain() {
+			dev.Exit = ""
+		} else {
+			settings = append(settings, "exit: "+dev.Exit)
 		}
 	}
-	if len(lists) > 0 {
-		settings = append(settings, "lists: ["+strings.Join(slices.Sorted(maps.Keys(lists)), ", ")+"]")
+	if s.Presets.Chain == "" && s.DefaultChain() == "" && dev.Exit == "" {
+		return nil, nil, fmt.Errorf("%s: the space has no default exit (a rule default -> chain:<name>), so the tunnel leads nowhere", s.File)
+	}
+	if lists := s.neededLists(); len(lists) > 0 {
+		settings = append(settings, "lists: ["+strings.Join(lists, ", ")+"]")
 	}
 	serverIsExit := false
-	for _, ch := range s.chainsOf(Node{Kind: netmap.NodeDevice}) {
+	for _, ch := range chains.chainsOf(dev) {
 		serverIsExit = serverIsExit || ch.Exit == server
 		if ch.Exit != server && !slices.Contains(exits, ch.Exit) {
 			exits = append(exits, ch.Exit)
@@ -124,6 +120,20 @@ func (s *Spec) tunnelNeeds(server int) (settings []string, exits []int, err erro
 		settings = append(settings, "chains: ["+s.Chains[i].Name+"]")
 	}
 	return settings, exits, nil
+}
+
+// neededLists are those that the rules and presets name.
+func (s *Spec) neededLists() []string {
+	lists := map[string]bool{}
+	if s.Presets.Domestic != "" {
+		lists[s.Presets.Domestic] = true
+	}
+	for _, r := range s.Rules {
+		if r.Match.NamesAList() {
+			lists[r.Match.Value] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(lists))
 }
 
 // ways are the hops from a server to a node, itself last. Where the server sends
@@ -184,49 +194,4 @@ func (s *Spec) linked(a, b int) bool {
 
 func lookupIn(vars map[string]string) func(string) (string, bool) {
 	return func(name string) (string, bool) { v, ok := vars[name]; return v, ok }
-}
-
-// insertItems adds items, each given by its lines, to the end of the list under
-// a top-level key, and leaves every other line as it is.
-func insertItems(text, key string, items [][]string) (string, error) {
-	file, err := parser.ParseBytes([]byte(text), 0)
-	if err != nil {
-		return "", err
-	}
-	var values []*ast.MappingValueNode
-	switch body := file.Docs[0].Body.(type) {
-	case *ast.MappingNode:
-		values = body.Values
-	case *ast.MappingValueNode:
-		values = []*ast.MappingValueNode{body}
-	}
-	at := slices.IndexFunc(values, func(v *ast.MappingValueNode) bool { return v.Key.GetToken().Value == key })
-	if at < 0 {
-		return "", fmt.Errorf("no %s", key)
-	}
-	list, ok := values[at].Value.(*ast.SequenceNode)
-	if !ok || list.IsFlowStyle {
-		return "", fmt.Errorf("%s has to be a list with one item a line, each after a dash, to add to it", key)
-	}
-	lines := strings.Split(strings.TrimRight(text, "\r\n"), "\n")
-	end := len(lines)
-	if at+1 < len(values) {
-		end = values[at+1].Key.GetToken().Position.Line - 1
-	}
-	// What is right above the next key belongs to it.
-	for end > 0 && (strings.TrimSpace(lines[end-1]) == "" || strings.HasPrefix(lines[end-1], "#")) {
-		end--
-	}
-	indent := strings.Repeat(" ", list.Start.Position.Column-1)
-	var added []string
-	for _, item := range items {
-		for i, line := range item {
-			lead := "  "
-			if i == 0 {
-				lead = "- "
-			}
-			added = append(added, indent+lead+line)
-		}
-	}
-	return strings.Join(slices.Insert(lines, end, added...), "\n") + "\n", nil
 }

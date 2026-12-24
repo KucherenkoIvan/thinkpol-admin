@@ -2,57 +2,55 @@
 // its example network. `make test-page` builds the program first.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { createInterface } from 'node:readline'
 import { after, describe, test } from 'node:test'
 import { chromium } from 'playwright-core'
 
-const program = new URL('../../bin/tpol-admin', import.meta.url).pathname
+const bin = (name) => new URL(`../../bin/${name}`, import.meta.url).pathname
 const chrome = await chromium.launch({ channel: 'chrome' })
 after(() => chrome.close())
 
-function run(dir) {
-  const app = spawn(program, ['serve', '-no-open', '-dir', dir], { stdio: ['ignore', 'pipe', 'inherit'] })
-  const link = new Promise((resolve) => app.stdout.once('data', (text) => resolve(String(text).trim())))
-  const stop = () =>
-    new Promise((resolve) => {
-      app.once('exit', resolve)
-      app.kill()
-    })
-  return { link, stop }
+// play runs the program on a new example space. It is told what happens there
+// (see internal/example/play) and answers in lines.
+function play() {
+  const app = spawn(bin('play'), [bin('tpol-admin'), '-no-open'], { stdio: ['pipe', 'pipe', 'inherit'] })
+  const ended = new Promise((resolve) => app.once('exit', resolve))
+  const lines = createInterface(app.stdout)[Symbol.asyncIterator]()
+  const next = async () => (await lines.next()).value
+  return {
+    next,
+    say: (words) => app.stdin.write(`${words}\n`),
+    stop: () => (app.stdin.end(), ended),
+  }
 }
 
 // scenario runs steps on a new example. Every waitFor in them is an assertion:
 // it fails when what it waits for doesn't come.
 const scenario = (name, steps) =>
   test(name, { timeout: 60_000 }, async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'tpol-admin-'))
-    let app = run(dir)
+    const app = play()
     const page = await chrome.newPage({ viewport: { width: 1280, height: 800 } })
     page.setDefaultTimeout(10_000)
     const errors = []
     page.on('pageerror', (error) => errors.push(error.message))
     const open = async () => {
-      await page.goto(await app.link)
-      await page.getByText(/^all \d+ online$/).waitFor()
+      await page.goto(await app.next())
+      await page.getByText('3 online', { exact: true }).waitFor()
     }
     try {
       await open()
-      await steps(owner(page), async () => {
-        await app.stop()
-        app = run(dir)
+      await steps(owner(page, app), async () => {
+        app.say('restart')
         await open()
       })
       assert.deepEqual(errors, [])
     } finally {
       await page.close()
       await app.stop()
-      await rm(dir, { recursive: true })
     }
   })
 
-function owner(page) {
+function owner(page, app) {
   const card = (name) => page.locator(`[data-name="${name}"]`)
   const button = (name) => page.getByRole('button', { name, exact: true })
   const panel = page.locator('.panel')
@@ -69,6 +67,7 @@ function owner(page) {
   }
   return {
     page,
+    say: app.say,
     card,
     button,
     panel,
@@ -81,6 +80,12 @@ function owner(page) {
     publish: () => panel.getByRole('button', { name: /^Publish/ }).click(),
     map: (version) => button(`Map ${version}`).waitFor(),
     gone: (thing) => thing.waitFor({ state: 'detached' }),
+    // asks has a new machine open the link in the window, and returns the code its owner sees
+    asks: async (name) => {
+      app.say(`join ${await page.getByRole('dialog', { name }).locator('output').textContent()}`)
+      const code = (await app.next()).replace('code ', '')
+      await card(name).getByText(code, { exact: true }).waitFor()
+    },
     undo: () => page.keyboard.press('Meta+z'),
     redo: () => page.keyboard.press('Meta+Shift+z'),
     addDevice: async (name) => {
@@ -94,55 +99,48 @@ function owner(page) {
 }
 
 describe('the page', { concurrency: 3 }, () => {
-  for (const machines of [5, 28]) {
-    scenario(`a machine of ${machines} joins, its exit is set, undone, taken back; a restart keeps it all`, async (o, restart) => {
-      if (machines === 28) await o.button('28 machines').click()
-      await o.page.getByText(`all ${machines} online`).waitFor()
-      await o.addDevice('tablet')
-      await o.pull('tablet', 'relay', 'link tablet – relay')
-      await o.window('tablet').getByText('thinkpol://').waitFor()
-      await o.changes(0) // it isn't in the network yet
-      await o.button('someone opens the link').click()
-      await o.button('Approve').click()
-      await o.map(13)
-      await o.changes(0)
+  scenario('a machine joins, its exit is set, undone, taken back; a restart keeps it all', async (o, restart) => {
+    await o.addDevice('tablet')
+    await o.pull('tablet', 'relay', 'link tablet – relay')
+    await o.window('tablet').getByText('thinkpol://').waitFor()
+    await o.changes(0) // it isn't in the network yet
+    await o.asks('tablet')
+    await o.button('Approve').click()
+    await o.window('tablet').waitFor({ state: 'detached' })
+    await o.card('tablet').locator('.code').waitFor({ state: 'detached' })
+    await o.changes(0)
 
-      await o.button('Overlay').click()
-      await o.pull('tablet', 'relay-home', 'tablet: internet through relay-home')
-      await o.changes(1)
-      await o.undo()
-      await o.card('tablet').getByText('no internet').waitFor()
-      await o.changes(0)
-      await restart()
-      await o.button('Overlay').click()
-      await o.redo()
-      await o.card('tablet').getByText('via relay-home').waitFor()
-      await restart()
-      await o.list()
-      await o.panel.getByText('tablet').waitFor()
-      await o.button('Take all back').click()
-      await o.changes(0)
-      await restart()
-      await o.card('tablet').waitFor()
-      await o.changes(0)
-    })
-  }
+    await o.button('Overlay').click()
+    await o.pull('tablet', 'relay', 'tablet: internet through relay')
+    await o.changes(1)
+    await o.undo()
+    await o.card('tablet').getByText('via relay-home').waitFor()
+    await o.changes(0)
+    await restart()
+    await o.button('Overlay').click()
+    await o.redo()
+    await o.card('tablet').getByText('via relay', { exact: true }).waitFor()
+    await restart()
+    await o.list()
+    await o.panel.getByText('tablet').waitFor()
+    await o.button('Take all back').click()
+    await o.changes(0)
+    await restart()
+    await o.card('tablet').waitFor()
+    await o.changes(0)
+  })
 
-  scenario('an invite expires, is declined, and only its machine goes out with Approve', async (o) => {
+  scenario('an invite is declined, and only its machine goes out with Approve', async (o) => {
     await o.addDevice('tablet')
     await o.pull('tablet', 'nas', 'only to a server')
     await o.card('tablet').getByText('no link').waitFor()
     await o.pull('tablet', 'relay')
     await o.window('tablet').getByText('works once').waitFor()
-    await o.button('the link expires').click()
-    await o.button('New link').click()
-    await o.window('tablet').getByText('works once').waitFor()
-    await o.button('someone opens the link').click()
-    await o.card('tablet').getByText(/^\d{3} \d{3}$/).waitFor()
+    await o.asks('tablet')
     await o.button('Decline').click()
     await o.button('New link').click()
     await o.window('tablet').getByText('works once').waitFor()
-    await o.button('someone opens the link').click()
+    await o.asks('tablet')
 
     await o.card('desktop').click({ button: 'right' })
     await o.page.getByRole('menuitem', { name: 'Rename' }).click()
@@ -150,12 +148,11 @@ describe('the page', { concurrency: 3 }, () => {
     await o.page.keyboard.press('Enter')
     await o.changes(1)
     await o.button('Approve').click()
-    await o.map(13)
+    await o.card('tablet').locator('.code').waitFor({ state: 'detached' })
     await o.changes(1)
     await o.list()
     await o.panel.getByText('desktop name desk').waitFor()
     await o.publish()
-    await o.map(14)
     await o.changes(0)
   })
 
@@ -178,7 +175,7 @@ describe('the page', { concurrency: 3 }, () => {
     await o.button('Keep the old address too').click()
     await o.gone(o.card('relay').getByText('cut off'))
     await o.publish()
-    await o.map(13)
+    await o.map(2)
     await o.open('relay')
     await o.button('Drop 198.51.100.7').click()
     await o.list()
@@ -200,7 +197,7 @@ describe('the page', { concurrency: 3 }, () => {
     await o.changes(0)
 
     await o.open('nas')
-    await o.window('nas').getByRole('button', { name: /^relay reality/ }).click()
+    await o.window('nas').getByRole('button', { name: /^relay (reality|udp)/ }).click()
     await o.window('nas – relay').getByRole('button', { name: 'Remove' }).click()
     await o.changes(1)
     await page.getByLabel('nas – relay-home').focus()
@@ -210,7 +207,7 @@ describe('the page', { concurrency: 3 }, () => {
     await page.getByLabel('nas – relay-home').focus()
     await page.keyboard.press('Enter')
     await page.keyboard.press('Delete')
-    await o.changes(2)
+    await o.changes(4) // nor does it talk to the two devices
     await o.card('nas').getByText('cut off').waitFor()
   })
 
@@ -234,45 +231,64 @@ describe('the page', { concurrency: 3 }, () => {
     await o.button('example.org example.net').waitFor()
     await o.list()
     await o.publish()
-    await o.map(13)
+    await o.map(2)
     await o.changes(0)
     await o.gone(o.panel)
   })
 
-  scenario('trouble: the alarm leads to it, and a machine that was away takes the map later', async (o) => {
+  scenario('trouble: the alarm leads to it, and nothing is known when thinkpol is off', async (o) => {
     const { page } = o
-    await o.button('a link down').click()
+    o.say('down relay')
     await page.locator('.alarm').click()
-    await o.window('nas – relay-home').getByText('no answer').waitFor()
-    await o.button('all well').click()
-    await o.gone(page.locator('.alarm'))
-
-    await o.button('nas offline').click()
+    await o.window('laptop – relay').getByText('no answer').waitFor()
     await o.open('desktop')
     await o.window('desktop').getByLabel('Name').fill('desk')
     await page.keyboard.press('Enter')
     await o.list()
     await o.publish()
-    await o.button('Map 13 on 4 of 5').waitFor()
-    await o.window('Maps').getByText('offline').waitFor()
-    await o.button('all well').click()
-    await o.map(13)
+    await o.panel.getByText('no answer').waitFor()
+    await page.keyboard.press('Escape')
+    o.say('up')
+    await o.gone(page.locator('.alarm'))
+    await o.map(2)
+    await o.changes(0)
+
+    o.say('off')
+    await page.getByText('thinkpol is off on this machine').waitFor()
+    await o.undo()
+    o.say('up')
+    await page.getByText('3 online', { exact: true }).waitFor()
+  })
+
+  scenario('the spec is written by somebody else while the page is open', async (o) => {
+    o.say('spec - {name: camera, kind: device}')
+    await o.card('camera').waitFor()
+    await o.list()
+    await o.panel.getByText('camera.pub').waitFor() // no map can be made without its keys
+    await o.publish()
+    await o.page.getByRole('alert').waitFor()
+    await o.map(1)
   })
 
   scenario('an earlier map comes back as changes; cards are dragged, removed and put in order', async (o) => {
     const { page } = o
-    await o.button('Map 12').click()
-    await o.button('Restore').last().click()
-    await o.panel.getByText('Map 13').waitFor()
+    await o.open('desktop')
+    await o.window('desktop').getByLabel('Name').fill('desk')
+    await page.keyboard.press('Enter')
+    await o.list()
+    await o.publish()
+    await o.button('Map 2').click()
+    await o.button('Restore').click()
+    await o.panel.getByText('desk name desktop').waitFor()
     await o.undo()
     await o.changes(0)
 
     await page.mouse.move(640, 700)
     await page.mouse.wheel(0, -100)
     const zoomed = await o.card('relay').boundingBox()
-    await o.card('desktop').click({ button: 'right' })
+    await o.card('desk').click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Remove' }).click()
-    await page.locator('.card.gone', { hasText: 'desktop' }).waitFor()
+    await page.locator('.card.gone', { hasText: 'desk' }).waitFor()
     assert.deepEqual(await o.card('relay').boundingBox(), zoomed)
     await o.undo()
     await o.gone(page.locator('.card.gone'))
@@ -282,11 +298,11 @@ describe('the page', { concurrency: 3 }, () => {
     const after = await o.card('nas').boundingBox()
     assert.ok(after.x > before.x && after.y > before.y)
     assert.equal(await page.getByRole('dialog').count(), 0)
-    await o.drag(o.button('Server'), [620, 640])
+    await o.drag(o.button('Device'), [620, 640])
     await page.locator('.card .name:focus').press('Enter')
-    await page.locator('.card.server.new').waitFor()
+    await page.locator('.card.device.new').waitFor()
     await o.button('Arrange').click()
-    await o.button('start over').click()
+    await o.button('Undo').click()
     await o.gone(page.locator('.card.new'))
     await o.changes(0)
   })

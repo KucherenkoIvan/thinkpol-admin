@@ -154,12 +154,11 @@ func TestDevicesThatCantBeAdded(t *testing.T) {
 		text string
 		d    Device
 	}{
-		"has a node a already":        {deviceSpec, Device{Name: "a", Server: "in-1", Overlay: true}},
-		"has no server in-9":          {deviceSpec, Device{Name: "new", Server: "in-9", Overlay: true}},
-		"has ingress off":             {deviceSpec, Device{Name: "new", Server: "mid", Overlay: true}},
-		"no way from alone":           {deviceSpec, Device{Name: "new", Server: "alone", Tunnel: true}},
-		"no default exit":             {strings.Replace(deviceSpec, "chain:nl]", "direct]", 1), Device{Name: "new", Server: "in-2", Tunnel: true}},
-		"one item a line, each after": {"nodes: [{name: a, kind: device}, {name: s, kind: server, ingress: true, endpoints: [\"udp://192.0.2.1:1\"]}]\npaths:\n  - [a, s]\n", Device{Name: "new", Server: "s", Overlay: true}},
+		"has a node a already": {deviceSpec, Device{Name: "a", Server: "in-1", Overlay: true}},
+		"has no server in-9":   {deviceSpec, Device{Name: "new", Server: "in-9", Overlay: true}},
+		"has ingress off":      {deviceSpec, Device{Name: "new", Server: "mid", Overlay: true}},
+		"no way from alone":    {deviceSpec, Device{Name: "new", Server: "alone", Tunnel: true}},
+		"no default exit":      {strings.Replace(deviceSpec, "chain:nl]", "direct]", 1), Device{Name: "new", Server: "in-2", Tunnel: true}},
 	} {
 		if _, _, err := parseDeviceSpec(t, tc.text).AddDevice(tc.d); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("want %q, got %v", want, err)

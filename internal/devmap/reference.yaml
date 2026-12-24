@@ -113,6 +113,9 @@ nodes:
     # chains and presets, so nothing leads its internet traffic into the space.
     overlay: true
     tunnel: true
+    # Optional, on a device: the chain that takes the default rule's and the
+    # presets' place for it.
+    exit: nl
 
   - name: server-4            # the exit of a chain only device-a gets
     kind: server
@@ -152,6 +155,12 @@ paths:
   - [device-a, server-1, server-2, server-3]   # three hops: two relays
   - [device-b, [server-2, server-1], server-3]   # two entries, server-2 first
   - [device-a, {fastest: [server-1, server-2]}, server-4]
+
+# Links: optional. The transports that two neighbours try, in this order,
+# instead of all in the order of the endpoints. One left out is off.
+links:
+  - between: [device-b, server-1]
+    transports: [reality, udp]
 
 # Routing rules: optional. The space's rules, in order (the first that
 # matches decides), as `<match> -> <action>`; the last must match default.

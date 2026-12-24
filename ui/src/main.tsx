@@ -9,7 +9,7 @@ import type { View } from './api.gen'
 import { Canvas } from './Canvas'
 import { type Desk, type Hands, HandsContext, isPair, keep } from './desk'
 import { CARD, type Places, type Point } from './drawing'
-import { Alarm, Menu, type MenuAt, Panel, Scenes, showLayer, Tools, TopBar } from './Panels'
+import { Alarm, Menu, type MenuAt, Panel, showLayer, Tools, TopBar, toPublish } from './Panels'
 import { Windows } from './Windows'
 
 const clean: Desk = { layer: 'network', selected: '', windows: [], panel: '', renaming: '' }
@@ -59,8 +59,8 @@ function App() {
     if (!view) return
     const done = wasPublishing.current && !view.publishing
     wasPublishing.current = view.publishing
-    if (view.publishing || (!done && view.changes.length)) return
-    change(({ panel }) => (panel === 'publish' ? { panel: done && view.upToDate < view.machines ? 'maps' : '' } : {}))
+    if (view.publishing || (!done && toPublish(view))) return
+    change(({ panel }) => (panel === 'publish' ? { panel: done && view.upToDate < view.known ? 'maps' : '' } : {}))
   }, [view, change])
 
   // A refusal is said where the owner pressed or typed, until they go on.
@@ -107,10 +107,10 @@ function App() {
   }, [act, change, desk.layer, desk.selected])
 
   const { screenToFlowPosition } = useReactFlow()
-  const add = async (kind: string, at?: Point) => {
+  const add = async (at?: Point) => {
     const spot = at && screenToFlowPosition(at)
     const place = spot && { x: spot.x - CARD.width / 2, y: spot.y - CARD.height / 2 }
-    const id = await act({ do: 'add', to: kind, place })
+    const id = await act({ do: 'add', place })
     if (id) change(() => ({ selected: id, renaming: id, windows: [], panel: '' }))
   }
   const closeMenu = useCallback(() => setMenu(undefined), [])
@@ -118,7 +118,6 @@ function App() {
   if (!view) return <p className="empty">{!connected && 'disconnected'}</p>
   return (
     <HandsContext value={hands}>
-      <Scenes view={view} />
       <TopBar view={view} desk={desk} connected={connected} />
       <Alarm view={view} />
       <main>
@@ -127,7 +126,7 @@ function App() {
         <Windows view={view} desk={desk} places={places} />
         <Panel view={view} desk={desk} />
       </main>
-      {menu && <Menu menu={menu} node={view.nodes.find((n) => n.id === menu.id)} close={closeMenu} />}
+      {menu && <Menu menu={menu} view={view} close={closeMenu} />}
       {refusal?.text && (
         <div className="tag" role="alert" style={{ left: refusal.x, top: refusal.y }}>
           {refusal.text}

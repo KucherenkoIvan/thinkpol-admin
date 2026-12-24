@@ -23,7 +23,6 @@ export const Icon = ({ name }: { name: string }) => (
 const marks = {
   ok: 'm4.8 8.2 2.2 2.2 4.2-4.6',
   coming: 'M8 1.6A6.4 6.4 0 0 1 14.4 8',
-  off: '',
   broken: 'M8 4v5M8 11v1.4',
 }
 

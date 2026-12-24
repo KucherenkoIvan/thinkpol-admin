@@ -143,6 +143,26 @@ func (s Space) List(ctx context.Context, now time.Time) ([]Link, error) {
 	return out, nil
 }
 
+// Codes are those of the machines that ask to join, by their places: sealed is what
+// they left at the servers.
+func (s Space) Codes(sealed map[string][]byte, now time.Time) (map[string]string, error) {
+	p, err := devmap.ReadPublished(s.KeysDir, now)
+	if err != nil {
+		return nil, err
+	}
+	codes := map[string]string{}
+	for _, pl := range p.Places() {
+		request, asks := sealed[pl.Node]
+		if !asks || pl.Decision != devmap.Undecided {
+			continue
+		}
+		if r, err := join.OpenRequest(p.RequestKey(), request); err == nil {
+			codes[pl.Node] = codeOf(p, pl, r)
+		}
+	}
+	return codes, nil
+}
+
 // seen are the machines this one has a tunnel with. One whose overlay is off is
 // never among them.
 func (s Space) seen(ctx context.Context) map[string]bool {
@@ -178,6 +198,8 @@ func codeOf(p *devmap.Published, pl devmap.Place, r join.Request) string {
 type Answer struct {
 	Name            string
 	Overlay, Tunnel *bool
+	// Exit is the server its traffic leaves from; empty: the space's.
+	Exit string
 }
 
 type Approval struct {
@@ -212,7 +234,7 @@ func (s Space) Approve(ctx context.Context, now time.Time, name, code string, a 
 	case strings.Join(strings.Fields(code), "") != strings.ReplaceAll(codeOf(p, *pl, r), " ", ""):
 		return Approval{}, fmt.Errorf("the machine that used %s's link shows another code than %s: if that is what you were told, somebody else used the link, so decline it", name, code)
 	}
-	d := devmap.Device{Name: name, Server: server, Overlay: r.Overlay, Tunnel: r.Tunnel}
+	d := devmap.Device{Name: name, Server: server, Overlay: r.Overlay, Tunnel: r.Tunnel, Exit: a.Exit}
 	if a.Name != "" {
 		d.Name = a.Name
 	}
@@ -335,7 +357,7 @@ func (s Space) open(ctx context.Context, now time.Time) (*devmap.Published, erro
 	st := resp.GetStatus()
 	switch {
 	case err != nil:
-		err = explain(err)
+		err = Explain(err)
 	case st.GetSpaceId() != p.Space().String():
 		err = fmt.Errorf("thinkpol on this machine isn't in this folder's space, %v", p.Space())
 	case st.GetMapVersion() > p.Version():

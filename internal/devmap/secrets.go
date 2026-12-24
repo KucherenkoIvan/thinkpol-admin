@@ -39,8 +39,8 @@ type Secrets struct {
 	places []Place
 	// requestKey opens what machines with a link ask; zero before the first link.
 	requestKey netmap.NodePrivateKey
-	// published is nil in a file older than links.
-	published *published
+	// published is nil in a file older than links; before is what the file had.
+	published, before *published
 	// last is nil if the file has none; next is the map's being built.
 	last, next *mapShape
 }
@@ -91,6 +91,7 @@ func readSecrets(path string, space netmap.SpaceID, now time.Time) (*Secrets, er
 	}
 	s := NewSecrets(space, f.Made, nil)
 	s.kept, s.last, s.now, s.places, s.published = f.Secrets, f.LastMap, now, f.Places, f.Published
+	s.before = f.Published
 	copy(s.requestKey[:], f.RequestKey)
 	return s, nil
 }
@@ -189,7 +190,7 @@ type Built struct {
 // secrets go first: if the map isn't written after them, the next build still
 // knows what the nodes have, which the other order would lose.
 func BuildFile(s *Spec, k Keys, o BuildOptions) (Built, error) {
-	unlock, err := lockFolder(o.KeysDir)
+	unlock, err := LockFolder(o.KeysDir)
 	if err != nil {
 		return Built{}, err
 	}
@@ -207,22 +208,10 @@ func BuildFile(s *Spec, k Keys, o BuildOptions) (Built, error) {
 			return Built{}, fmt.Errorf("%s is not a valid map of space %v: %w", o.Out, k.Space, verr)
 		}
 	}
-	var b Built
 	path := filepath.Join(o.KeysDir, SecretsFile)
-	secrets, err := readSecrets(path, k.Space, o.Now)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		secrets = NewSecrets(k.Space, o.Now, nil)
-		b.NothingKept = verr == nil
-	case err != nil:
+	secrets, b, err := nextSecrets(path, k, o, verr == nil)
+	if err != nil {
 		return Built{}, err
-	case o.Rotate && !o.Force && !secrets.previousRuns().IsZero():
-		return Built{}, fmt.Errorf("earlier secrets still work until %s, for nodes without a newer map: rotate after that, or with -force, which cuts those nodes off; to only make the map again, use tpol-admin map build",
-			Date(secrets.previousRuns()))
-	// An approved machine that hasn't connected yet has only its link's secret.
-	case o.Rotate || !o.Now.Before(secrets.made.Add(secretLife)) && secrets.previousRuns().IsZero():
-		secrets.replace(o.Now)
-		b.PreviousUntil = secrets.previousUntil()
 	}
 	if b.Version = o.Version; b.Version == 0 {
 		b.Version = NextVersion(o.Now, deployed, k.Trust())
@@ -245,7 +234,28 @@ func BuildFile(s *Spec, k Keys, o BuildOptions) (Built, error) {
 	return b, secrets.write(path, o.Out, env)
 }
 
-// write replaces the secrets' file and the map's, in this order (BuildFile).
+// nextSecrets are those for the map after the last, replaced when it is time.
+func nextSecrets(path string, k Keys, o BuildOptions, hasMap bool) (secrets *Secrets, b Built, err error) {
+	secrets, err = readSecrets(path, k.Space, o.Now)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		b.NothingKept = hasMap
+		return NewSecrets(k.Space, o.Now, nil), b, nil
+	case err != nil:
+		return nil, b, err
+	case o.Rotate && !o.Force && !secrets.previousRuns().IsZero():
+		return nil, b, fmt.Errorf("earlier secrets still work until %s, for nodes without a newer map: rotate after that, or with -force, which cuts those nodes off; to only make the map again, use tpol-admin map build",
+			Date(secrets.previousRuns()))
+	// An approved machine that hasn't connected yet has only its link's secret.
+	case o.Rotate || !o.Now.Before(secrets.made.Add(secretLife)) && secrets.previousRuns().IsZero():
+		secrets.replace(o.Now)
+		b.PreviousUntil = secrets.previousUntil()
+	}
+	return secrets, b, nil
+}
+
+// write replaces the secrets' file and the map's, in this order (BuildFile), and
+// keeps what the map was built from (History).
 func (s *Secrets) write(path, out string, env []byte) error {
 	newSecrets, err := s.stage(path)
 	if err != nil {
@@ -257,23 +267,32 @@ func (s *Secrets) write(path, out string, env []byte) error {
 		return err
 	}
 	defer newMap.discard()
+	for _, p := range []*published{s.before, s.published} {
+		if err := p.keep(filepath.Dir(path)); err != nil {
+			return err
+		}
+	}
 	if err := newSecrets.commit(); err != nil {
 		return err
 	}
 	return newMap.commit()
 }
 
-func (b *Built) compare(s *Spec, k Keys, last, next *mapShape, allowCutOff bool) error {
-	var order []string
+func (k Keys) order(s *Spec) []string {
+	var ids []string
 	for _, n := range s.Nodes {
-		order = append(order, k.Nodes[n.Name].ID.String())
+		ids = append(ids, k.Nodes[n.Name].ID.String())
 	}
-	cut := last.cutOff(next, order)
+	return ids
+}
+
+func (b *Built) compare(s *Spec, k Keys, last, next *mapShape, allowCutOff bool) error {
+	cut := last.cutOff(next, k.order(s))
 	if len(cut) > 0 && !allowCutOff {
 		return cutOffError(cut)
 	}
 	for _, c := range cut {
-		b.CutOff = append(b.CutOff, c.name)
+		b.CutOff = append(b.CutOff, c.Name)
 	}
 	for id, n := range last.Nodes {
 		if _, ok := next.Nodes[id]; !ok && !next.hasName(n.Name) {
