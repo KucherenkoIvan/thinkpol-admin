@@ -1,65 +1,144 @@
 import '@xyflow/react/dist/base.css'
+import './look.css'
 import './main.css'
-import { type Node, type OnNodesChange, Panel, ReactFlow, useNodesState } from '@xyflow/react'
-import { useEffect, useMemo, useState } from 'react'
+import { ReactFlowProvider, useReactFlow } from '@xyflow/react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { isUnsaved, moveMachine, watchDrawing } from './api'
-import type { Drawing } from './api.gen'
+import { send, watchView } from './api'
+import type { View } from './api.gen'
+import { Canvas } from './Canvas'
+import { type Desk, type Hands, HandsContext, isPair, keep } from './desk'
+import { CARD, type Places, type Point } from './drawing'
+import { Alarm, Menu, type MenuAt, Panel, Scenes, showLayer, Tools, TopBar } from './Panels'
+import { Windows } from './Windows'
 
-function Canvas() {
-  const [nodes, setNodes, applyChanges] = useNodesState<Node>([])
-  const [drawing, setDrawing] = useState<Drawing>({ machines: [], links: [] }) // as stored
+const clean: Desk = { layer: 'network', selected: '', windows: [], panel: '', renaming: '' }
+let windows = 0
+
+function App() {
+  const [view, setView] = useState<View>()
   const [connected, setConnected] = useState(true)
-  const [notSaved, setNotSaved] = useState(false)
+  const [desk, setDesk] = useState(clean)
+  const [menu, setMenu] = useState<MenuAt>()
+  const [refusal, setRefusal] = useState<Point & { text: string; count: number }>()
+  const places = useRef<Places>(new Map())
+  const lastTouched = useRef<Point>({ x: 0, y: 0 })
 
-  useEffect(() => watchDrawing(setDrawing, setConnected), [])
+  useEffect(() => watchView((now) => setView((before) => keep(before, now)), setConnected), [])
 
-  useEffect(
-    () =>
-      setNodes((shown) =>
-        drawing.machines.map(({ id, name, kind, x, y }) => {
-          const before = shown.find((node) => node.id === id)
-          // a machine in the owner's hand, or on its way to the server, stays there
-          const position = before && (before.dragging || isUnsaved(id)) ? before.position : { x, y }
-          return { ...before, id, position, className: kind, data: { label: name } }
-        }),
-      ),
-    [drawing, setNodes],
-  )
-  const edges = useMemo(
-    () => drawing.links.map(({ from, to }) => ({ id: `${from} ${to}`, source: from, target: to })),
-    [drawing],
-  )
-
-  const onFailure = () => {
-    setNotSaved(true)
-    setDrawing((stored) => ({ ...stored })) // puts the machine back
-  }
-
-  // covers the end of a drag and the arrow keys
-  const onNodesChange: OnNodesChange = (changes) => {
-    applyChanges(changes)
-    for (const { id, position, dragging } of changes.getByType('position')) {
-      if (!position || dragging) continue
-      setNotSaved(false)
-      void moveMachine(id, position, onFailure)
+  const hands = useMemo<Hands>(() => {
+    const change: Hands['change'] = (next) => setDesk((now) => ({ ...now, ...next(now) }))
+    const act: Hands['act'] = async (action) => {
+      const answer = await send(action)
+      if (answer.refused === undefined) return answer.added
+      setRefusal((before) => ({ ...lastTouched.current, text: answer.refused, count: (before?.count ?? 0) + 1 }))
+      return false
     }
-  }
+    return {
+      act,
+      change,
+      // the sites open beside what is there; a node or a link takes its place
+      open: (kind, on, tab = 'settings') =>
+        change((now) => {
+          const there = now.windows.find((w) => w.kind === kind && w.on === on)
+          const window = { ...(there ?? { kind, on, key: ++windows }), tab }
+          if (kind === 'sites') return { windows: [...now.windows.filter((w) => w !== there), window] }
+          return { windows: [window], selected: on, panel: '', renaming: '' }
+        }),
+      publish: async (action) => {
+        if ((await act(action)) === false) return
+        change(() => ({ selected: '', windows: [], panel: action.do === 'publish' ? 'publish' : '' }))
+      },
+    }
+  }, [])
+  const { act, change } = hands
 
+  // The panel stays until the map is out, and turns into who doesn't have it.
+  const wasPublishing = useRef(false)
+  useEffect(() => {
+    if (!view) return
+    const done = wasPublishing.current && !view.publishing
+    wasPublishing.current = view.publishing
+    if (view.publishing || (!done && view.changes.length)) return
+    change(({ panel }) => (panel === 'publish' ? { panel: done && view.upToDate < view.machines ? 'maps' : '' } : {}))
+  }, [view, change])
+
+  // A refusal is said where the owner pressed or typed, until they go on.
+  useEffect(() => {
+    const press = (event: PointerEvent) => {
+      lastTouched.current = { x: event.clientX + 12, y: event.clientY + 16 }
+      setRefusal((now) => now && { ...now, text: '' })
+    }
+    const focus = (event: FocusEvent) => {
+      if (!(event.target instanceof HTMLInputElement)) return
+      const box = event.target.getBoundingClientRect()
+      lastTouched.current = { x: box.left, y: box.bottom + 4 }
+    }
+    document.addEventListener('pointerdown', press, true)
+    document.addEventListener('focusin', focus)
+    return () => {
+      document.removeEventListener('pointerdown', press, true)
+      document.removeEventListener('focusin', focus)
+    }
+  }, [])
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return
+      const { key } = event
+      setRefusal((now) => now && { ...now, text: '' })
+      if ((event.metaKey || event.ctrlKey) && key.toLowerCase() === 'z') {
+        event.preventDefault()
+        void act({ do: event.shiftKey ? 'redo' : 'undo' })
+      } else if (event.metaKey || event.ctrlKey || event.altKey) {
+        return
+      } else if (key === 'Escape') {
+        setMenu(undefined)
+        change(() => ({ ...clean, layer: desk.layer }))
+      } else if ((key === 'Delete' || key === 'Backspace') && desk.selected) {
+        void act({ do: isPair(desk.selected) ? 'unlink' : 'remove', on: desk.selected })
+        change(() => ({ selected: '' }))
+      } else if (key === '1' || key === '2') {
+        change((now) => showLayer(now, key === '1' ? 'network' : 'overlay'))
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [act, change, desk.layer, desk.selected])
+
+  const { screenToFlowPosition } = useReactFlow()
+  const add = async (kind: string, at?: Point) => {
+    const spot = at && screenToFlowPosition(at)
+    const place = spot && { x: spot.x - CARD.width / 2, y: spot.y - CARD.height / 2 }
+    const id = await act({ do: 'add', to: kind, place })
+    if (id) change(() => ({ selected: id, renaming: id, windows: [], panel: '' }))
+  }
+  const closeMenu = useCallback(() => setMenu(undefined), [])
+
+  if (!view) return <p className="empty">{!connected && 'disconnected'}</p>
   return (
-    <ReactFlow
-      nodes={nodes}
-      edges={edges}
-      onNodesChange={onNodesChange}
-      nodesConnectable={false}
-      deleteKeyCode={null}
-      fitView
-    >
-      <Panel position="top-center" role="status">
-        {!connected ? 'disconnected' : notSaved && 'not saved'}
-      </Panel>
-    </ReactFlow>
+    <HandsContext value={hands}>
+      <Scenes view={view} />
+      <TopBar view={view} desk={desk} connected={connected} />
+      <Alarm view={view} />
+      <main>
+        <Canvas view={view} desk={desk} places={places} refused={refusal?.count ?? 0} showMenu={(id, at) => setMenu({ id, ...at })} />
+        <Tools view={view} add={add} />
+        <Windows view={view} desk={desk} places={places} />
+        <Panel view={view} desk={desk} />
+      </main>
+      {menu && <Menu menu={menu} node={view.nodes.find((n) => n.id === menu.id)} close={closeMenu} />}
+      {refusal?.text && (
+        <div className="tag" role="alert" style={{ left: refusal.x, top: refusal.y }}>
+          {refusal.text}
+        </div>
+      )}
+    </HandsContext>
   )
 }
 
-createRoot(document.getElementById('root')!).render(<Canvas />)
+createRoot(document.getElementById('root')!).render(
+  <ReactFlowProvider>
+    <App />
+  </ReactFlowProvider>,
+)

@@ -1,11 +1,1281 @@
+* {
+  box-sizing: border-box;
+}
+
 html,
 body,
 #root {
   height: 100%;
   margin: 0;
-  font: 14px system-ui;
 }
 
-.server {
-  border-width: 3px !important;
+#root {
+  display: flex;
+  flex-direction: column;
+  min-width: 700px;
+  overflow: hidden;
+  background: var(--ground);
+  color: var(--ink);
+  font: var(--font);
+  user-select: none;
+}
+
+button,
+input,
+select {
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  color: var(--ink-off);
+  text-shadow: 1px 1px var(--rule-lit);
+  cursor: default;
+}
+
+:focus-visible {
+  outline: var(--focus);
+  outline-offset: -4px;
+}
+
+.mono {
+  font: var(--font-figures);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.row .mono,
+.row.mono {
+  color: var(--ink-quiet);
+}
+
+.trouble,
+.row .trouble {
+  color: var(--broken);
+  font-weight: 700;
+}
+
+.strong,
+.row.strong,
+.row .strong {
+  color: var(--ink);
+}
+
+.row.mine {
+  color: var(--new);
+}
+
+.icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.empty {
+  margin: auto;
+}
+
+/* the bars above the canvas */
+
+.scenes {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 12px;
+  background: var(--note);
+  border-bottom: 1px solid var(--rule);
+}
+
+.scenes b {
+  margin-right: 6px;
+}
+
+.scenes button {
+  padding: 2px 8px;
+}
+
+.scenes button:not(:disabled):hover {
+  text-decoration: underline;
+}
+
+.scenes button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+.top {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  flex: none;
+  padding: 0 6px 0 12px;
+  background: var(--face);
+  box-shadow: var(--bar);
+}
+
+.top > div {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.top > :first-child {
+  gap: 14px;
+}
+
+.top > :last-child {
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.top h1 {
+  margin: 0;
+  font: inherit;
+  font-weight: 700;
+}
+
+.top button {
+  height: 26px;
+  padding: 0 14px;
+  background: var(--face);
+  box-shadow: var(--raised);
+  white-space: nowrap;
+}
+
+.top button[aria-pressed='true'] {
+  box-shadow: var(--pressed);
+}
+
+.layers button[aria-pressed='true'] {
+  background: var(--face-pressed);
+  font-weight: 700;
+}
+
+.top .flat:not([aria-pressed='true']) {
+  box-shadow: none;
+}
+
+.top .flat:not([aria-pressed='true']):hover {
+  box-shadow: var(--raised-thin);
+}
+
+.top .publish {
+  font-weight: 700;
+}
+
+.top .publish:not(:disabled) {
+  border: 1px solid var(--ink);
+  color: var(--new);
+}
+
+.publish i {
+  margin-left: 7px;
+  padding: 1px 6px;
+  background: var(--new);
+  color: var(--on-ink);
+  font: var(--font-figures);
+}
+
+.alarm {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: none;
+  padding: 7px 14px;
+  background: var(--broken);
+  box-shadow: var(--bar-alarm);
+  color: var(--on-ink);
+  font-weight: 700;
+  text-align: left;
+}
+
+.alarm span:last-child {
+  margin-left: auto;
+  overflow: hidden;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+main {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* the canvas */
+
+.canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.canvas::after {
+  position: absolute;
+  inset: 0;
+  box-shadow: var(--sunk);
+  content: '';
+  pointer-events: none;
+}
+
+.react-flow {
+  --xy-background-pattern-color: var(--dot);
+}
+
+.react-flow__attribution {
+  background: none;
+}
+
+.react-flow__attribution a {
+  color: var(--ink-off);
+}
+
+.react-flow__node:focus-visible {
+  outline: var(--focus);
+  outline-offset: 5px;
+}
+
+.react-flow__node:has(.asks),
+.react-flow__node.dragging {
+  z-index: 4 !important; /* the library writes it on the element */
+}
+
+.card {
+  --around: var(--raised);
+  --edge: transparent;
+  --ring-width: 0;
+  position: relative;
+  display: grid;
+  grid-template: 48px 1fr / 44px minmax(0, 1fr) 24px;
+  align-items: center;
+  width: 212px;
+  height: 54px;
+  padding: 3px;
+  border-radius: var(--radius);
+  background: var(--face);
+  box-shadow:
+    var(--around),
+    0 0 0 var(--ring-width) var(--edge);
+  cursor: grab;
+}
+
+.card .picture {
+  display: grid;
+  height: 100%;
+  place-items: center;
+  background: var(--paper);
+  box-shadow: var(--sunk-thin);
+}
+
+.card .picture .icon {
+  width: 24px;
+  height: 24px;
+}
+
+.card.server .picture {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+.card .text {
+  min-width: 0;
+  padding: 0 4px 0 10px;
+}
+
+.card b,
+.card .says {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card .says {
+  color: var(--ink-quiet);
+}
+
+.card .says:empty {
+  display: none;
+}
+
+.card .name {
+  width: 100%;
+  height: auto;
+  padding: 0;
+  border-bottom: var(--line) solid var(--new);
+  background: none;
+  box-shadow: none;
+  font-weight: 700;
+}
+
+.card .code {
+  color: var(--new);
+  font: var(--font-code);
+  letter-spacing: 0.06em;
+}
+
+.card .plug {
+  position: static;
+  display: grid;
+  width: 24px;
+  height: 100%;
+  border: 0;
+  background: none;
+  place-items: center;
+  transform: none;
+  cursor: crosshair;
+}
+
+.card .plug::before {
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--paper);
+  outline: 1px solid var(--ink);
+  background: var(--ink);
+  content: '';
+}
+
+.card .plug:hover::before {
+  background: var(--new);
+}
+
+/* takes the end of a pulled line anywhere on the card */
+.card .cover {
+  z-index: 1;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transform: none;
+}
+
+.card.new {
+  --edge: var(--new);
+  background: var(--new-tint);
+  --ring-width: var(--ring);
+}
+
+.card.new .says {
+  color: var(--new);
+}
+
+.card.new.server .picture {
+  background: var(--new);
+}
+
+.card.changed::after {
+  position: absolute;
+  top: -5px;
+  left: -5px;
+  width: 9px;
+  height: 9px;
+  border-radius: var(--radius-dot);
+  outline: 1px solid var(--paper);
+  background: var(--new);
+  content: '';
+}
+
+.card.gone {
+  --around: 0 0 transparent;
+  outline: 1px dashed var(--new);
+  background: var(--paper);
+  color: var(--ink-off);
+}
+
+.card.gone b {
+  text-decoration: line-through;
+}
+
+.card.off {
+  --around: inset 0 0 0 1px var(--rule);
+  background: var(--paper);
+}
+
+.card.off .picture {
+  box-shadow: none;
+}
+
+.card.off .picture,
+.card.off b {
+  color: var(--ink-off);
+}
+
+.card.broken {
+  --edge: var(--broken);
+  background: var(--broken-tint);
+  --ring-width: var(--ring);
+}
+
+.card.broken .says {
+  color: var(--broken);
+  font-weight: 700;
+}
+
+.card.broken.server .picture {
+  background: var(--broken);
+}
+
+.card.selected:not(.new, .broken) {
+  box-shadow:
+    var(--around),
+    0 0 0 1px var(--paper),
+    0 0 0 3px var(--chosen);
+}
+
+.card.dim {
+  opacity: 0.38;
+}
+
+.card.can {
+  --edge: var(--ink);
+  --ring-width: 1px;
+}
+
+.card:has(> .connectingto.valid) {
+  --edge: var(--new);
+  --ring-width: 3px;
+}
+
+.card.asks {
+  height: 92px;
+  box-shadow:
+    var(--around),
+    0 0 0 var(--ring) var(--new),
+    var(--shade-high);
+}
+
+.dragging .card {
+  box-shadow: var(--around), var(--shade-high);
+  cursor: grabbing;
+}
+
+.card .answer {
+  display: flex;
+  grid-column: 1 / -1;
+  gap: 4px;
+  padding: 0 4px 2px;
+}
+
+.card .answer button {
+  flex: 1;
+}
+
+.chip,
+.version {
+  position: absolute;
+  font: var(--font-figures);
+  white-space: nowrap;
+}
+
+.chip {
+  top: -10px;
+  right: 8px;
+  padding: 1px 6px;
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+.chip.new {
+  background: var(--new);
+}
+
+.chip.broken {
+  background: var(--broken);
+}
+
+.chip.onlink {
+  right: auto;
+  transform: translate(-50%, -50%);
+}
+
+.version {
+  right: 28px;
+  bottom: -9px;
+  padding: 0 6px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink-quiet);
+}
+
+.version.ok {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+/* lines */
+
+.wire path,
+.pulled path,
+.routes path {
+  fill: none;
+}
+
+.wire .line {
+  stroke: var(--ink-off);
+  stroke-width: calc(var(--line) + var(--busy));
+}
+
+.wire .press {
+  stroke: transparent;
+  stroke-width: 14px;
+  cursor: pointer;
+}
+
+.wire .flow {
+  stroke: var(--ground);
+  stroke-width: calc(var(--line) + var(--busy));
+  stroke-dasharray: 3 19;
+  animation: flow var(--pace) linear infinite;
+}
+
+@keyframes flow {
+  to {
+    stroke-dashoffset: -22;
+  }
+}
+
+.wire:hover .line,
+.wire.on .line,
+.react-flow__edge:focus-visible .line {
+  stroke: var(--ink);
+}
+
+.wire.on .line,
+.wire.new .line,
+.wire.broken .line,
+.react-flow__edge:focus-visible .line {
+  stroke-width: calc(var(--line-strong) + var(--busy));
+}
+
+.wire.new .line {
+  stroke: var(--new);
+}
+
+.wire.gone .line {
+  stroke: var(--new);
+  stroke-dasharray: 4 5;
+}
+
+.wire.broken .line {
+  stroke: var(--broken);
+}
+
+.wire.off .line {
+  stroke: var(--rule);
+  stroke-width: var(--line-faint);
+}
+
+.wire.dim,
+.route.dim,
+.talk.dim {
+  opacity: 0.22;
+}
+
+[data-layer='overlay'] .react-flow__edges {
+  opacity: 0.3;
+}
+
+[data-layer='overlay'] .wire {
+  opacity: 1;
+}
+
+[data-layer='overlay'] .wire .line {
+  stroke: var(--rule);
+  stroke-width: var(--line-faint);
+}
+
+[data-layer='overlay'] .wire .press {
+  pointer-events: none;
+}
+
+[data-layer='overlay'] .wire .flow,
+[data-layer='overlay'] .onlink {
+  display: none;
+}
+
+.pulled path {
+  stroke: var(--new);
+  stroke-width: var(--line-strong);
+  stroke-dasharray: 5 5;
+}
+
+.pulled.can path {
+  stroke-dasharray: none;
+}
+
+.pulled circle {
+  fill: var(--new);
+}
+
+.routes {
+  position: absolute;
+  z-index: -1;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+}
+
+.route {
+  stroke: var(--route);
+}
+
+.route.sites {
+  stroke: var(--sites);
+}
+
+.route.new {
+  stroke: var(--new);
+}
+
+.route.gone {
+  opacity: 0.6;
+  stroke: var(--new);
+  stroke-dasharray: 5 6;
+}
+
+.route.broken {
+  stroke: var(--broken);
+  stroke-dasharray: 3 6;
+}
+
+.talk {
+  stroke: var(--ink-off);
+  stroke-width: var(--line);
+}
+
+.talk.on {
+  stroke: var(--ink);
+  stroke-width: var(--line-strong);
+}
+
+.talk.new {
+  stroke: var(--new);
+  stroke-width: var(--line-strong);
+}
+
+.talk.gone {
+  stroke: var(--new);
+  stroke-dasharray: 4 5;
+}
+
+.internet {
+  position: absolute;
+  border-left: 2px solid var(--ink);
+}
+
+.internet svg {
+  width: 100%;
+  height: 100%;
+}
+
+.internet pattern path {
+  stroke: var(--hatch);
+}
+
+.internet > b {
+  position: absolute;
+  top: -24px;
+  left: 12px;
+}
+
+.door {
+  position: absolute;
+  left: 12px;
+  max-width: 134px;
+  padding: 6px 10px;
+  background: var(--face);
+  box-shadow: var(--raised);
+  pointer-events: all;
+  text-align: left;
+  transform: translateY(-50%);
+}
+
+.door.new {
+  box-shadow: var(--raised), 0 0 0 var(--ring) var(--new);
+}
+
+.door.broken {
+  box-shadow: var(--raised), 0 0 0 var(--ring) var(--broken);
+}
+
+.door span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* buttons and fields */
+
+.button {
+  height: 26px;
+  padding: 0 11px;
+  background: var(--face);
+  box-shadow: var(--raised);
+  white-space: nowrap;
+}
+
+.button:not(:disabled):active,
+.small:active,
+.top button:not(:disabled):active {
+  box-shadow: var(--pressed);
+}
+
+.button.main {
+  border: 1px solid var(--ink);
+  font-weight: 700;
+}
+
+.button.main:hover {
+  background: var(--face-lit);
+}
+
+.button.main.danger {
+  color: var(--broken);
+}
+
+.button.remove {
+  color: var(--danger);
+}
+
+.button.square {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  place-items: center;
+}
+
+.small {
+  display: grid;
+  width: 17px;
+  height: 15px;
+  flex: none;
+  padding: 0;
+  background: var(--face);
+  box-shadow: var(--raised);
+  color: var(--ink);
+  font: var(--font-small);
+  font-weight: 700;
+  place-items: center;
+}
+
+.small:focus-visible {
+  outline-offset: 1px;
+}
+
+.field {
+  width: 150px;
+  height: 24px;
+  padding: 0 6px;
+  background: var(--paper);
+  box-shadow: var(--sunk);
+  user-select: text;
+}
+
+.field:focus {
+  outline: 0;
+}
+
+.row .field {
+  color: var(--ink);
+}
+
+.row .field.changed {
+  color: var(--new);
+}
+
+.row .field[aria-invalid='true'] {
+  color: var(--broken);
+}
+
+.field.wide {
+  flex: 1;
+}
+
+.switch {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  padding: 0;
+  background: var(--paper);
+  box-shadow: var(--sunk);
+  font: var(--font-small);
+  font-weight: 700;
+}
+
+.switch[aria-checked='true']::after {
+  content: '✔';
+}
+
+.switch.changed {
+  box-shadow: var(--sunk), 0 0 0 var(--ring) var(--new);
+}
+
+.switch:focus-visible {
+  outline-offset: 3px;
+}
+
+/* windows */
+
+.window {
+  position: absolute;
+  z-index: 20;
+  width: 284px;
+  padding: 3px;
+  border-radius: var(--radius);
+  background: var(--face);
+  box-shadow: var(--frame), var(--shade);
+}
+
+.window > header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 3px 0 5px;
+  background: var(--title);
+  color: var(--on-ink);
+}
+
+.window > header .small {
+  margin-left: auto;
+}
+
+.window > header .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.window > header b,
+.window > header .title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.window > header .title {
+  flex: 0 1 auto; /* the rest of the bar is for dragging */
+  field-sizing: content;
+  width: auto;
+  height: 18px;
+  margin-left: -4px;
+  padding: 1px 4px;
+  background: none;
+  box-shadow: none;
+}
+
+.window > header .title:hover {
+  background: var(--title-lit);
+}
+
+.window > header .title:focus {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.tabs {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  padding: 7px 5px 0;
+}
+
+.tabs button {
+  height: 22px;
+  margin-top: 2px;
+  padding: 0 11px;
+  box-shadow: var(--tab);
+}
+
+.tabs button[aria-selected='true'] {
+  z-index: 1;
+  height: 25px;
+  margin: 0 -2px -1px;
+  padding: 0 13px;
+  background: var(--face);
+}
+
+.tabs i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  border-radius: var(--radius-dot);
+  background: var(--broken);
+  vertical-align: 1px;
+}
+
+.page {
+  margin: 0 5px 5px;
+  padding: 2px;
+  box-shadow: var(--page);
+}
+
+.section {
+  padding: 9px 11px;
+}
+
+.section:not(:last-child) {
+  border-bottom: 1px solid var(--rule);
+  box-shadow: 0 1px var(--rule-lit);
+}
+
+.section > h4 {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 0 5px;
+  font: var(--font-small);
+}
+
+.section > .chart + h4 {
+  margin: 3px 0 0;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+}
+
+.row > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.row {
+  width: calc(100% + 12px);
+  margin: 0 -6px;
+  padding: 0 6px;
+  text-align: left;
+}
+
+button.row:hover,
+button.row:hover .mono {
+  background: var(--chosen);
+  color: var(--on-ink);
+}
+
+.row.old,
+.was {
+  text-decoration: line-through;
+}
+
+.was {
+  display: block;
+  color: var(--ink-quiet);
+  font: var(--font-figures);
+  text-align: right;
+}
+
+.scroll {
+  max-height: 264px;
+  overflow: auto;
+}
+
+.copy {
+  display: flex;
+  gap: 5px;
+}
+
+.copy output {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  line-height: 24px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.window footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 8px 9px;
+  border-top: 1px solid var(--rule);
+  box-shadow: inset 0 1px var(--rule-lit);
+}
+
+.window footer .button:first-child {
+  margin-right: auto;
+}
+
+.chart {
+  display: block;
+  width: 100%;
+  height: 74px;
+  padding: 3px;
+  background: var(--paper);
+  box-shadow: var(--sunk);
+}
+
+.chart path {
+  fill: none;
+  stroke-width: var(--line);
+  vector-effect: non-scaling-stroke;
+}
+
+.chart .area {
+  fill: var(--area);
+}
+
+.chart .delay {
+  stroke: var(--ink);
+}
+
+.chart .silence {
+  stroke: var(--broken);
+  stroke-width: var(--line-strong);
+}
+
+/* what is published and what will be */
+
+.panel {
+  top: 6px;
+  right: 6px;
+  z-index: 31;
+  width: 344px;
+}
+
+.list {
+  max-height: 330px;
+  margin: 6px;
+  padding: 4px;
+  overflow: auto;
+  background: var(--paper);
+  box-shadow: var(--sunk);
+  list-style: none;
+}
+
+.list li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 26px;
+  padding: 0 4px 0 7px;
+}
+
+.list li > span:not(.mono) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list i {
+  width: 10px;
+  color: var(--new);
+  font: var(--font-figures);
+  font-weight: 700;
+  text-align: center;
+}
+
+.list em {
+  color: var(--ink-quiet);
+  font-style: normal;
+}
+
+.list li:hover:has(.small) {
+  background: var(--chosen);
+  color: var(--on-ink);
+}
+
+.list li:hover:has(.small) :is(em, i) {
+  color: inherit;
+}
+
+.list .small {
+  opacity: 0;
+}
+
+.list li:hover .small,
+.list .small:focus-visible {
+  opacity: 1;
+}
+
+.maps li {
+  min-height: 40px;
+}
+
+.maps em {
+  display: block;
+}
+
+.maps b {
+  font-weight: 700;
+}
+
+.panel dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 14px;
+  margin: 0;
+  padding: 9px 13px;
+}
+
+.panel dt {
+  color: var(--ink-quiet);
+}
+
+.panel dd {
+  margin: 0;
+  grid-column: 2;
+}
+
+.mark {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  fill: none;
+  stroke-width: 1.6;
+}
+
+.mark circle {
+  stroke: var(--ink-off);
+}
+
+.mark path {
+  stroke: var(--on-ink);
+}
+
+.mark.ok circle {
+  fill: var(--ink);
+  stroke: var(--ink);
+}
+
+.mark.broken circle {
+  fill: var(--broken);
+  stroke: var(--broken);
+}
+
+.mark.off circle {
+  stroke-dasharray: 2 2;
+}
+
+.mark.coming {
+  animation: turn 1s linear infinite;
+}
+
+.mark.coming circle {
+  stroke: var(--area);
+}
+
+.mark.coming path {
+  stroke: var(--ink);
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* over the canvas */
+
+.tools {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  left: 12px;
+  z-index: 15;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.tools button {
+  pointer-events: auto;
+}
+
+.tools > .button {
+  height: 30px;
+}
+
+.palette {
+  display: flex;
+  margin-right: auto;
+  padding: 4px;
+  background: var(--face);
+  box-shadow: var(--frame);
+}
+
+.palette button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 13px 0 9px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.palette button:hover {
+  box-shadow: var(--raised-thin);
+}
+
+.tag {
+  position: fixed;
+  z-index: 40;
+  padding: 2px 6px;
+  border: 1px solid var(--ink);
+  background: var(--note);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.tag.no {
+  color: var(--ink-off);
+}
+
+.menu {
+  position: fixed;
+  z-index: 35;
+  min-width: 150px;
+  padding: 3px;
+  background: var(--face);
+  box-shadow: var(--frame), var(--shade);
+}
+
+.menu button {
+  display: block;
+  width: 100%;
+  padding: 4px 18px;
+  text-align: left;
+}
+
+.menu button:hover,
+.menu button:focus-visible {
+  background: var(--chosen);
+  color: var(--on-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wire .flow,
+  .mark.coming {
+    animation: none;
+  }
 }

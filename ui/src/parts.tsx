@@ -1,0 +1,107 @@
+import { type InputHTMLAttributes, useEffect, useState } from 'react'
+import { cx, useHands } from './desk'
+import type { Action } from './api'
+
+const paths = {
+  laptop: 'M5 6h14v9H5zM3 18h18',
+  phone: 'M8 3h8v18H8zM11 18h2',
+  pc: 'M4 4h16v11H4zM12 15v4M8 19h8',
+  box: 'M5 6h14v12H5zM8 15h3',
+  server: 'M4 5h16v6H4zM4 13h16v6H4zM7 8h3M7 16h3',
+  undo: 'M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10h-4',
+  redo: 'm16 5 4 4-4 4M20 9H10a5 5 0 0 0 0 10h4',
+  link: 'M2.6 12a2.4 2.4 0 1 0 4.8 0 2.4 2.4 0 1 0-4.8 0M16.6 12a2.4 2.4 0 1 0 4.8 0 2.4 2.4 0 1 0-4.8 0M7.4 12h9.2',
+  globe: 'M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0M4 12h16M12 4c5 5 5 11 0 16M12 4c-5 5-5 11 0 16',
+}
+
+export const Icon = ({ name }: { name: string }) => (
+  <svg className="icon" viewBox="0 0 24 24" aria-hidden>
+    <path d={paths[name as keyof typeof paths]} />
+  </svg>
+)
+
+const marks = {
+  ok: 'm4.8 8.2 2.2 2.2 4.2-4.6',
+  coming: 'M8 1.6A6.4 6.4 0 0 1 14.4 8',
+  off: '',
+  broken: 'M8 4v5M8 11v1.4',
+}
+
+export const Mark = ({ of }: { of: keyof typeof marks }) => (
+  <svg className={`mark ${of}`} viewBox="0 0 16 16" aria-hidden>
+    <circle cx="8" cy="8" r="6.7" />
+    <path d={marks[of]} />
+  </svg>
+)
+
+const HOUR = 3_600_000
+
+// Age counts on by itself; nothing around it is rendered for that.
+export function Age({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  const seconds = Math.max(0, Math.round((now - since) / 1000))
+  return <>{seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min`}</>
+}
+
+export function when(at: number) {
+  const ago = Date.now() - at
+  if (ago < 60_000) return 'now'
+  const date = new Date(at)
+  const time = date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / (24 * HOUR))
+  if (days < 2) return `${days ? 'yesterday' : 'today'} ${time}`
+  return `${date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} ${time}`
+}
+
+export const left = (until: number) => {
+  const hours = Math.max(0, Math.floor((until - Date.now()) / HOUR))
+  return `${Math.floor(hours / 24)} d ${hours % 24} h left`
+}
+
+type FieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange'> & {
+  value: string
+  save: (value: string) => Action
+  // done is called when nothing more will come: saved, unchanged or given up.
+  done?: () => void
+}
+
+// Field saves on Enter and when it is left. Refused text stays, to be corrected.
+export function Field({ value, save, done, className, ...rest }: FieldProps) {
+  const { act } = useHands()
+  const [refused, setRefused] = useState(false)
+  const submit = async (input: HTMLInputElement) => {
+    const text = input.value.trim()
+    if (text !== value) {
+      const saved = (await act(save(text))) !== false
+      setRefused(!saved)
+      if (!saved) return
+      if (!value) input.value = ''
+    }
+    done?.()
+  }
+  return (
+    <input
+      key={value}
+      defaultValue={value}
+      className={cx('field', className)}
+      aria-invalid={refused}
+      spellCheck={false}
+      onBlur={(event) => submit(event.currentTarget)}
+      onKeyDown={(event) => {
+        event.stopPropagation()
+        const input = event.currentTarget
+        if (event.key === 'Enter') input.blur()
+        if (event.key === 'Escape') {
+          input.value = value
+          setRefused(false)
+          input.blur()
+        }
+      }}
+      {...rest}
+    />
+  )
+}
