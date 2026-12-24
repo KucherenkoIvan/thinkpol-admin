@@ -20,6 +20,7 @@ A single-binary web app on [go-kernel](https://github.com/KucherenkoIvan/go-kern
 ## Conventions
 
 - English everywhere. Conventional commits. Call things what they are.
-- Configuration is the flags in `main.go`; no `os.Getenv`.
+- Configuration is the commands' flags; no `os.Getenv`. The one exception is a map spec's `${NAME}` values.
+- `internal/devmap`, the map builder, is a library and not a feature. What a node reads too (the map format, key files, lists, link settings) is thinkpol-vpn's: change it there, never copy it here.
 - A feature has events only when something consumes them. They are past-tense facts published inside the transaction.
 - Types shared with the page come from Go: change the Go type, run `make types`. A new type goes into the list in `adapters/rest/typescript_test.go`.
