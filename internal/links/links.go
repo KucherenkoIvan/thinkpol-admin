@@ -44,11 +44,8 @@ func (s Space) New(ctx context.Context, now time.Time, name, server string) (str
 		return "", Change{}, err
 	}
 	defer p.Close()
-	if err := nameFree(p, name); err != nil {
+	if err := nameFree(p, name, now, nil); err != nil {
 		return "", Change{}, err
-	}
-	if pl, err := p.Place(name); err == nil && pl.Decision == devmap.Undecided && now.Before(pl.Until) {
-		return "", Change{}, fmt.Errorf("%s has an open link already: decline it first", name)
 	}
 	id, err := p.ServerID(server)
 	if err != nil {
@@ -97,19 +94,32 @@ type Link struct {
 	Problem string
 }
 
-// List asks each open link's server who waits there.
+// List asks the open links' servers who waits there.
 func (s Space) List(ctx context.Context, now time.Time) ([]Link, error) {
 	p, err := devmap.ReadPublished(s.KeysDir, now)
 	if err != nil {
 		return nil, err
 	}
-	places := p.Places()
-	seen := s.seen(ctx)
-	out := make([]Link, len(places))
+	type answer struct {
+		waiting []*localapiv1.WaitingRequest
+		err     error
+	}
+	answers := map[string]*answer{}
 	var wg sync.WaitGroup
-	for i, pl := range places {
-		l := &out[i]
-		*l = Link{Name: pl.Name, Until: pl.Until}
+	for _, pl := range p.Places() {
+		_, there := p.ServerName(pl.Server)
+		if there && answers[pl.Server] == nil && pl.Decision == devmap.Undecided && now.Before(pl.Until) {
+			a := &answer{}
+			answers[pl.Server] = a
+			wg.Go(func() { a.waiting, a.err = s.waiting(ctx, pl.Server) })
+		}
+	}
+	seen := s.seen(ctx)
+	wg.Wait()
+
+	var out []Link
+	for _, pl := range p.Places() {
+		l := Link{Name: pl.Name, Until: pl.Until, State: Open}
 		var there bool
 		l.Server, there = p.ServerName(pl.Server)
 		switch {
@@ -124,27 +134,19 @@ func (s Space) List(ctx context.Context, now time.Time) ([]Link, error) {
 		case !now.Before(pl.Until):
 			l.State = Ended
 		default:
-			l.State = Open
-			wg.Go(func() {
-				waiting, err := s.waiting(ctx, pl.Server)
-				if err != nil {
-					l.Problem = err.Error()
-					return
-				}
-				r, asked, err := requestAt(p, pl, waiting)
-				if !asked {
-					return
-				}
+			a := answers[pl.Server]
+			r, asked, err := requestAt(p, pl, a.waiting)
+			if asked {
 				l.State = Asked
-				if err != nil {
-					l.Problem = err.Error()
-					return
-				}
+			}
+			if err = errors.Join(a.err, err); err != nil {
+				l.Problem = err.Error()
+			} else if asked {
 				l.Request, l.Code = r, codeOf(p, pl, r)
-			})
+			}
 		}
+		out = append(out, l)
 	}
-	wg.Wait()
 	return out, nil
 }
 
@@ -174,6 +176,7 @@ func requestAt(p *devmap.Published, pl devmap.Place, waiting []*localapiv1.Waiti
 	return r, false, nil
 }
 
+// codeOf takes about a second and 64 MiB: one at a time.
 func codeOf(p *devmap.Published, pl devmap.Place, r join.Request) string {
 	return join.Code(p.Space(), pl.Credential, r.WireGuardKey, r.MapKey)
 }
@@ -230,7 +233,7 @@ func (s Space) Approve(ctx context.Context, now time.Time, name, code string, a 
 	if !d.Overlay && !d.Tunnel {
 		return Approval{}, errors.New("neither overlay nor tunnel is on, so there is nothing to connect to: turn one on, or decline")
 	}
-	if err := nameFree(p, d.Name); err != nil {
+	if err := nameFree(p, d.Name, now, pl); err != nil {
 		return Approval{}, err
 	}
 
@@ -298,7 +301,8 @@ func undecided(p *devmap.Published, name string, now time.Time) (*devmap.Place, 
 	return pl, server, nil
 }
 
-func nameFree(p *devmap.Published, name string) error {
+// nameFree doesn't count own, the link of the machine to be named.
+func nameFree(p *devmap.Published, name string, now time.Time, own *devmap.Place) error {
 	if err := devmap.CheckName(name); err != nil {
 		return err
 	}
@@ -306,6 +310,9 @@ func nameFree(p *devmap.Published, name string) error {
 		if n.Name == name {
 			return fmt.Errorf("the space has a machine %s already", name)
 		}
+	}
+	if pl, err := p.Place(name); err == nil && pl != own && pl.Decision == devmap.Undecided && now.Before(pl.Until) {
+		return fmt.Errorf("%s has an open link already: decline it first", name)
 	}
 	return nil
 }

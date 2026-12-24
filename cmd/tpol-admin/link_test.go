@@ -521,6 +521,8 @@ func TestLinksAreRefused(t *testing.T) {
 
 	_, code := s.machine(s.cli("link", "new", "olya", "-via", "server-2"), "server-2", true, true)
 	s.refused("a machine phone already", "link", "approve", "olya", code, "-name", "phone")
+	s.cli("link", "new", "oleg", "-via", "server-1")
+	s.refused("an open link already", "link", "approve", "olya", code, "-name", "oleg")
 	spec := s.read("spec.yaml")
 	s.write("spec.yaml", strings.ReplaceAll(spec, "server-2", "server-5"))
 	s.refused("no server server-2", "link", "approve", "olya", code)
