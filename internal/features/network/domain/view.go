@@ -276,7 +276,7 @@ func (d drawing) node(n Node) NodeView {
 		v.IPv4 = n.IPv4.String()
 	}
 	if v.Waiting && n.Invite.URL != "" && d.now.linked(n.ID) { // without a link there is nothing to join
-		v.Invite, v.InviteURL, v.Expires, v.Code = "ready", n.Invite.URL, millis(n.Invite.Expires), d.health.Codes[n.Invite.Place]
+		v.Invite, v.InviteURL, v.Expires, v.Code = "ready", n.Invite.URL, millis(n.Invite.Expires), d.health.Codes[string(n.Invite.Place)]
 		if n.Invite.Over {
 			v.Invite = "expired"
 		} else if v.Code != "" {

@@ -83,7 +83,6 @@ const (
 // Link is one with what is known of its machine.
 type Link struct {
 	Name, Server string
-	Node         string // the id its machine will have
 	// Until is the link's end; once approved, that of its secret, the only one a
 	// machine that hasn't connected yet has.
 	Until time.Time
@@ -109,7 +108,7 @@ func (s Space) List(ctx context.Context, now time.Time) ([]Link, error) {
 	seen := s.seen(ctx)
 	var out []Link
 	for _, pl := range p.Places() {
-		l := Link{Name: pl.Name, Node: pl.Node, Until: pl.Until, State: Open}
+		l := Link{Name: pl.Name, Until: pl.Until, State: Open}
 		var there bool
 		l.Server, there = p.ServerName(pl.Server)
 		switch {
@@ -142,6 +141,26 @@ func (s Space) List(ctx context.Context, now time.Time) ([]Link, error) {
 		out = append(out, l)
 	}
 	return out, nil
+}
+
+// Codes are those of the machines that ask to join, by their places: sealed is what
+// they left at the servers.
+func (s Space) Codes(sealed map[string][]byte, now time.Time) (map[string]string, error) {
+	p, err := devmap.ReadPublished(s.KeysDir, now)
+	if err != nil {
+		return nil, err
+	}
+	codes := map[string]string{}
+	for _, pl := range p.Places() {
+		request, asks := sealed[pl.Node]
+		if !asks || pl.Decision != devmap.Undecided {
+			continue
+		}
+		if r, err := join.OpenRequest(p.RequestKey(), request); err == nil {
+			codes[pl.Node] = codeOf(p, pl, r)
+		}
+	}
+	return codes, nil
 }
 
 // seen are the machines this one has a tunnel with. One whose overlay is off is

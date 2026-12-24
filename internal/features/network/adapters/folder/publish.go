@@ -90,13 +90,6 @@ func (f *Folder) unsent(err error) error {
 }
 
 // Codes are those of the machines that ask to join.
-func (f *Folder) Codes(ctx context.Context) (map[domain.NodeID]string, error) {
-	all, err := f.links.List(ctx, time.Now())
-	codes := map[domain.NodeID]string{}
-	for _, l := range all {
-		if l.Code != "" {
-			codes[domain.NodeID(l.Node)] = l.Code
-		}
-	}
-	return codes, err
+func (f *Folder) Codes(sealed map[string][]byte) (map[string]string, error) {
+	return f.links.Codes(sealed, time.Now())
 }

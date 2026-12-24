@@ -470,8 +470,8 @@ func TestAMapThatIsNotOut(t *testing.T) {
 	}
 	h.Up()
 	h.Down("relay")
-	v = until(t, next, func(v domain.View) bool { return len(v.Alarms) == 1 })
-	if v.Alarms[0].Name != "laptop – relay" || v.Online != 2 {
+	v = until(t, next, func(v domain.View) bool { return len(v.Alarms) == 1 && v.Online == 2 })
+	if v.Alarms[0].Name != "laptop – relay" {
 		t.Errorf("%+v", v)
 	}
 }

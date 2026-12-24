@@ -4,6 +4,7 @@ package thinkpol
 
 import (
 	"context"
+	"maps"
 	"math"
 	"net/netip"
 	"os"
@@ -13,7 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	localapiv1 "github.com/KucherenkoIvan/thinkpol-vpn/proto/gen/thinkpol/localapi/v1"
@@ -45,7 +45,7 @@ type Machines struct {
 	came    time.Time // the status
 	rates   map[string]float64
 	servers map[string]*localapiv1.WatchServersResponse
-	codes   map[domain.NodeID]string
+	codes   map[string]string
 	self    domain.NodeID
 }
 
@@ -138,9 +138,10 @@ func (m *Machines) follow(ctx context.Context) error {
 		servers := reachable(st, live)
 		now := question{st.GetMapVersion(), st.GetDataPlane().GetInterface(), strings.Join(servers, " ")}
 		m.mu.Lock()
-		if now != asked {
+		if now.tun != asked.tun {
 			m.self, m.servers, m.codes = "", nil, nil
 		}
+		maps.DeleteFunc(m.servers, func(id string, _ *localapiv1.WatchServersResponse) bool { return !slices.Contains(servers, id) })
 		m.took(st)
 		m.show(live)
 
@@ -191,20 +192,20 @@ func (m *Machines) ask(ctx context.Context, q question, servers []string) {
 			return
 		}
 		m.mu.Lock()
-		was := m.servers[r.GetServer()]
 		if m.servers == nil {
 			m.servers = map[string]*localapiv1.WatchServersResponse{}
 		}
 		m.servers[r.GetServer()] = r
-		m.show(m.folder.Live())
-		if proto.Equal(&localapiv1.WatchServersResponse{Waiting: was.GetWaiting()}, &localapiv1.WatchServersResponse{Waiting: r.GetWaiting()}) {
-			continue
+		sealed := map[string][]byte{}
+		for _, r := range m.servers {
+			for _, w := range r.GetWaiting() {
+				sealed[w.GetPlace()] = w.GetSealed()
+			}
 		}
-		if codes, err := m.folder.Codes(ctx); err == nil {
-			m.mu.Lock()
+		if codes, err := m.folder.Codes(sealed); err == nil {
 			m.codes = codes
-			m.show(m.folder.Live())
 		}
+		m.show(m.folder.Live())
 	}
 }
 

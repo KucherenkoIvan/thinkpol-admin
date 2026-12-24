@@ -1,5 +1,6 @@
 // Command play runs the app on the example space (make play). On its input it
-// takes what happens there: down <server>, off, up, join <link>.
+// takes what happens there: down <server>, off, up, join <link>, restart, and
+// spec <words>, by which somebody else writes the spec.
 package main
 
 import (
@@ -7,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 
@@ -35,39 +37,63 @@ func run(program string, flags []string) error {
 		return err
 	}
 	defer srv.Stop()
-	for words := bufio.NewScanner(os.Stdin); ; {
+	interrupt := make(chan os.Signal, 1)
+	signal.Notify(interrupt, os.Interrupt) // it is the app's too, which ends then
+	words := make(chan string)
+	go func() {
+		defer close(words)
+		for in := bufio.NewScanner(os.Stdin); in.Scan(); {
+			words <- in.Text()
+		}
+	}()
+	for {
 		app := exec.Command(program, append([]string{"serve", "-socket", socket}, append(flags, dir)...)...)
 		app.Stdout, app.Stderr = os.Stdout, os.Stderr
 		if err := app.Start(); err != nil {
 			return err
 		}
-		again := false
-		for !again && words.Scan() {
-			word, about, _ := strings.Cut(words.Text(), " ")
-			switch word {
-			case "down":
-				thinkpol.Down(about)
-			case "off":
-				thinkpol.Off()
-			case "up":
-				thinkpol.Up()
-			case "join":
-				if code, err := thinkpol.Ask(about); err != nil {
-					fmt.Println(err)
-				} else {
-					fmt.Println("code", code)
-				}
-			case "spec": // somebody else writes it
-				if err := os.WriteFile(filepath.Join(dir, "spec.yaml"), []byte(strings.ReplaceAll(example.Spec, "# rented until May", about)), 0o600); err != nil {
-					return err
-				}
-			case "restart":
-				again = true
-			}
-		}
+		ended := make(chan error, 1)
+		go func() { ended <- app.Wait() }()
+		again, err := follow(words, ended, thinkpol, filepath.Join(dir, "spec.yaml"))
 		_ = app.Process.Signal(os.Interrupt)
-		if err := app.Wait(); err != nil || !again {
+		if <-ended; err != nil || !again { // what went wrong in the app it said itself
 			return err
+		}
+	}
+}
+
+// follow does what the words say until they or the app end, or the app is to
+// start again.
+func follow(words <-chan string, ended chan error, thinkpol *example.Thinkpol, spec string) (again bool, err error) {
+	for {
+		select {
+		case err := <-ended:
+			ended <- err
+			return false, nil
+		case text, more := <-words:
+			word, about, _ := strings.Cut(text, " ")
+			switch {
+			case !more:
+				return false, nil
+			case word == "restart":
+				return true, nil
+			case word == "down":
+				thinkpol.Down(about)
+			case word == "off":
+				thinkpol.Off()
+			case word == "up":
+				thinkpol.Up()
+			case word == "join":
+				code, err := thinkpol.Ask(about)
+				if err != nil {
+					code = err.Error()
+				}
+				fmt.Println("code", code)
+			case word == "spec": // somebody else writes it
+				if err := os.WriteFile(spec, []byte(strings.ReplaceAll(example.Spec, "# rented until May", about)), 0o600); err != nil {
+					return false, err
+				}
+			}
 		}
 	}
 }

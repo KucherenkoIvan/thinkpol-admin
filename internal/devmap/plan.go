@@ -462,7 +462,7 @@ func (p *planner) addDeviceSettings() error {
 				sec.Peers[j].Name = p.names[sec.Peers[j].ID]
 			}
 		}
-		if n.TunnelOff {
+		if n.TunnelOff || s.alone(i) {
 			continue
 		}
 		for _, r := range s.Rules {

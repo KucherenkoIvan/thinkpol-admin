@@ -38,7 +38,7 @@
 //	    lists: [ru]             # optional: the lists the node uses
 //	    chains: [us]            # optional: chains besides those the rules and presets use
 //	    overlay: true           # other devices may have paths to it (devices; default true)
-//	    tunnel: true            # it gets the rules, chains and presets (devices; default true)
+//	    tunnel: true            # it gets the rules, chains and presets, once it has a path (devices; default true)
 //	    exit: us                # optional: the chain of its default rule and presets
 //	paths:                      # [one end, relays..., other end]
 //	  - [device-a, server-1]

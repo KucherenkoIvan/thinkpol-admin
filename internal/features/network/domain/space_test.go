@@ -423,7 +423,7 @@ func TestWhatWasTakenOutComesBackWhole(t *testing.T) {
 func TestADeviceJoins(t *testing.T) {
 	s := small()
 	id := add(t, &s)
-	h := Health{Codes: map[NodeID]string{}}
+	h := Health{Codes: map[string]string{}}
 	says := func(want string) {
 		t.Helper()
 		if got := node(t, s, h, id).Network; got != want {

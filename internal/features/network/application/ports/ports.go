@@ -48,8 +48,9 @@ type Live struct {
 type LiveMap interface {
 	Live() Live
 	MapFile() string
-	// Codes are those of the machines that ask to join.
-	Codes(ctx context.Context) (map[domain.NodeID]string, error)
+	// Codes are those of the machines that ask to join, by the places they ask for:
+	// sealed is what they left at the servers.
+	Codes(sealed map[string][]byte) (map[string]string, error)
 }
 
 type EventProducer interface {

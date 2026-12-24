@@ -368,7 +368,7 @@ func (s *Spec) SetExit(device, server string) (*Spec, error) {
 	return out.Reach(device, server)
 }
 
-// alone says that no path has the node, so it needs a link before any way.
+// alone says that no path has the node: nothing goes anywhere from it.
 func (s *Spec) alone(node int) bool {
 	return !slices.ContainsFunc(s.Paths, func(p Path) bool { return slices.Contains(p.Nodes, node) })
 }

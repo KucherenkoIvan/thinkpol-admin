@@ -14,7 +14,7 @@ type Health struct {
 	Links  map[Pair]LinkHealth // this machine's
 	// Codes are those of the machines that ask to join, by their invites' places:
 	// both screens show the same.
-	Codes map[NodeID]string
+	Codes map[string]string
 	// Sent is when the last map was handed in by the app.
 	Sent time.Time
 }
