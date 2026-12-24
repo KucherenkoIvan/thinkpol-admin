@@ -286,7 +286,7 @@ func TestAChangeReachesOtherTabsAndOutlivesTheApp(t *testing.T) {
 		`{"do":"move","on":"toaster","place":{"x":1,"y":1}}`:   {http.StatusNotFound, "not_found"},
 		`{"do":"move","on":"nas"}`:                             {http.StatusNotFound, "not_found"},
 		`{"do":"move","on":"nas","place":{"x":1000001}}`:       {http.StatusBadRequest, "too far"},
-		`{"do":"rename","on":"nas","to":"relay"}`:              {http.StatusBadRequest, "this name is taken"},
+		`{"do":"rename","on":"nas","to":"relay"}`:              {http.StatusBadRequest, "there would be two machines named relay"},
 		`{"do":"pull","layer":"network","on":"nas","to":"n6"}`: {http.StatusBadRequest, "already linked"},
 		`{"do":"restore","on":"last"}`:                         {http.StatusNotFound, "not_found"},
 		`{"do":"dance"}`:                                       {http.StatusBadRequest, "unknown_action"},
