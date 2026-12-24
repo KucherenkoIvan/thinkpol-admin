@@ -411,15 +411,16 @@ func TestPublish(t *testing.T) {
 		t.Errorf("%+v", samples)
 	}
 
-	b.ok(h.say(`{"do":"exit","on":"<desktop>","to":"<relay>"}`))
+	// this machine still sees the server that its traffic doesn't leave from any more
+	b.ok(h.say(`{"do":"exit","on":"<laptop>","to":"<relay>"}`))
 	b.ok(`{"do":"publish"}`)
 	v = until(t, next, func(v domain.View) bool { return v.Version == 2 && v.UpToDate == 3 && !v.Publishing && !v.CanUndo })
-	if len(v.Changes) != 0 || v.Maps[0].Title != "desktop internet through relay" {
+	if len(v.Changes) != 0 || v.Maps[0].Title != "laptop internet through relay" {
 		t.Errorf("%+v, %+v", v.Changes, v.Maps)
 	}
-	s, err := h.Section("desktop")
+	s, err := h.Section("laptop")
 	if err != nil || !slices.ContainsFunc(s.Rules, func(r netmap.Rule) bool { return r.String() == "default -> chain:far" }) {
-		t.Errorf("desktop's rules in the map that went out: %v, %v", s.Rules, err)
+		t.Errorf("laptop's rules in the map that went out: %v, %v", s.Rules, err)
 	}
 
 	// whose only server moves is cut off, and the owner has the last word

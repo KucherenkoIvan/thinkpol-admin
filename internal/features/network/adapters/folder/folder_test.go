@@ -159,7 +159,7 @@ func TestAnEditChangesItsLinesOnly(t *testing.T) {
 		"address": {domain.SetAddress(relay, "203.0.113.1"), []swap{{"reality://198.51.100.7:443", "reality://203.0.113.1:443"}, {"udp://198.51.100.7:443", "udp://203.0.113.1:443"}}},
 		"order": {domain.RaiseTransport(domain.Between(nas, home), "reality"), []swap{{"  - {name: far, exit: relay}\n",
 			"  - {name: far, exit: relay}\n\nlinks:\n  - between: [nas, relay-home]\n    transports: [reality, udp]\n"}}},
-		"exit":    {domain.SetExit(nas, relay), []swap{{"{name: nas, kind: device}", "{name: nas, kind: device, exit: far}"}}},
+		"exit":    {domain.SetExit(nas, relay), []swap{{"{name: nas, kind: device}", "{name: nas, kind: device, exit: far, chains: [home]}"}}},
 		"no exit": {domain.SetExit(laptop, ""), []swap{{"    kind: device\n", "    kind: device\n    tunnel: false\n"}}},
 		"site":    {domain.AddSite(home, "example.net"), []swap{{"  - default", "  - domain-suffix:example.net -> chain:home\n  - default"}}},
 		"no site": {domain.RemoveSite(relay, "example.com"), []swap{{"  - domain-suffix:example.com -> chain:far\n", ""}}},
