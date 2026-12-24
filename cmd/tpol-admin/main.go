@@ -78,7 +78,8 @@ func serve(ctx context.Context, cfg config, out io.Writer) error {
 	return app.Run(ctx,
 		app.Adapter{Name: "sqlite", Close: func(context.Context) error { return db.Close() }},
 		app.Adapter{Name: "events", Run: pub.Run, Close: pub.Close},
-		app.Adapter{Name: "changes", Run: networkFeature.Changes.Run},
+		app.Adapter{Name: "changes", Run: networkFeature.RunChanges},
+		app.Adapter{Name: "machines", Run: networkFeature.RunMachines},
 		app.Adapter{Name: "http", Run: func(ctx context.Context) error { return httpapi.Serve(ctx, r, lis) }},
 	)
 }
@@ -86,13 +87,13 @@ func serve(ctx context.Context, cfg config, out io.Writer) error {
 func newRouter(addr net.Addr, session *web.Session, devUI string, page http.Handler, networkFeature *network.Feature) *gin.Engine {
 	r := httpapi.NewRouter(
 		httpapi.WithAllowedHosts(addr.String()),
-		httpapi.WithErrorStatus("machine_not_found", http.StatusNotFound),
+		httpapi.WithErrorStatus("not_found", http.StatusNotFound),
 	)
 	r.RedirectTrailingSlash = false // gin redirects before any middleware runs
 	r.Use(web.Headers(devUI), session.SameOrigin)
 	r.GET("/open", session.Open)
 	r.Use(session.RequireCookie) // every route below, unknown ones included
-	networkFeature.Handlers.RegisterRoutes(r.Group("/api", session.RequireKey))
+	networkFeature.RegisterRoutes(r.Group("/api", session.RequireKey))
 	r.NoRoute(gin.WrapH(page))
 	return r
 }

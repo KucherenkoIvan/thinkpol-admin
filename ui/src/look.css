@@ -1,0 +1,54 @@
+/* All that makes the look: another one is another set of these values. */
+:root {
+  --font: 12px/1.35 Tahoma, Geneva, Verdana, sans-serif;
+  --font-figures: 11.5px/1.35 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --font-code: 700 15px/1.2 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --font-small: 11px/1.2 Tahoma, Geneva, Verdana, sans-serif;
+
+  --ground: #fff;
+  --dot: #cfcfcf;
+  --hatch: #d4d4d4;
+  --face: #c0c0c0;
+  --face-lit: #cdcdcd;
+  --face-pressed: var(--face) conic-gradient(#fff 25%, #c0c0c0 0 50%, #fff 0 75%, #c0c0c0 0) 0 0 / 2px 2px;
+  --paper: #fff;
+  --ink: #000;
+  --ink-quiet: #404040;
+  --ink-off: #808080;
+  --on-ink: #fff;
+  --rule: #808080;
+  --rule-lit: #fff;
+  --area: #dcdcdc;
+  --new: #00f;
+  --new-tint: #dfe5ff;
+  --broken: #d00000;
+  --broken-tint: #ffdcdc;
+  --danger: #a00000;
+  --chosen: #000080;
+  --title: linear-gradient(90deg, #000080, #1084d0);
+  --title-lit: rgb(255 255 255 / 18%);
+  --note: #ffffe1;
+  --sites: #a3a39e;
+  --route: #3b3b39;
+
+  --radius: 0;
+  --radius-dot: 50%;
+  --raised: inset -1px -1px #0a0a0a, inset 1px 1px #fff, inset -2px -2px #808080, inset 2px 2px #dfdfdf;
+  --pressed: inset -1px -1px #fff, inset 1px 1px #0a0a0a, inset -2px -2px #dfdfdf, inset 2px 2px #808080;
+  --sunk: inset -1px -1px #fff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #0a0a0a;
+  --frame: inset -1px -1px #0a0a0a, inset 1px 1px #dfdfdf, inset -2px -2px #808080, inset 2px 2px #fff;
+  --sunk-thin: inset -1px -1px #fff, inset 1px 1px #808080;
+  --raised-thin: inset -1px -1px #808080, inset 1px 1px #fff;
+  --bar: inset 0 1px #fff, inset 0 -1px #808080;
+  --bar-alarm: inset 0 1px #ff8a8a, inset 0 -1px #600000;
+  --tab: inset 1px 1px #fff, inset -1px 0 #0a0a0a, inset -2px 0 #808080;
+  --page: inset 1px 1px #fff, inset -1px -1px #0a0a0a, inset -2px -2px #808080;
+  --shade: 2px 2px 0 rgb(0 0 0 / 35%);
+  --shade-high: 4px 4px 0 rgb(0 0 0 / 30%);
+  --focus: 1px dotted var(--ink);
+
+  --line: 1.5px;
+  --line-strong: 2.5px;
+  --line-faint: 1px;
+  --ring: 2px;
+}

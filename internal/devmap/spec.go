@@ -13,6 +13,7 @@ import (
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
 
+	"github.com/KucherenkoIvan/thinkpol-vpn/keyfile"
 	"github.com/KucherenkoIvan/thinkpol-vpn/linksettings"
 	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
 )
@@ -143,21 +144,8 @@ func (e *Error) Error() string {
 
 var (
 	varRefRE  = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
-	reserved  = []string{"space", "recovery"} // key file names of the space
 	maxErrors = 20
 )
-
-// CheckName holds a node's name to overlay names' rules even when the space has
-// no name; it names the node's key files too.
-func CheckName(name string) error {
-	if err := netmap.CheckLabel(name); err != nil {
-		return fmt.Errorf("node %w", err)
-	}
-	if slices.Contains(reserved, name) {
-		return fmt.Errorf("node name %q is reserved for the space's key files", name)
-	}
-	return nil
-}
 
 // ParseSpec replaces ${NAME} in a value by lookup(NAME), so a spec can take
 // addresses known only at run time. The error lists every problem found.
@@ -679,7 +667,7 @@ func (c *checker) nodeName(rn rawNode) (name, label string) {
 	if !rn.Name.set() {
 		c.errorf(rn.pos, "node without a name")
 	} else if text, ok := c.value(rn.Name); ok {
-		if err := CheckName(text); err != nil {
+		if err := keyfile.CheckName(text); err != nil {
 			c.errorf(rn.Name.pos, "%v", err)
 		} else {
 			name = text

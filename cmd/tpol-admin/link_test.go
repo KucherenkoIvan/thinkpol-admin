@@ -20,6 +20,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/KucherenkoIvan/thinkpol-vpn/join"
+	"github.com/KucherenkoIvan/thinkpol-vpn/keyfile"
 	"github.com/KucherenkoIvan/thinkpol-vpn/linksettings"
 	"github.com/KucherenkoIvan/thinkpol-vpn/lists"
 	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
@@ -207,14 +208,14 @@ func (s *space) WatchServers(req *localapiv1.WatchServersRequest, stream localap
 
 func (s *space) section(node string) netmap.Section {
 	s.t.Helper()
-	k, err := devmap.ReadNodeKey(filepath.Join(s.dir, "keys", devmap.NodeKeyFile(node)))
+	k, err := devmap.ReadNodeKey(filepath.Join(s.dir, "keys", keyfile.NodeKeyFile(node)))
 	if err != nil {
 		s.t.Fatal(err)
 	}
 	return s.open(k)
 }
 
-func (s *space) open(k devmap.NodeKeys) netmap.Section {
+func (s *space) open(k keyfile.NodeKeys) netmap.Section {
 	s.t.Helper()
 	m, err := netmap.Verify(s.env, s.trust)
 	if err != nil {
@@ -258,16 +259,13 @@ func (s *space) links() links.Space {
 }
 
 // machine opens a link as a joining machine does, and returns its keys and code.
-func (s *space) machine(text, server string, overlay, tunnel bool) (devmap.NodeKeys, string) {
+func (s *space) machine(text, server string, overlay, tunnel bool) (keyfile.NodeKeys, string) {
 	s.t.Helper()
 	link, err := join.ParseLink(strings.TrimSpace(text))
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	k, err := devmap.NewNodeKeys(nil)
-	if err != nil {
-		s.t.Fatal(err)
-	}
+	k := keyfile.NewNodeKeys()
 	sealed, err := join.Request{
 		WireGuardKey: k.WireGuard.Public(), MapKey: k.Map.Public(), Host: "olyas-mac", System: "macOS 15", Version: "0.5.0", Name: "book",
 		Overlay: overlay, Tunnel: tunnel,
@@ -305,8 +303,8 @@ func (s *space) spoilDraft() {
 	if err := os.Remove("keys/phone.pub"); err != nil {
 		s.t.Fatal(err)
 	}
-	k, _ := devmap.NewNodeKeys(nil)
-	if err := devmap.WriteNodePublic("keys", "phone", k.Public()); err != nil {
+	k := keyfile.NewNodeKeys()
+	if err := devmap.WriteNodePublic("keys", "phone", devmap.NodePublic{ID: k.ID, Map: k.Map.Public(), WireGuard: k.WireGuard.Public()}); err != nil {
 		s.t.Fatal(err)
 	}
 	s.t.Setenv("ADDR", "192.0.2.99")

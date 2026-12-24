@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/KucherenkoIvan/thinkpol-vpn/join"
+	"github.com/KucherenkoIvan/thinkpol-vpn/keyfile"
 	localapiv1 "github.com/KucherenkoIvan/thinkpol-vpn/proto/gen/thinkpol/localapi/v1"
 
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/devmap"
@@ -258,7 +259,7 @@ func (s Space) Approve(ctx context.Context, now time.Time, name, code string, a 
 		}
 		err = errors.Join(werr, devmap.ReplaceFile(s.Spec, old))
 	}
-	return Approval{}, errors.Join(err, os.Remove(filepath.Join(s.KeysDir, devmap.NodePublicFile(d.Name))))
+	return Approval{}, errors.Join(err, os.Remove(filepath.Join(s.KeysDir, keyfile.NodePublicFile(d.Name))))
 }
 
 // Decline ends a link, used or not.
@@ -299,7 +300,7 @@ func undecided(p *devmap.Published, name string, now time.Time) (*devmap.Place, 
 
 // nameFree doesn't count own, the link of the machine to be named.
 func (s Space) nameFree(p *devmap.Published, name string, now time.Time, own *devmap.Place) error {
-	if err := devmap.CheckName(name); err != nil {
+	if err := keyfile.CheckName(name); err != nil {
 		return err
 	}
 	for _, n := range p.Spec.Nodes {
@@ -310,7 +311,7 @@ func (s Space) nameFree(p *devmap.Published, name string, now time.Time, own *de
 	if pl, err := p.Place(name); err == nil && pl != own && pl.Decision == devmap.Undecided && now.Before(pl.Until) {
 		return fmt.Errorf("%s has an open link already: decline it first", name)
 	}
-	if file := filepath.Join(s.KeysDir, devmap.NodePublicFile(name)); fileExists(file) {
+	if file := filepath.Join(s.KeysDir, keyfile.NodePublicFile(name)); fileExists(file) {
 		return fmt.Errorf("%s is there, of a machine that isn't in the space: delete it if that machine is gone, or take another name", file)
 	}
 	return nil

@@ -112,42 +112,53 @@ func (b *browser) do(method, path, body string, change func(*http.Request)) *htt
 	return resp
 }
 
-// tab opens the live stream; next waits for the next drawing on it.
-func (b *browser) tab() (next func() domain.Drawing) {
+// tab opens the live stream; next waits for the next view on it.
+func (b *browser) tab() (next func() domain.View) {
 	b.t.Helper()
-	resp := b.do("GET", "/api/drawing?key="+b.key, "", nil)
+	resp := b.do("GET", "/api/view?key="+b.key, "", nil)
 	if resp.StatusCode != http.StatusOK {
 		b.t.Fatalf("the stream answers %d", resp.StatusCode)
 	}
 	lines := bufio.NewScanner(resp.Body)
-	return func() (d domain.Drawing) {
+	return func() (v domain.View) {
 		b.t.Helper()
 		for lines.Scan() {
 			if data, ok := strings.CutPrefix(lines.Text(), "data:"); ok {
-				if err := json.Unmarshal([]byte(data), &d); err != nil {
+				if err := json.Unmarshal([]byte(data), &v); err != nil {
 					b.t.Fatal(err)
 				}
-				return d
+				return v
 			}
 		}
 		b.t.Fatalf("the stream ended: %v", lines.Err())
-		return d
+		return v
 	}
 }
 
-func (b *browser) move(machine, place string) int {
+// act does one thing as the page does, and returns the answer.
+func (b *browser) act(action string) (code int, body string) {
 	b.t.Helper()
-	return b.do("PUT", "/api/machines/"+machine+"/place?key="+b.key, place, nil).StatusCode
+	resp := b.do("POST", "/api/actions?key="+b.key, action, nil)
+	text, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(text)
 }
 
-func placeOf(t *testing.T, d domain.Drawing, id domain.MachineID) domain.Place {
+func (b *browser) get(path string, into any) {
+	b.t.Helper()
+	resp := b.do("GET", path+"?key="+b.key, "", nil)
+	if err := json.NewDecoder(resp.Body).Decode(into); err != nil || resp.StatusCode != http.StatusOK {
+		b.t.Fatalf("%s: %d, %v", path, resp.StatusCode, err)
+	}
+}
+
+func placeOf(t *testing.T, v domain.View, id domain.NodeID) domain.Place {
 	t.Helper()
-	for _, m := range d.Machines {
-		if m.ID == id {
-			return domain.Place{X: m.X, Y: m.Y}
+	for _, n := range v.Nodes {
+		if n.ID == id {
+			return domain.Place{X: n.X, Y: n.Y}
 		}
 	}
-	t.Fatalf("no %s in %v", id, d)
+	t.Fatalf("no %s in %v", id, v)
 	return domain.Place{}
 }
 
@@ -182,33 +193,35 @@ func TestOnlyTheOwnersBrowserGetsIn(t *testing.T) {
 		t.Errorf("a used token: %d", code)
 	}
 
-	const place = `{"x":1,"y":2}`
-	api := "/api/drawing?key=" + owner.key
-	put := "/api/machines/laptop/place?key=" + owner.key
+	const move = `{"do":"move","on":"laptop","place":{"x":1,"y":2}}`
+	api := "/api/view?key=" + owner.key
+	post := "/api/actions?key=" + owner.key
 	routes := []struct{ method, path string }{
-		{"GET", "/"}, {"GET", "/index.html"}, {"GET", "/nowhere"}, {"GET", api}, {"GET", "/api/drawing/"}, {"PUT", put}, {"POST", "/open"},
+		{"GET", "/"}, {"GET", "/index.html"}, {"GET", "/nowhere"}, {"GET", api}, {"GET", "/api/view/"}, {"POST", post}, {"POST", "/open"},
+		{"GET", "/api/pulls/network/laptop?key=" + owner.key}, {"GET", "/api/samples/laptop~relay?key=" + owner.key},
+		{"GET", "/api/example?key=" + owner.key}, {"POST", "/api/example/large?key=" + owner.key},
 	}
 	for _, r := range routes {
-		if code := stranger.do(r.method, r.path, place, nil).StatusCode; code != http.StatusUnauthorized {
+		if code := stranger.do(r.method, r.path, move, nil).StatusCode; code != http.StatusUnauthorized {
 			t.Errorf("%s %s without a cookie: %d", r.method, r.path, code)
 		}
 		for name, change := range foreign {
-			if code := owner.do(r.method, r.path, place, change).StatusCode; code != http.StatusForbidden {
+			if code := owner.do(r.method, r.path, move, change).StatusCode; code != http.StatusForbidden {
 				t.Errorf("%s %s with the session and %s: %d", r.method, r.path, name, code)
 			}
 		}
 	}
 
-	for _, r := range []struct{ method, path string }{{"GET", "/api/drawing"}, {"PUT", "/api/machines/laptop/place?key=guess"}} {
-		if code := owner.do(r.method, r.path, place, nil).StatusCode; code != http.StatusUnauthorized {
+	for _, r := range []struct{ method, path string }{{"GET", "/api/view"}, {"POST", "/api/actions?key=guess"}, {"POST", "/api/example/large"}} {
+		if code := owner.do(r.method, r.path, move, nil).StatusCode; code != http.StatusUnauthorized {
 			t.Errorf("%s %s with the cookie but not the key: %d", r.method, r.path, code)
 		}
 	}
-	if got := placeOf(t, owner.tab()(), "laptop"); got == (domain.Place{X: 1, Y: 2}) {
-		t.Error("a refused request moved a machine")
+	if v := owner.tab()(); placeOf(t, v, "laptop") == (domain.Place{X: 1, Y: 2}) || v.Machines != 5 {
+		t.Error("a refused request changed something")
 	}
 	sameOrigin := func(r *http.Request) { r.Header.Set("Origin", owner.origin) }
-	if code := owner.do("PUT", put, place, sameOrigin).StatusCode; code != http.StatusNoContent {
+	if code := owner.do("POST", post, move, sameOrigin).StatusCode; code != http.StatusOK {
 		t.Errorf("the owner's own request: %d", code)
 	}
 }
@@ -220,53 +233,89 @@ func TestTheSessionGetsThePage(t *testing.T) {
 	resp := owner.do("GET", "/", "", nil)
 	checkHeaders(t, resp)
 	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		t.Errorf("the page: %d", resp.StatusCode)
-	}
 	page, err := ui.Dist.ReadFile("dist/index.html")
 	if err != nil {
-		t.Skip("the page isn't built, its content is not compared")
+		t.Skip("the page isn't built")
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("the page: %d", resp.StatusCode)
 	}
 	if string(body) != string(page) {
 		t.Errorf("not the page: %s", body)
 	}
 }
 
-func TestAPlaceReachesOtherTabsAndOutlivesTheApp(t *testing.T) {
+func TestAChangeReachesOtherTabsAndOutlivesTheApp(t *testing.T) {
 	dir := t.TempDir()
 	link, stop := start(t, config{dir: dir})
 	b := open(t, link)
 	first, second := b.tab(), b.tab()
-	if d := first(); len(d.Machines) != 5 || len(d.Links) != 4 {
-		t.Fatalf("the demo network: %v", d)
+	if v := first(); v.Machines != 5 || len(v.Links) != 7 || len(v.Changes) != 0 {
+		t.Fatalf("the example: %+v", v)
 	}
 	second()
 
-	if code := b.move("phone", `{"x":-12.5,"y":0}`); code != http.StatusNoContent {
-		t.Fatalf("moving: %d", code)
+	ok := func(action string) string {
+		t.Helper()
+		code, body := b.act(action)
+		if code != http.StatusOK {
+			t.Fatalf("%s: %d, %s", action, code, body)
+		}
+		return body
 	}
+	ok(`{"do":"move","on":"nas","place":{"x":-12.5,"y":0}}`)
 	want := domain.Place{X: -12.5}
-	for _, next := range []func() domain.Drawing{first, second} {
-		if got := placeOf(t, next(), "phone"); got != want {
+	for _, next := range []func() domain.View{first, second} {
+		if got := placeOf(t, next(), "nas"); got != want {
 			t.Errorf("a tab sees %v, want %v", got, want)
 		}
 	}
-	if code := b.move("toaster", `{"x":1,"y":1}`); code != http.StatusNotFound {
-		t.Errorf("moving an unknown machine: %d", code)
+	if body := ok(`{"do":"add","to":"server","place":{"x":7,"y":8}}`); body != `{"added":"n6"}` {
+		t.Errorf("adding: %s", body)
 	}
-	if code := b.move("phone", `{"x":1}`); code != http.StatusBadRequest {
-		t.Errorf("half a place: %d", code)
-	}
-	for _, far := range []string{`{"x":1000001,"y":0}`, `{"x":0,"y":-1000001}`} {
-		if code := b.move("phone", far); code != http.StatusBadRequest {
-			t.Errorf("%s: %d", far, code)
+	ok(`{"do":"pull","layer":"network","on":"nas","to":"n6"}`)
+	ok(`{"do":"undo"}`)
+	ok(`{"do":"redo"}`)
+	ok(`{"do":"raise-transport","on":"relay~nas","to":"udp"}`)
+	ok(`{"do":"take-back","on":"link:nas~relay"}`)
+
+	for action, want := range map[string]struct {
+		code int
+		body string
+	}{
+		`{"do":"move","on":"toaster","place":{"x":1,"y":1}}`:   {http.StatusNotFound, "not_found"},
+		`{"do":"move","on":"nas"}`:                             {http.StatusNotFound, "not_found"},
+		`{"do":"move","on":"nas","place":{"x":1000001}}`:       {http.StatusBadRequest, "too far"},
+		`{"do":"rename","on":"nas","to":"relay"}`:              {http.StatusBadRequest, "there would be two machines named relay"},
+		`{"do":"pull","layer":"network","on":"nas","to":"n6"}`: {http.StatusBadRequest, "already linked"},
+		`{"do":"restore","on":"last"}`:                         {http.StatusNotFound, "not_found"},
+		`{"do":"dance"}`:                                       {http.StatusBadRequest, "unknown_action"},
+		`{"on":"nas"}`:                                         {http.StatusBadRequest, "invalid_request"},
+		`not json`:                                             {http.StatusBadRequest, "invalid_request"},
+	} {
+		if code, body := b.act(action); code != want.code || !strings.Contains(body, want.body) {
+			t.Errorf("%s: %d, %s", action, code, body)
 		}
+	}
+
+	var pulls []domain.Pull
+	if b.get("/api/pulls/network/nas", &pulls); len(pulls) != 5 {
+		t.Errorf("%+v", pulls)
+	}
+	var samples domain.Samples
+	if b.get("/api/samples/nas~relay", &samples); len(samples.Delays) != 40 || samples.Delays[39] <= 0 {
+		t.Errorf("%+v", samples)
 	}
 
 	stop() // with both streams still open
 	link, _ = start(t, config{dir: dir})
-	if got := placeOf(t, open(t, link).tab()(), "phone"); got != want {
+	b = open(t, link)
+	v := b.tab()()
+	if got := placeOf(t, v, "nas"); got != want {
 		t.Errorf("after a restart: %v, want %v", got, want)
+	}
+	if len(v.Changes) != 2 || !v.CanUndo {
+		t.Errorf("after a restart: %+v", v.Changes)
 	}
 }
 

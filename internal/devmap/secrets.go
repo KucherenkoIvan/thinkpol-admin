@@ -97,7 +97,7 @@ func readSecrets(path string, space netmap.SpaceID, now time.Time) (*Secrets, er
 
 func (s *Secrets) stage(path string) (staged, error) {
 	f := secretsJSON{
-		Comment: "thinkpol development keys. Link secrets of the last map built: private, keep it where maps are built.",
+		Comment: "thinkpol keys. Link secrets of the last map built: private, keep it where maps are built.",
 		Space:   s.space.String(), Made: s.made.UTC(), Secrets: s.used, Published: s.published, LastMap: s.next,
 	}
 	if s.requestKey != (netmap.NodePrivateKey{}) {

@@ -2,10 +2,10 @@ package domain
 
 import "github.com/KucherenkoIvan/go-kernel/ddd"
 
-const MachineMovedEventName = "MachineMovedEvent"
+const SpaceChangedEventName = "SpaceChangedEvent"
 
-type MachineMovedEvent = ddd.Event[struct{}]
+type SpaceChangedEvent = ddd.Event[struct{}]
 
-func NewMachineMovedEvent() MachineMovedEvent {
-	return ddd.NewEvent(MachineMovedEventName, struct{}{})
+func NewSpaceChangedEvent() SpaceChangedEvent {
+	return ddd.NewEvent(SpaceChangedEventName, struct{}{})
 }

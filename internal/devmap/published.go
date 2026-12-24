@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/KucherenkoIvan/thinkpol-vpn/join"
+	"github.com/KucherenkoIvan/thinkpol-vpn/keyfile"
 	"github.com/KucherenkoIvan/thinkpol-vpn/linksettings"
 	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
 )
@@ -204,10 +205,7 @@ func (p *Published) AddPlace(name, server string) (join.Link, error) {
 			return join.Link{}, err
 		}
 	}
-	fresh, err := NewNodeKeys(nil)
-	if err != nil {
-		return join.Link{}, err
-	}
+	fresh := keyfile.NewNodeKeys()
 	if p.secrets.requestKey == (netmap.NodePrivateKey{}) {
 		p.secrets.requestKey = fresh.Map
 	}

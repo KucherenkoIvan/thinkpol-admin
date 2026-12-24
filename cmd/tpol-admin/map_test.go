@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KucherenkoIvan/thinkpol-vpn/keyfile"
 	"github.com/KucherenkoIvan/thinkpol-vpn/lists"
 	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
 
@@ -28,7 +29,7 @@ func runCLI(t *testing.T, args ...string) (code int, stdout, stderr string) {
 
 func nodeKeys(t *testing.T, dir string, names ...string) {
 	t.Helper()
-	if _, err := devmap.GenerateNodes(dir, names); err != nil {
+	if _, err := keyfile.GenerateNodes(dir, names); err != nil {
 		t.Fatal(err)
 	}
 }

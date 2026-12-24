@@ -4,7 +4,7 @@
 # in the map is derived from them.
 #
 #   tpol-admin space keygen -out keys -recovery-out /media/offline
-#   thinkpol dev keygen node -out keys server-1 server-2 server-3 server-4 device-a device-b
+#   thinkpol keygen -out keys server-1 server-2 server-3 server-4 device-a device-b
 #   tpol-admin map build -keys keys -out map.bin spec.yaml
 #   tpol-admin map inspect -keys keys -node-key keys/device-a.key map.bin
 #

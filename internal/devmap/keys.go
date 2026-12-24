@@ -33,10 +33,6 @@ const (
 	TrustFile       = "space.pub"    // every node gets it
 )
 
-// Only the node gets its key file; the map builder reads the public one.
-func NodeKeyFile(name string) string    { return name + ".key" }
-func NodePublicFile(name string) string { return name + ".pub" }
-
 type SpaceKeys struct {
 	ID netmap.SpaceID
 	// IPv6Network is the space's random ULA /48 (RFC 4193), used unless a
@@ -57,20 +53,10 @@ func (k SpaceKeys) Trust() netmap.Trust {
 func (k SpaceKeys) String() string   { return "SpaceKeys(" + k.ID.String() + ", redacted)" }
 func (k SpaceKeys) GoString() string { return k.String() }
 
-type NodeKeys struct {
-	ID        netmap.NodeID
-	Map       netmap.NodePrivateKey
-	WireGuard netmap.WireGuardPrivateKey
-}
-
 type NodePublic struct {
 	ID        netmap.NodeID
 	Map       netmap.NodePublicKey
 	WireGuard netmap.WireGuardKey
-}
-
-func (k NodeKeys) Public() NodePublic {
-	return NodePublic{ID: k.ID, Map: k.Map.Public(), WireGuard: k.WireGuard.Public()}
 }
 
 // NewSpaceKeys reads crypto/rand when random is nil.
@@ -91,25 +77,6 @@ func NewSpaceKeys(random io.Reader) (SpaceKeys, error) {
 	return k, nil
 }
 
-// NewNodeKeys reads crypto/rand when random is nil.
-func NewNodeKeys(random io.Reader) (NodeKeys, error) {
-	random = orCryptoRand(random)
-	var k NodeKeys
-	for k.ID.IsZero() {
-		if _, err := io.ReadFull(random, k.ID[:]); err != nil {
-			return NodeKeys{}, err
-		}
-	}
-	for _, b := range [][]byte{k.Map[:], k.WireGuard[:]} {
-		if _, err := io.ReadFull(random, b); err != nil {
-			return NodeKeys{}, err
-		}
-	}
-	k.WireGuard[0] &= 248 // clamped, as `wg genkey` does
-	k.WireGuard[31] = k.WireGuard[31]&127 | 64
-	return k, nil
-}
-
 func orCryptoRand(r io.Reader) io.Reader {
 	if r == nil {
 		return rand.Reader
@@ -124,143 +91,32 @@ func GenerateSpace(dir, recoveryDir string) (SpaceKeys, error) {
 	if err != nil {
 		return SpaceKeys{}, err
 	}
-	return k, writeKeyFiles(spaceFiles(dir, recoveryDir, k))
-}
-
-// GenerateNodes is all or nothing: no file is replaced, and nothing is left
-// behind on failure.
-func GenerateNodes(dir string, names []string) ([]NodeKeys, error) {
-	if len(names) == 0 {
-		return nil, errors.New("no node names")
-	}
-	for i, name := range names {
-		if err := CheckName(name); err != nil {
-			return nil, err
-		}
-		if slices.Contains(names[:i], name) {
-			return nil, fmt.Errorf("node %s is named twice", name)
-		}
-	}
-	keys := make([]NodeKeys, len(names))
-	var files []keyFile
-	for i, name := range names {
-		k, err := NewNodeKeys(nil)
-		if err != nil {
-			return nil, err
-		}
-		keys[i] = k
-		files = append(files, nodeFiles(dir, name, k)...)
-	}
-	return keys, writeKeyFiles(files)
+	return k, keyfile.Write(spaceFiles(dir, recoveryDir, k)...)
 }
 
 // Key files are a few `field: "value"` lines (YAML), laid out as
 // keyfile's File says. Values are written quoted, as the node's reader
 // expects them; this reader takes them unquoted too.
 
-type keyFile struct {
-	path    string
-	comment string
-	layout  keyfile.File
-	values  map[keyfile.Field]string // hex, or the network; the prefix is added when written
-}
-
-func spaceFiles(dir, recoveryDir string, k SpaceKeys) []keyFile {
+func spaceFiles(dir, recoveryDir string, k SpaceKeys) []keyfile.Contents {
 	t := k.Trust()
 	id := k.ID.String()
-	return []keyFile{
-		{filepath.Join(dir, SpaceKeyFile), "Space signing key: private, keep it where maps are built", keyfile.SpaceKey(),
-			map[keyfile.Field]string{keyfile.SpaceID(): id, keyfile.IPv6Network(): k.IPv6Network.String(), keyfile.SigningPrivateKey(): hex.EncodeToString(k.Signing.Seed())}},
-		{filepath.Join(recoveryDir, RecoveryKeyFile), "Space recovery key: private, keep it offline", keyfile.RecoveryKey(),
-			map[keyfile.Field]string{keyfile.SpaceID(): id, keyfile.RecoveryPrivateKey(): hex.EncodeToString(k.Recovery.Seed())}},
-		{filepath.Join(dir, TrustFile), "Space public keys: every node verifies its maps with them", keyfile.SpacePublic(),
-			map[keyfile.Field]string{keyfile.SpaceID(): id, keyfile.SigningPublicKey(): hex.EncodeToString(t.SigningKey), keyfile.RecoveryPublicKey(): hex.EncodeToString(t.RecoveryKey)}},
+	return []keyfile.Contents{
+		{Path: filepath.Join(dir, SpaceKeyFile), Comment: "Space signing key: private, keep it where maps are built", Layout: keyfile.SpaceKey(),
+			Values: map[keyfile.Field]string{keyfile.SpaceID(): id, keyfile.IPv6Network(): k.IPv6Network.String(), keyfile.SigningPrivateKey(): hex.EncodeToString(k.Signing.Seed())}},
+		{Path: filepath.Join(recoveryDir, RecoveryKeyFile), Comment: "Space recovery key: private, keep it offline", Layout: keyfile.RecoveryKey(),
+			Values: map[keyfile.Field]string{keyfile.SpaceID(): id, keyfile.RecoveryPrivateKey(): hex.EncodeToString(k.Recovery.Seed())}},
+		{Path: filepath.Join(dir, TrustFile), Comment: "Space public keys: every node verifies its maps with them", Layout: keyfile.SpacePublic(),
+			Values: map[keyfile.Field]string{keyfile.SpaceID(): id, keyfile.SigningPublicKey(): hex.EncodeToString(t.SigningKey), keyfile.RecoveryPublicKey(): hex.EncodeToString(t.RecoveryKey)}},
 	}
-}
-
-func nodeFiles(dir, name string, k NodeKeys) []keyFile {
-	id := k.ID.String()
-	return []keyFile{
-		{filepath.Join(dir, NodeKeyFile(name)), fmt.Sprintf("Keys of node %s: private, only %s gets this file", name, name), keyfile.NodeKey(),
-			map[keyfile.Field]string{keyfile.NodeID(): id, keyfile.MapPrivateKey(): hex.EncodeToString(k.Map[:]), keyfile.WireGuardPrivateKey(): hex.EncodeToString(k.WireGuard[:])}},
-		nodePublicFile(dir, name, k.Public()),
-	}
-}
-
-func nodePublicFile(dir, name string, pub NodePublic) keyFile {
-	return keyFile{filepath.Join(dir, NodePublicFile(name)), fmt.Sprintf("Id and public keys of node %s, for the map builder", name), keyfile.NodePublic(),
-		map[keyfile.Field]string{keyfile.NodeID(): pub.ID.String(), keyfile.MapPublicKey(): pub.Map.String(), keyfile.WireGuardPublicKey(): pub.WireGuard.String()}}
 }
 
 // WriteNodePublic never replaces a file.
 func WriteNodePublic(dir, name string, pub NodePublic) error {
-	return writeKeyFiles([]keyFile{nodePublicFile(dir, name, pub)})
-}
-
-func writeKeyFiles(files []keyFile) (err error) {
-	for _, f := range files {
-		if _, err := os.Lstat(f.path); !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("%s exists; keys are never replaced", f.path)
-		}
-		if len(f.values) != len(f.layout.Fields()) {
-			return fmt.Errorf("%s: %d values for %s's %d fields", f.path, len(f.values), f.layout.Name, len(f.layout.Fields()))
-		}
-	}
-	var written []string
-	defer func() {
-		if err != nil {
-			for _, p := range written {
-				_ = os.Remove(p)
-			}
-		}
-	}()
-	dirs := map[string]bool{}
-	for _, f := range files {
-		dir := filepath.Dir(f.path)
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return err
-		}
-		dirs[dir] = true
-		var b strings.Builder
-		b.WriteString("# thinkpol development keys. " + f.comment + ".\n")
-		for _, field := range f.layout.Fields() {
-			v, ok := f.values[field]
-			if !ok {
-				return fmt.Errorf("%s: no value for %s", f.path, field.Name)
-			}
-			fmt.Fprintf(&b, "%s: %q\n", field.Name, field.Format(v))
-		}
-		if err := writeNew(f.path, []byte(b.String())); err != nil {
-			return err
-		}
-		written = append(written, f.path)
-	}
-	for dir := range dirs {
-		if err := syncDir(dir); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// writeNew creates path 0600 (a node takes no file others can read) and makes it
-// durable.
-func writeNew(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(data)
-	if err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		_ = os.Remove(path)
-	}
-	return err
+	return keyfile.Write(keyfile.Contents{
+		Path: filepath.Join(dir, keyfile.NodePublicFile(name)), Comment: fmt.Sprintf("Id and public keys of node %s, for the map builder", name), Layout: keyfile.NodePublic(),
+		Values: map[keyfile.Field]string{keyfile.NodeID(): pub.ID.String(), keyfile.MapPublicKey(): pub.Map.String(), keyfile.WireGuardPublicKey(): pub.WireGuard.String()},
+	})
 }
 
 // syncDir makes a directory's new entries durable. Windows can't sync a
@@ -511,20 +367,20 @@ func ReadTrust(path string) (netmap.Trust, error) {
 	return t, nil
 }
 
-func ReadNodeKey(path string) (NodeKeys, error) {
+func ReadNodeKey(path string) (keyfile.NodeKeys, error) {
 	f, err := readKeyFile(path, true, keyfile.NodeKey())
 	if err != nil {
-		return NodeKeys{}, err
+		return keyfile.NodeKeys{}, err
 	}
-	var k NodeKeys
+	var k keyfile.NodeKeys
 	if k.ID, err = parseNodeID(path, f); err != nil {
-		return NodeKeys{}, err
+		return keyfile.NodeKeys{}, err
 	}
 	if k.Map, err = parseField(path, f, keyfile.MapPrivateKey(), netmap.ParseNodePrivateKey); err != nil {
-		return NodeKeys{}, err
+		return keyfile.NodeKeys{}, err
 	}
 	if k.WireGuard, err = parseField(path, f, keyfile.WireGuardPrivateKey(), netmap.ParseWireGuardPrivateKey); err != nil {
-		return NodeKeys{}, err
+		return keyfile.NodeKeys{}, err
 	}
 	return k, nil
 }
@@ -586,11 +442,11 @@ func LoadKeys(dir string, s *Spec) (Keys, error) {
 	k := Keys{Space: sk.ID, IPv6Network: sk.IPv6Network, Signing: sk.Signing, RecoveryKey: trust.RecoveryKey, Nodes: map[string]NodePublic{}}
 	var errs []error
 	for _, n := range s.Nodes {
-		path := filepath.Join(dir, NodePublicFile(n.Name))
+		path := filepath.Join(dir, keyfile.NodePublicFile(n.Name))
 		pub, err := ReadNodePublic(path)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			errs = append(errs, &Error{File: s.File, Pos: n.Pos, Msg: fmt.Sprintf("%s: no keys in %s (make them with `thinkpol dev keygen node -out %s %s`)", n.Name, path, dir, n.Name), Err: err})
+			errs = append(errs, &Error{File: s.File, Pos: n.Pos, Msg: fmt.Sprintf("%s: no keys in %s (make them on that machine with `thinkpol keygen %s` and copy %s here)", n.Name, path, n.Name, keyfile.NodePublicFile(n.Name)), Err: err})
 		case err != nil:
 			errs = append(errs, &Error{File: s.File, Pos: n.Pos, Msg: fmt.Sprintf("%s: %v", n.Name, err), Err: err})
 		default:
@@ -611,7 +467,7 @@ func ReadNames(dir string) (Names, error) {
 	names := Names{}
 	for _, p := range paths {
 		name := strings.TrimSuffix(filepath.Base(p), ".pub")
-		if CheckName(name) != nil {
+		if keyfile.CheckName(name) != nil {
 			continue
 		}
 		if pub, err := ReadNodePublic(p); err == nil {

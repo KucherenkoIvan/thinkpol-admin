@@ -9,6 +9,7 @@ import (
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/parser"
 
+	"github.com/KucherenkoIvan/thinkpol-vpn/keyfile"
 	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
 )
 
@@ -34,8 +35,8 @@ func (s *Spec) AddDevice(d Device) (_ *Spec, unreachable []string, err error) {
 		return nil, nil, fmt.Errorf("%s: has a node %s already", s.File, d.Name)
 	case server < 0:
 		return nil, nil, fmt.Errorf("%s: has no server %s", s.File, d.Server)
-	case CheckName(d.Name) != nil:
-		return nil, nil, CheckName(d.Name)
+	case keyfile.CheckName(d.Name) != nil:
+		return nil, nil, keyfile.CheckName(d.Name)
 	}
 	node := []string{"name: " + d.Name, "kind: device"}
 	paths := [][]string{{"[" + d.Name + ", " + d.Server + "]"}}

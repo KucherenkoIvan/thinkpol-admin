@@ -106,7 +106,7 @@
 //   - Overlay MTU: both ends of a path get the smallest budget of the links
 //     between servers further on, over all their endpoints: the ends can't
 //     see those links, and a relay drops what is too long for one.
-//   - Ids: random, made by `thinkpol dev keygen node` and kept in the node's files.
+//   - Ids: random, made by `thinkpol keygen` and kept in the node's files.
 //   - Lists: ReadLists reads each list's file and checks it is a GeoIP list
 //     blob. The header lists every list, unnamed (the availability set
 //     servers hold and pass on); a node's section names the lists in its

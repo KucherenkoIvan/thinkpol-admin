@@ -14,6 +14,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/KucherenkoIvan/thinkpol-vpn/keyfile"
 	"github.com/KucherenkoIvan/thinkpol-vpn/linksettings"
 	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
 	transportv1 "github.com/KucherenkoIvan/thinkpol-vpn/proto/gen/thinkpol/transport/v1"
@@ -64,11 +65,8 @@ func (b *builder) spec(text string) {
 }
 
 func (b *builder) reissue(name string) {
-	k, err := NewNodeKeys(nil)
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	b.f.nodes[name], b.f.keys.Nodes[name] = k, k.Public()
+	k := keyfile.NewNodeKeys()
+	b.f.nodes[name], b.f.keys.Nodes[name] = k, public(k)
 }
 
 func buildFile(t *testing.T, f fixture, o BuildOptions) Built {
@@ -421,7 +419,7 @@ func (b *builder) withPlace(now time.Time) (*Published, *Place) {
 	t := b.t
 	t.Helper()
 	b.build(day0)
-	if err := writeKeyFiles(spaceFiles(b.opts.KeysDir, b.opts.KeysDir, b.f.space)); err != nil {
+	if err := keyfile.Write(spaceFiles(b.opts.KeysDir, b.opts.KeysDir, b.f.space)...); err != nil {
 		t.Fatal(err)
 	}
 	p, err := OpenPublished(b.opts.KeysDir, b.opts.Out, now)
@@ -458,10 +456,7 @@ func TestAnApprovedMachinesSecretIsKept(t *testing.T) {
 	b, now := newBuilder(t), day0.Add(29*day)
 	p, pl := b.withPlace(now)
 	link := string(pl.Credential)
-	k, err := NewNodeKeys(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	k := keyfile.NewNodeKeys()
 	pub, _, err := p.Approve(pl, Device{Name: "c", Server: "s", Overlay: true}, k.WireGuard.Public(), k.Map.Public())
 	if err != nil {
 		t.Fatal(err)
