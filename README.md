@@ -14,6 +14,21 @@ bin/tpol-admin serve
 | `-dir <folder>` | where the database lives, the current folder by default |
 | `-no-open` | only print the link |
 
+## Maps by hand
+
+The commands that make a space's signed maps from a YAML spec. `tpol-admin <command> -h` lists a command's flags.
+
+| Command | |
+|---|---|
+| `space keygen` | a space's keys: the signing key stays here, the recovery key goes offline |
+| `map spec` | the spec's format, annotated |
+| `map build <spec.yaml>` | build and sign a map |
+| `map rotate <spec.yaml>` | the same, with new link secrets |
+| `map inspect <map.bin>` | check a map and print what is in it |
+| `lists build <source>` | GeoIP lists for a spec, from a v2fly or DB-IP file |
+
+A machine's own keys are made by `thinkpol` on that machine; the builder needs only their public file.
+
 ## Who gets in
 
 The app will hold a signing key, so nothing but the owner's browser session may reach it.
@@ -38,6 +53,7 @@ cmd/tpol-admin/              composition root, and the tests of the whole app
 internal/
   shared/infra/storage/      embedded database and migrations
   shared/infra/web/          session, headers, the page
+  devmap/                    the map builder: spec, keys, link secrets
   features/network/          domain, ports, use-cases, adapters (demo, sqlite, rest)
 ui/                          the page: React, TypeScript, Vite, React Flow
 ```
