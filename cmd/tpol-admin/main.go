@@ -30,23 +30,18 @@ type config struct {
 	devUI  string
 }
 
-func main() {
-	if len(os.Args) < 2 || os.Args[1] != "serve" {
-		fmt.Fprintln(os.Stderr, "usage: tpol-admin serve [-dir <folder>] [-no-open]")
-		os.Exit(2)
-	}
-	var cfg config
-	flags := flag.NewFlagSet("serve", flag.ExitOnError)
-	flags.StringVar(&cfg.dir, "dir", ".", "folder of the database")
-	flags.BoolVar(&cfg.noOpen, "no-open", false, "only print the link, don't open the browser")
-	flags.StringVar(&cfg.devUI, "dev-ui", "", "development: take the page from the Vite server at this URL")
-	_ = flags.Parse(os.Args[2:]) // exits on error
+func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
-	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})))
-	if err := serve(context.Background(), cfg, os.Stdout); err != nil {
-		fmt.Fprintln(os.Stderr, "tpol-admin:", err)
-		os.Exit(1)
+func runServe(fs *flag.FlagSet, args []string, stdout, stderr io.Writer) error {
+	var cfg config
+	fs.StringVar(&cfg.dir, "dir", ".", "folder of the database")
+	fs.BoolVar(&cfg.noOpen, "no-open", false, "only print the link, don't open the browser")
+	fs.StringVar(&cfg.devUI, "dev-ui", "", "development: take the page from the Vite server at this URL")
+	if err := parseArgs(fs, args, 0); err != nil {
+		return err
 	}
+	slog.SetDefault(slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	return serve(context.Background(), cfg, stdout)
 }
 
 // serve runs the app until ctx ends or a signal comes, and writes the link to out.
