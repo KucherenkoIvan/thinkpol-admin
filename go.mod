@@ -7,7 +7,7 @@ ignore ./ui/node_modules
 
 require (
 	github.com/KucherenkoIvan/go-kernel v0.24.0
-	github.com/KucherenkoIvan/thinkpol-vpn v0.4.1-0.20261224182343-153e750b1943
+	github.com/KucherenkoIvan/thinkpol-vpn v0.4.1-0.20261224184154-e0ae8432d0fc
 	github.com/gin-gonic/gin v1.12.0
 	github.com/goccy/go-yaml v1.19.2
 	google.golang.org/protobuf v1.36.12

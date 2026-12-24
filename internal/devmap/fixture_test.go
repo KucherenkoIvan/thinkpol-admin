@@ -37,9 +37,9 @@ func newFixture(t *testing.T, file string, data []byte, vars map[string]string) 
 	f := fixture{spec: s, space: space, nodes: map[string]keyfile.NodeKeys{}}
 	f.keys = Keys{Space: space.ID, IPv6Network: space.IPv6Network, Signing: space.Signing, RecoveryKey: space.Trust().RecoveryKey, Nodes: map[string]NodePublic{}}
 	for _, n := range s.Nodes {
-		k, err := keyfile.NewNodeKeys(random)
-		if err != nil {
-			t.Fatal(err)
+		var k keyfile.NodeKeys // the goldens' own
+		for _, b := range [][]byte{k.ID[:], k.Map[:], k.WireGuard[:]} {
+			_, _ = random.Read(b)
 		}
 		f.nodes[n.Name] = k
 		f.keys.Nodes[n.Name] = public(k)

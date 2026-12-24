@@ -65,10 +65,7 @@ func (b *builder) spec(text string) {
 }
 
 func (b *builder) reissue(name string) {
-	k, err := keyfile.NewNodeKeys(nil)
-	if err != nil {
-		b.t.Fatal(err)
-	}
+	k := keyfile.NewNodeKeys()
 	b.f.nodes[name], b.f.keys.Nodes[name] = k, public(k)
 }
 

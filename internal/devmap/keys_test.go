@@ -62,7 +62,7 @@ func TestKeyFilesRoundTrip(t *testing.T) {
 		t.Fatal("recovery.key written next to the signing key")
 	}
 	rec := readFile(t, filepath.Join(offline, RecoveryKeyFile))
-	if !bytes.Contains(rec, []byte(hex.EncodeToString(space.Recovery.Seed()))) || !strings.HasPrefix(string(rec), "# thinkpol development keys.") {
+	if !bytes.Contains(rec, []byte(hex.EncodeToString(space.Recovery.Seed()))) || !strings.HasPrefix(string(rec), "# thinkpol keys.") {
 		t.Fatalf("recovery.key:\n%s", rec)
 	}
 }
@@ -175,7 +175,7 @@ func TestKeygenIsAllOrNothing(t *testing.T) {
 func TestKeysPrintRedacted(t *testing.T) {
 	space, _ := NewSpaceKeys(nil)
 	keys := Keys{Space: space.ID, Signing: space.Signing}
-	node, _ := keyfile.NewNodeKeys(nil)
+	node := keyfile.NewNodeKeys()
 	secrets := []string{hex.EncodeToString(space.Signing.Seed()), hex.EncodeToString(space.Recovery.Seed()), hex.EncodeToString(node.Map[:]), hex.EncodeToString(node.WireGuard[:])}
 	seed := space.Signing.Seed()
 	asDecimals := fmt.Sprintf("%d %d %d %d", seed[0], seed[1], seed[2], seed[3]) // how %v prints bytes

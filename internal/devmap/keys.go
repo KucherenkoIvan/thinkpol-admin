@@ -424,7 +424,7 @@ func LoadKeys(dir string, s *Spec) (Keys, error) {
 		pub, err := ReadNodePublic(path)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			errs = append(errs, &Error{File: s.File, Pos: n.Pos, Msg: fmt.Sprintf("%s: no keys in %s (make them with `thinkpol keygen -out %s %s`)", n.Name, path, dir, n.Name), Err: err})
+			errs = append(errs, &Error{File: s.File, Pos: n.Pos, Msg: fmt.Sprintf("%s: no keys in %s (make them on that machine with `thinkpol keygen %s` and copy %s here)", n.Name, path, n.Name, keyfile.NodePublicFile(n.Name)), Err: err})
 		case err != nil:
 			errs = append(errs, &Error{File: s.File, Pos: n.Pos, Msg: fmt.Sprintf("%s: %v", n.Name, err), Err: err})
 		default:

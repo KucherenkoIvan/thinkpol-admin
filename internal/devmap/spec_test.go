@@ -277,7 +277,7 @@ func TestReadLists(t *testing.T) {
 	f.nodes = map[string]keyfile.NodeKeys{}
 	f.keys = Keys{Space: f.space.ID, IPv6Network: f.space.IPv6Network, Signing: f.space.Signing, RecoveryKey: f.space.Trust().RecoveryKey, Nodes: map[string]NodePublic{}}
 	for _, n := range s.Nodes {
-		k, _ := keyfile.NewNodeKeys(nil)
+		k := keyfile.NewNodeKeys()
 		f.nodes[n.Name], f.keys.Nodes[n.Name] = k, public(k)
 	}
 	m, secs, _ := f.sections(t, 1)
