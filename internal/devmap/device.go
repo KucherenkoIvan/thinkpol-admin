@@ -131,8 +131,9 @@ func (s *Spec) ways(from, to int) [][]int {
 	if ways := s.directWays(from, to); len(ways) > 0 || !s.Nodes[from].Relay {
 		return ways
 	}
-	for i, n := range s.Nodes {
-		if i == to || !n.Relay || !s.linked(from, i) {
+	var shortest [][]int
+	for i := range s.Nodes {
+		if i == to || !s.linked(from, i) {
 			continue
 		}
 		var ways [][]int
@@ -141,11 +142,11 @@ func (s *Spec) ways(from, to int) [][]int {
 				ways = append(ways, append([]int{i}, way...))
 			}
 		}
-		if len(ways) > 0 {
-			return ways
+		if len(ways) > 0 && (shortest == nil || len(ways[0]) < len(shortest[0])) {
+			shortest = ways
 		}
 	}
-	return nil
+	return shortest
 }
 
 func (s *Spec) directWays(from, to int) [][]int {

@@ -14,7 +14,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/KucherenkoIvan/thinkpol-vpn/join"
@@ -44,7 +43,7 @@ func (s Space) New(ctx context.Context, now time.Time, name, server string) (str
 		return "", Change{}, err
 	}
 	defer p.Close()
-	if err := nameFree(p, name, now, nil); err != nil {
+	if err := s.nameFree(p, name, now, nil); err != nil {
 		return "", Change{}, err
 	}
 	id, err := p.ServerID(server)
@@ -104,19 +103,8 @@ func (s Space) List(ctx context.Context, now time.Time) ([]Link, error) {
 		waiting []*localapiv1.WaitingRequest
 		err     error
 	}
-	answers := map[string]*answer{}
-	var wg sync.WaitGroup
-	for _, pl := range p.Places() {
-		_, there := p.ServerName(pl.Server)
-		if there && answers[pl.Server] == nil && pl.Decision == devmap.Undecided && now.Before(pl.Until) {
-			a := &answer{}
-			answers[pl.Server] = a
-			wg.Go(func() { a.waiting, a.err = s.waiting(ctx, pl.Server) })
-		}
-	}
+	answers := map[string]answer{}
 	seen := s.seen(ctx)
-	wg.Wait()
-
 	var out []Link
 	for _, pl := range p.Places() {
 		l := Link{Name: pl.Name, Until: pl.Until, State: Open}
@@ -134,7 +122,11 @@ func (s Space) List(ctx context.Context, now time.Time) ([]Link, error) {
 		case !now.Before(pl.Until):
 			l.State = Ended
 		default:
-			a := answers[pl.Server]
+			a, known := answers[pl.Server]
+			if !known {
+				a.waiting, a.err = s.waiting(ctx, pl.Server)
+				answers[pl.Server] = a
+			}
 			r, asked, err := requestAt(p, pl, a.waiting)
 			if asked {
 				l.State = Asked
@@ -176,7 +168,6 @@ func requestAt(p *devmap.Published, pl devmap.Place, waiting []*localapiv1.Waiti
 	return r, false, nil
 }
 
-// codeOf takes about a second and 64 MiB: one at a time.
 func codeOf(p *devmap.Published, pl devmap.Place, r join.Request) string {
 	return join.Code(p.Space(), pl.Credential, r.WireGuardKey, r.MapKey)
 }
@@ -233,7 +224,7 @@ func (s Space) Approve(ctx context.Context, now time.Time, name, code string, a 
 	if !d.Overlay && !d.Tunnel {
 		return Approval{}, errors.New("neither overlay nor tunnel is on, so there is nothing to connect to: turn one on, or decline")
 	}
-	if err := nameFree(p, d.Name, now, pl); err != nil {
+	if err := s.nameFree(p, d.Name, now, pl); err != nil {
 		return Approval{}, err
 	}
 
@@ -241,7 +232,12 @@ func (s Space) Approve(ctx context.Context, now time.Time, name, code string, a 
 	if err != nil {
 		return Approval{}, fmt.Errorf("the machine has to go into the spec too: %w", err)
 	}
-	draft, err := devmap.ParseSpec(s.Spec, old, os.LookupEnv)
+	draft, err := devmap.ParseSpec(s.Spec, old, func(name string) (string, bool) {
+		if v, ok := p.Spec.Vars[name]; ok {
+			return v, true
+		}
+		return os.LookupEnv(name)
+	})
 	if err != nil {
 		return Approval{}, err
 	}
@@ -302,7 +298,7 @@ func undecided(p *devmap.Published, name string, now time.Time) (*devmap.Place, 
 }
 
 // nameFree doesn't count own, the link of the machine to be named.
-func nameFree(p *devmap.Published, name string, now time.Time, own *devmap.Place) error {
+func (s Space) nameFree(p *devmap.Published, name string, now time.Time, own *devmap.Place) error {
 	if err := devmap.CheckName(name); err != nil {
 		return err
 	}
@@ -314,7 +310,15 @@ func nameFree(p *devmap.Published, name string, now time.Time, own *devmap.Place
 	if pl, err := p.Place(name); err == nil && pl != own && pl.Decision == devmap.Undecided && now.Before(pl.Until) {
 		return fmt.Errorf("%s has an open link already: decline it first", name)
 	}
+	if file := filepath.Join(s.KeysDir, devmap.NodePublicFile(name)); fileExists(file) {
+		return fmt.Errorf("%s is there, of a machine that isn't in the space: delete it if that machine is gone, or take another name", file)
+	}
 	return nil
+}
+
+func fileExists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
 }
 
 // open refuses a folder whose last map isn't the one this machine has: the next

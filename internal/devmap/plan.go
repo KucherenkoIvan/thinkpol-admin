@@ -391,7 +391,9 @@ func (p *planner) addLinkSecrets() error {
 				made[e.Transport] = sec
 				in := netmap.InboundLink{Peer: p.ids[l.From], PeerKind: from.Kind, Transport: e.Transport, Credential: sec.Secret, LinkMTU: mtu}
 				if sec.Previous != nil {
-					in.Previous = &netmap.PreviousCredential{Credential: sec.Previous, Until: p.secrets.previousUntil(sec)}
+					in.Previous = &netmap.PreviousCredential{Credential: sec.Previous, Until: p.secrets.previousUntil()}
+				} else {
+					in.Previous = p.secrets.linkSecret(in.Peer, p.ids[l.To], e.Transport)
 				}
 				p.sections[l.To].Inbound = append(p.sections[l.To].Inbound, in)
 			}
@@ -401,13 +403,11 @@ func (p *planner) addLinkSecrets() error {
 				return err
 			}
 			ep := netmap.Endpoint{Transport: e.Transport, Address: e.AddrPort, Credential: sec.Secret, Settings: settings, LinkMTU: mtu}
-			// Whoever has this map as the dialer of a link's place got it from
-			// the server, which so has it too.
-			if sec.Previous != nil && sec.PreviousUntil.IsZero() {
+			if sec.Previous != nil {
 				if settings, err = p.endpointSettings(l.To, e.Transport, keys.previous); err != nil {
 					return err
 				}
-				ep.Previous = &netmap.PreviousCredential{Credential: sec.Previous, Settings: settings, Until: p.secrets.previousUntil(sec)}
+				ep.Previous = &netmap.PreviousCredential{Credential: sec.Previous, Settings: settings, Until: p.secrets.previousUntil()}
 			}
 			link.Endpoints = append(link.Endpoints, ep)
 		}

@@ -17,7 +17,7 @@ import (
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/links"
 )
 
-// spreadTime is how long a command waits for the link's server to have the map.
+// spreadTime is how long a command waits for a map to be in use.
 const spreadTime = time.Minute
 
 // dialSpace adds the flags every link command has, and reads the arguments.
@@ -63,12 +63,12 @@ func runLinkNew(fs *flag.FlagSet, args []string, stdout, stderr io.Writer) error
 	}
 	ctx, now := context.Background(), time.Now()
 	link, c, err := s.New(ctx, now, fs.Arg(0), *via)
+	if link != "" {
+		_, _ = fmt.Fprintf(stderr, "for one machine, until %s:\n", devmap.Date(now.Add(devmap.LinkLife)))
+		_, _ = fmt.Fprintln(stdout, link)
+	}
 	if err == nil {
 		spread(ctx, s, c, stderr)
-		_, _ = fmt.Fprintf(stderr, "for one machine, until %s:\n", devmap.Date(now.Add(devmap.LinkLife)))
-	}
-	if link != "" {
-		_, _ = fmt.Fprintln(stdout, link)
 	}
 	return err
 }
@@ -147,19 +147,16 @@ func runLinkApprove(fs *flag.FlagSet, args []string, stdout, stderr io.Writer) e
 			return err
 		}
 	}
-	fs.BoolFunc("overlay", "true or false: paths between it and every other device (default: as it asks)", setTo(&a.Overlay))
-	fs.BoolFunc("tunnel", "true or false: the space's rules and default exit (default: as it asks)", setTo(&a.Tunnel))
+	fs.Func("overlay", "true or false: paths between it and every other device (default: as it asks)", setTo(&a.Overlay))
+	fs.Func("tunnel", "true or false: the space's rules and default exit (default: as it asks)", setTo(&a.Tunnel))
 	spec := fs.String("spec", "spec.yaml", "the space's spec, which gets the machine too")
-	s, done, err := dialSpace(fs, args, 1, 3) // the code may be two words
+	s, done, err := dialSpace(fs, args, 2, 3) // the code may be two words
 	if err != nil {
 		return err
 	}
 	defer done()
 	s.Spec = *spec
 	ctx, name := context.Background(), fs.Arg(0)
-	if fs.NArg() == 1 {
-		return fmt.Errorf("the code is missing: have it read out to you from the machine, compare it with link list's, then link approve %s <code>", name)
-	}
 	approval, err := s.Approve(ctx, time.Now(), name, strings.Join(fs.Args()[1:], " "), a)
 	if err != nil {
 		return err
@@ -205,8 +202,14 @@ func runMapSend(fs *flag.FlagSet, args []string, stdout, _ io.Writer) error {
 		return err
 	}
 	defer func() { _ = conn.Close() }()
-	version, err := links.HandIn(context.Background(), localapiv1.NewLocalServiceClient(conn), env)
+	api := localapiv1.NewLocalServiceClient(conn)
+	ctx, cancel := context.WithTimeout(context.Background(), spreadTime)
+	defer cancel()
+	version, err := links.HandIn(ctx, api, env)
 	if err != nil {
+		return err
+	}
+	if err := links.WaitHere(ctx, api, version); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(stdout, "map version %d is sent; every machine takes it by itself\n", version)

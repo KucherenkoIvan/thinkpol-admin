@@ -73,22 +73,6 @@ func (k NodeKeys) Public() NodePublic {
 	return NodePublic{ID: k.ID, Map: k.Map.Public(), WireGuard: k.WireGuard.Public()}
 }
 
-func (p NodePublic) MarshalText() ([]byte, error) {
-	return []byte(p.ID.String() + " " + p.Map.String() + " " + p.WireGuard.String()), nil
-}
-
-func (p *NodePublic) UnmarshalText(b []byte) error {
-	f := strings.Fields(string(b))
-	if len(f) != 3 {
-		return errors.New("not a node's id and public keys")
-	}
-	var errs [3]error
-	p.ID, errs[0] = netmap.ParseNodeID(f[0])
-	p.Map, errs[1] = netmap.ParseNodePublicKey(f[1])
-	p.WireGuard, errs[2] = netmap.ParseWireGuardKey(f[2])
-	return errors.Join(errs[:]...)
-}
-
 // NewSpaceKeys reads crypto/rand when random is nil.
 func NewSpaceKeys(random io.Reader) (SpaceKeys, error) {
 	random = orCryptoRand(random)

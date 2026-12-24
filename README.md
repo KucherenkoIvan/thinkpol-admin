@@ -43,8 +43,8 @@ Run these in the space's folder, on one of its devices with thinkpol running. Th
 
 Each sends the next map at once, made from the last one with only that change; other edits of the spec wait for `map build`. `approve` adds the machine to `spec.yaml` as well (`-spec` for another file). It takes the machine's own two switches unless you say otherwise:
 
-- **`-overlay`:** a path to every other device, through the link's server, and through a second server for a device connected elsewhere.
-- **`-tunnel`:** the space's rules, with paths to the exits they use.
+- **`-overlay=true|false`:** a path to every other device, through the link's server, and through a second server for a device connected elsewhere.
+- **`-tunnel=true|false`:** the space's rules, with paths to the exits they use.
 
 ## Who gets in
 

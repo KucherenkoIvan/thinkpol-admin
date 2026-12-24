@@ -39,19 +39,14 @@ type published struct {
 	Version uint64                `json:"version"`
 	Spec    string                `json:"spec"`
 	Vars    map[string]string     `json:"vars,omitempty"`
-	Lists   []publishedList       `json:"lists,omitempty"` // in the spec's order
+	Lists   []netmap.BlobRef      `json:"lists,omitempty"` // in the spec's order
 	Nodes   map[string]NodePublic `json:"nodes"`
-}
-
-type publishedList struct {
-	SHA256 []byte `json:"sha256"`
-	Size   uint64 `json:"size"`
 }
 
 func newPublished(s *Spec, k Keys, version uint64) *published {
 	p := &published{Version: version, Spec: s.Source, Vars: s.Vars, Nodes: map[string]NodePublic{}}
 	for _, l := range s.Lists {
-		p.Lists = append(p.Lists, publishedList{l.Ref.SHA256[:], l.Ref.Size})
+		p.Lists = append(p.Lists, l.Ref)
 	}
 	for _, n := range s.Nodes {
 		p.Nodes[n.Name] = k.Nodes[n.Name]
@@ -67,9 +62,7 @@ func (p *published) spec() (*Spec, error) {
 	if len(s.Lists) != len(p.Lists) {
 		return nil, fmt.Errorf("%s: holds another number of lists than its spec", SecretsFile)
 	}
-	for i, l := range p.Lists {
-		ref := netmap.BlobRef{Kind: netmap.BlobGeoIP, Size: l.Size, Name: s.Lists[i].Name}
-		copy(ref.SHA256[:], l.SHA256)
+	for i, ref := range p.Lists {
 		s.Lists[i].Ref = ref
 	}
 	return s, nil
@@ -241,8 +234,6 @@ func (p *Published) Approve(pl *Place, d Device, wireGuard netmap.WireGuardKey, 
 	}
 	p.Spec, p.keys.Nodes[d.Name] = spec, pub
 	pl.Name, pl.Decision, pl.Until = d.Name, Approved, p.secrets.now.Add(LinkLife).Truncate(time.Second)
-	// The waiting machine has only the link's secret, so the server takes it on.
-	p.secrets.kept[pl.Node+" "+pl.Server+" "+pl.Transport] = secret{Previous: pl.Credential, PreviousUntil: pl.Until}
 	return pub, unreachable, nil
 }
 
@@ -254,6 +245,18 @@ func (p *Published) Write() (version uint64, env []byte, err error) {
 	}
 	p.secrets.published = newPublished(p.Spec, p.keys, version)
 	return version, env, p.secrets.write(p.path, p.out, env)
+}
+
+// linkSecret is that of the link an approved machine came by: until it has its
+// first map it has no other, so the server goes on taking it.
+func (s *Secrets) linkSecret(machine, server netmap.NodeID, transport string) *netmap.PreviousCredential {
+	for _, pl := range s.places {
+		if pl.Decision == Approved && pl.Until.After(s.now) &&
+			pl.Node == machine.String() && pl.Server == server.String() && pl.Transport == transport {
+			return &netmap.PreviousCredential{Credential: pl.Credential, Until: pl.Until}
+		}
+	}
+	return nil
 }
 
 func (p *planner) addPlaces() error {

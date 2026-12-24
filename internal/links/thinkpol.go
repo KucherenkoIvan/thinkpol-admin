@@ -46,8 +46,30 @@ func HandIn(ctx context.Context, api localapiv1.LocalServiceClient, env []byte) 
 	return resp.GetVersion(), explain(err)
 }
 
-// Wait returns once the server runs the map of that version or a newer one.
+// WaitHere returns once the installed thinkpol runs the map of that version or a
+// newer one: it only saves a map when it is handed in.
+func WaitHere(ctx context.Context, api localapiv1.LocalServiceClient, version uint64) error {
+	ctx, cancel := context.WithCancel(ctx) // ends the stream
+	defer cancel()
+	stream, err := api.WatchStatus(ctx, &localapiv1.WatchStatusRequest{})
+	for err == nil {
+		var r *localapiv1.WatchStatusResponse
+		if r, err = stream.Recv(); err == nil && r.GetStatus().GetMapVersion() >= version {
+			return nil
+		}
+	}
+	if status.Code(err) == codes.DeadlineExceeded {
+		return errors.New("thinkpol on this machine has the map but doesn't use it yet")
+	}
+	return explain(err)
+}
+
+// Wait returns once this machine and the link's server run the change's map or a
+// newer one. Before this machine does, the next change is refused.
 func (s Space) Wait(ctx context.Context, c Change) error {
+	if err := WaitHere(ctx, s.Thinkpol, c.Version); err != nil {
+		return err
+	}
 	_, err := s.ask(ctx, c.serverID, func(r *localapiv1.WatchServersResponse) bool { return r.GetMapVersion() >= c.Version })
 	return err
 }

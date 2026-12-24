@@ -102,6 +102,31 @@ func TestAnAddedDeviceKeepsItsServerAsAPeer(t *testing.T) {
 	}
 }
 
+// A longer way to c than to b makes s2 send packets of b to s3, which does not know b.
+func TestAnAddedDevicesWaysAreTheShortest(t *testing.T) {
+	const text = `nodes:
+  - {name: s1, kind: server, endpoints: ["udp://192.0.2.1:4500"], ingress: true, relay: true}
+  - {name: s3, kind: server, endpoints: ["udp://192.0.2.3:4500"], ingress: true, relay: true}
+  - {name: s2, kind: server, endpoints: ["udp://192.0.2.2:4500"], ingress: true, relay: true}
+  - {name: x, kind: device}
+  - {name: b, kind: device}
+  - {name: c, kind: device}
+paths:
+  - [x, s3, s2, c]
+  - [x, s1, s2]
+  - [x, s1, s3]
+  - [b, s2]
+`
+	got, _, err := parseDeviceSpec(t, text).AddDevice(Device{Name: "new", Server: "s1", Overlay: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFixture(t, "spec.yaml", []byte(got.Source), nil)
+	if _, _, err := Plan(f.spec, f.keys, 1, nil); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestAddDeviceKeepsTheText(t *testing.T) {
 	s := parseDeviceSpec(t, deviceSpec)
 	got, _, err := s.AddDevice(Device{Name: "new", Server: "in-2", Overlay: false, Tunnel: true})

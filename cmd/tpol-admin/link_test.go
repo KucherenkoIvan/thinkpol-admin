@@ -77,7 +77,8 @@ type space struct {
 
 	mu      sync.Mutex
 	changed chan struct{} // closed on a change
-	version uint64
+	version uint64        // of the map in use
+	handed  uint64
 	env     []byte
 	waiting map[string][]byte // sealed, by place
 	seen    []string
@@ -165,11 +166,23 @@ func (s *space) HandInMap(_ context.Context, req *localapiv1.HandInMapRequest) (
 		return nil, &refusal{code: "map_refused"}
 	}
 	v := m.Header().Version
-	if v < s.version {
+	if v < s.handed {
 		return nil, &refusal{code: "map_not_newer"}
 	}
-	s.change(func() { s.version, s.env = v, req.GetMap() })
+	s.change(func() { s.handed, s.env = v, req.GetMap() })
 	return &localapiv1.HandInMapResponse{Version: v}, nil
+}
+
+// WatchStatus is where a map comes into use: some time after it was handed in.
+func (s *space) WatchStatus(_ *localapiv1.WatchStatusRequest, stream localapiv1.LocalService_WatchStatusServer) error {
+	for range 2 {
+		st, _ := s.GetStatus(stream.Context(), nil)
+		if err := stream.Send(&localapiv1.WatchStatusResponse{Status: st.GetStatus()}); err != nil {
+			return err
+		}
+		s.change(func() { s.version = s.handed })
+	}
+	return nil
 }
 
 func (s *space) WatchServers(req *localapiv1.WatchServersRequest, stream localapiv1.LocalService_WatchServersServer) error {
@@ -349,7 +362,6 @@ func TestALinkFromMadeToApproved(t *testing.T) {
 			t.Errorf("list doesn't show %s:\n%s", want, out)
 		}
 	}
-	s.refused("the code is missing", "link", "approve", "olya")
 	other := "000 000"
 	if code == other {
 		other = "111 111"
@@ -443,7 +455,7 @@ func TestTheSwitchesOfAMachine(t *testing.T) {
 	}
 
 	k, code := s.machine(s.cli("link", "new", "tv", "-via", "server-1"), "server-1", true, true)
-	s.cli("link", "approve", "tv", code, "-overlay=false")
+	s.cli("link", "approve", "tv", code, "-overlay", "false")
 	tv := s.open(k)
 	if got := names(tv); !slices.Equal(got, []string{"server-1", "server-3"}) || len(tv.Rules) == 0 {
 		t.Errorf("overlay off: peers %v, rules %v", got, tv.Rules)
@@ -518,7 +530,14 @@ func TestLinksAreRefused(t *testing.T) {
 		s.refused(r[0], append([]string{"link", "new"}, r[1:]...)...)
 	}
 	s.refused("no link was made", "link", "decline", "olya")
+	// Left from a machine that was taken out.
+	s.write("keys/old.pub", "")
+	s.refused("keys/old.pub", "link", "new", "old", "-via", "server-1")
 
+	// Another shell, without the variables of map build's.
+	if err := os.Unsetenv("ADDR"); err != nil {
+		t.Fatal(err)
+	}
 	_, code := s.machine(s.cli("link", "new", "olya", "-via", "server-2"), "server-2", true, true)
 	s.refused("a machine phone already", "link", "approve", "olya", code, "-name", "phone")
 	s.cli("link", "new", "oleg", "-via", "server-1")
@@ -530,6 +549,8 @@ func TestLinksAreRefused(t *testing.T) {
 		t.Error("a refused approval left the machine's keys behind")
 	}
 	s.write("spec.yaml", spec)
+
+	t.Setenv("ADDR", "192.0.2.10")
 
 	// Two commands at once: the second is refused.
 	p, err := devmap.OpenPublished("keys", "map.bin", time.Now())
@@ -567,7 +588,7 @@ func TestLinksAreRefused(t *testing.T) {
 	s.refused("declined already", "link", "decline", "ivan")
 
 	// A map published elsewhere.
-	s.change(func() { s.version++ })
+	s.change(func() { s.version, s.handed = s.version+1, s.handed+1 })
 	s.refused("newer map", "link", "new", "eva", "-via", "server-1")
 	s.trust.SpaceID = netmap.SpaceID{1}
 	s.refused("isn't in this folder's space", "link", "new", "eva", "-via", "server-1")

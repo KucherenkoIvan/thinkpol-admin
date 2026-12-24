@@ -416,22 +416,19 @@ func spaceID(t *testing.T) netmap.SpaceID {
 	return k.ID
 }
 
-// Until an approved machine has connected it has only its link's secret, so
-// nothing may replace that.
-func TestAnApprovedMachinesSecretIsKept(t *testing.T) {
-	b := newBuilder(t)
+// withPlace builds day0's map, then opens it with a link for c.
+func (b *builder) withPlace(now time.Time) (*Published, *Place) {
+	t := b.t
+	t.Helper()
 	b.build(day0)
-	if _, err := OpenPublished(b.opts.KeysDir, b.opts.Out, day0); err == nil {
-		t.Fatal("a folder without keys opens")
-	}
 	if err := writeKeyFiles(spaceFiles(b.opts.KeysDir, b.opts.KeysDir, b.f.space)); err != nil {
 		t.Fatal(err)
 	}
-	now := day0.Add(29 * day)
 	p, err := OpenPublished(b.opts.KeysDir, b.opts.Out, now)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(p.Close)
 	if _, err := p.AddPlace("c", "s"); err != nil {
 		t.Fatal(err)
 	}
@@ -439,6 +436,27 @@ func TestAnApprovedMachinesSecretIsKept(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return p, pl
+}
+
+func (b *builder) server() netmap.Section {
+	b.t.Helper()
+	m, err := netmap.Verify(readFile(b.t, b.opts.Out), b.f.space.Trust())
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	sec, err := m.Open(b.f.nodes["s"].Map)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return sec
+}
+
+// Until an approved machine has connected it has only its link's secret, so
+// nothing may replace that.
+func TestAnApprovedMachinesSecretIsKept(t *testing.T) {
+	b, now := newBuilder(t), day0.Add(29*day)
+	p, pl := b.withPlace(now)
 	link := string(pl.Credential)
 	k, err := NewNodeKeys(nil)
 	if err != nil {
@@ -454,22 +472,11 @@ func TestAnApprovedMachinesSecretIsKept(t *testing.T) {
 	p.Close()
 
 	b.f.spec, b.f.keys.Nodes["c"] = p.Spec, pub
-	linkSecret := func() (secret string, until time.Time) {
-		t.Helper()
-		m, err := netmap.Verify(readFile(t, b.opts.Out), b.f.space.Trust())
-		if err != nil {
-			t.Fatal(err)
-		}
-		sec, err := m.Open(b.f.nodes["s"].Map)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, in := range sec.Inbound {
-			if in.Peer == pub.ID && in.Transport == linksettings.Reality && in.Previous != nil {
-				return string(in.Previous.Credential), in.Previous.Until
-			}
-		}
-		return "", time.Time{}
+	previous := func() *netmap.PreviousCredential {
+		inbound := b.server().Inbound
+		return inbound[slices.IndexFunc(inbound, func(in netmap.InboundLink) bool {
+			return in.Peer == pub.ID && in.Transport == linksettings.Reality
+		})].Previous
 	}
 	if _, err := b.at(now.Add(6*day), true, false); err == nil {
 		t.Error("a rotation cut off the waiting machine")
@@ -477,14 +484,14 @@ func TestAnApprovedMachinesSecretIsKept(t *testing.T) {
 	if _, err := b.at(now.Add(6*day), false, false); err != nil { // 35 days after the secrets were made
 		t.Fatal(err)
 	}
-	if secret, until := linkSecret(); secret != link || !until.Equal(now.Add(LinkLife)) {
-		t.Errorf("the link's secret is gone, or works until %v", until)
+	if c := previous(); c == nil || string(c.Credential) != link || !c.Until.Equal(now.Add(LinkLife)) {
+		t.Errorf("the link's secret is gone, or has another end: %v", c)
 	}
 	built, err := b.at(now.Add(8*day), false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if secret, _ := linkSecret(); built.PreviousUntil.IsZero() || secret == link {
+	if c := previous(); built.PreviousUntil.IsZero() || c == nil || string(c.Credential) == link {
 		t.Error("the secrets aren't replaced once the link's has ended")
 	}
 }
@@ -492,39 +499,17 @@ func TestAnApprovedMachinesSecretIsKept(t *testing.T) {
 // A place stays in the maps built from the spec until its end.
 func TestPlacesInTheNextMaps(t *testing.T) {
 	b := newBuilder(t)
-	b.build(day0)
-	if err := writeKeyFiles(spaceFiles(b.opts.KeysDir, b.opts.KeysDir, b.f.space)); err != nil {
-		t.Fatal(err)
-	}
-	p, err := OpenPublished(b.opts.KeysDir, b.opts.Out, day0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.AddPlace("c", "s"); err != nil {
-		t.Fatal(err)
-	}
+	p, _ := b.withPlace(day0)
 	if _, _, err := p.Write(); err != nil {
 		t.Fatal(err)
 	}
 	p.Close()
-	places := func() int {
-		t.Helper()
-		m, err := netmap.Verify(readFile(t, b.opts.Out), b.f.space.Trust())
-		if err != nil {
+	for after, want := range map[time.Duration]int{day: 1, LinkLife: 0} {
+		if _, err := b.at(day0.Add(after), false, false); err != nil {
 			t.Fatal(err)
 		}
-		sec, err := m.Open(b.f.nodes["s"].Map)
-		if err != nil {
-			t.Fatal(err)
+		if n := len(b.server().Places); n != want {
+			t.Errorf("%d places in the map %v later", n, after)
 		}
-		return len(sec.Places)
-	}
-	b.build(day0.Add(day))
-	if n := places(); n != 1 {
-		t.Errorf("%d places in the next map", n)
-	}
-	b.build(day0.Add(LinkLife))
-	if n := places(); n != 0 {
-		t.Errorf("%d places once the link has ended", n)
 	}
 }

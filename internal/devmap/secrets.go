@@ -48,8 +48,6 @@ type Secrets struct {
 type secret struct {
 	Secret   []byte `json:"secret"`
 	Previous []byte `json:"previous,omitempty"` // works until secretLife after made
-	// PreviousUntil is for a previous secret that was a link's (Place).
-	PreviousUntil time.Time `json:"previous-until,omitzero"`
 }
 
 type secretsJSON struct {
@@ -71,13 +69,7 @@ func NewSecrets(space netmap.SpaceID, now time.Time, random io.Reader) *Secrets 
 func (s *Secrets) String() string   { return "Secrets(" + s.space.String() + ", redacted)" }
 func (s *Secrets) GoString() string { return s.String() }
 
-// previousUntil is when v's previous secret ends.
-func (s *Secrets) previousUntil(v secret) time.Time {
-	if !v.PreviousUntil.IsZero() {
-		return v.PreviousUntil
-	}
-	return s.made.Add(secretLife)
-}
+func (s *Secrets) previousUntil() time.Time { return s.made.Add(secretLife) }
 
 // readSecrets' errors never quote the file.
 func readSecrets(path string, space netmap.SpaceID, now time.Time) (*Secrets, error) {
@@ -130,13 +122,18 @@ func (s *Secrets) replace(now time.Time) {
 	s.made = now.Truncate(time.Second)
 }
 
-// previousRuns is when the last of the previous secrets ends, zero if none works
-// any more.
+// previousRuns is when the last of the previous secrets ends, approved machines'
+// links' among them, zero if none works any more.
 func (s *Secrets) previousRuns() time.Time {
 	var last time.Time
 	for _, v := range s.kept {
-		if end := s.previousUntil(v); v.Previous != nil && end.After(s.now) && end.After(last) {
-			last = end
+		if v.Previous != nil && s.previousUntil().After(s.now) {
+			last = s.previousUntil()
+		}
+	}
+	for _, pl := range s.places {
+		if pl.Decision == Approved && pl.Until.After(s.now) && pl.Until.After(last) {
+			last = pl.Until
 		}
 	}
 	return last
@@ -225,7 +222,7 @@ func BuildFile(s *Spec, k Keys, o BuildOptions) (Built, error) {
 	// An approved machine that hasn't connected yet has only its link's secret.
 	case o.Rotate || !o.Now.Before(secrets.made.Add(secretLife)) && secrets.previousRuns().IsZero():
 		secrets.replace(o.Now)
-		b.PreviousUntil = secrets.made.Add(secretLife)
+		b.PreviousUntil = secrets.previousUntil()
 	}
 	if b.Version = o.Version; b.Version == 0 {
 		b.Version = NextVersion(o.Now, deployed, k.Trust())
