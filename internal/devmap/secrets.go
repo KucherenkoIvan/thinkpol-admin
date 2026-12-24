@@ -84,7 +84,7 @@ func readSecrets(path string, space netmap.SpaceID) (*Secrets, error) {
 
 func (s *Secrets) stage(path string) (staged, error) {
 	data, err := json.MarshalIndent(secretsJSON{
-		Comment: "thinkpol development keys. Link secrets of the last map built: private, keep it where maps are built.",
+		Comment: "thinkpol keys. Link secrets of the last map built: private, keep it where maps are built.",
 		Space:   s.space.String(), Made: s.made.UTC(), Secrets: s.used, LastMap: s.next,
 	}, "", "  ")
 	if err != nil {

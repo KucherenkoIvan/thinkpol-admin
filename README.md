@@ -46,7 +46,7 @@ The commands that make a space's signed maps from a YAML spec. `tpol-admin <comm
 | `map inspect <map.bin>` | check a map and print what is in it |
 | `lists build <source>` | GeoIP lists for a spec, from a v2fly or DB-IP file |
 
-A machine's own keys are made by `thinkpol` on that machine; the builder needs only their public file.
+A machine's own keys are made on that machine by `thinkpol keygen`; the builder needs only their public file.
 
 ## Who gets in
 

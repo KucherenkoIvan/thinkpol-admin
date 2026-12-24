@@ -14,6 +14,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/KucherenkoIvan/thinkpol-vpn/keyfile"
 	"github.com/KucherenkoIvan/thinkpol-vpn/linksettings"
 	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
 	transportv1 "github.com/KucherenkoIvan/thinkpol-vpn/proto/gen/thinkpol/transport/v1"
@@ -64,11 +65,8 @@ func (b *builder) spec(text string) {
 }
 
 func (b *builder) reissue(name string) {
-	k, err := NewNodeKeys(nil)
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	b.f.nodes[name], b.f.keys.Nodes[name] = k, k.Public()
+	k := keyfile.NewNodeKeys()
+	b.f.nodes[name], b.f.keys.Nodes[name] = k, public(k)
 }
 
 func buildFile(t *testing.T, f fixture, o BuildOptions) Built {
