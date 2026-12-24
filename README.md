@@ -1,0 +1,55 @@
+# tpol-admin
+
+The web app in which the owner of a thinkpol network edits it on a canvas. One program that runs on the owner's computer and opens in their browser. So far it is a frame: it shows a built-in demo network and remembers where its machines were put.
+
+```sh
+make build
+bin/tpol-admin serve
+```
+
+`serve` prints a link and opens it in the browser. The link works once; for another browser, restart the program.
+
+| Flag | |
+|---|---|
+| `-dir <folder>` | where the database lives, the current folder by default |
+| `-addr 127.0.0.1:<port>` | loopback only, a free port by default |
+| `-no-open` | only print the link |
+
+## Who gets in
+
+The app will hold a signing key, so nothing but the owner's browser session may reach it.
+
+- The link's token is swapped for a session cookie (HttpOnly, SameSite=Strict) and a key. Everything but the link answers 401 without the cookie.
+- The API needs the key as well. A browser sends the cookies of `127.0.0.1` to every port on it, so another local server can learn the cookie. It can't learn the key, which the page keeps in its own origin's storage.
+- A request with another `Host` or `Origin` is refused. `localhost` counts as another host.
+- The page may load and talk to nothing but this server (Content-Security-Policy).
+
+The secrets live in memory and end with the process.
+
+## Development
+
+Go, Node and `golangci-lint` (`make tools`). [go-kernel](https://github.com/KucherenkoIvan/go-kernel) is a private module:
+
+```sh
+go env -w GOPRIVATE=github.com/KucherenkoIvan/*
+git config --global url."git@github.com:KucherenkoIvan/".insteadOf "https://github.com/KucherenkoIvan/"
+```
+
+`make dev` runs the app with the page from Vite, reloading as you edit. Requests still go through the Go server and its session. `make help` lists the rest. Go work needs no build of the page.
+
+## Layout
+
+```
+cmd/tpol-admin/              composition root, and the tests of the whole app
+internal/
+  shared/infra/storage/      embedded database and migrations
+  shared/infra/web/          session, headers, the page
+  features/network/          domain, ports, use-cases, adapters (demo, sqlite, rest)
+ui/                          the page: React, TypeScript, Vite, React Flow
+```
+
+The page has one live stream, `GET /api/drawing`: the whole drawing at once, and again after every change. Its types, `ui/src/api.gen.ts`, are written from the Go ones by `make types`, and a test fails when they differ.
+
+## License
+
+[0BSD](LICENSE).
