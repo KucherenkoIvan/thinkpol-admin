@@ -23,6 +23,9 @@ func NewMoveMachineCommand(txManager ddd.TxManager, source ports.NetworkSource, 
 }
 
 func (c *MoveMachineCommand) Execute(ctx context.Context, id domain.MachineID, to domain.Place) error {
+	if err := to.Check(); err != nil {
+		return err
+	}
 	network, err := c.source.Network(ctx)
 	if err != nil {
 		return err
@@ -34,6 +37,6 @@ func (c *MoveMachineCommand) Execute(ctx context.Context, id domain.MachineID, t
 		if err := c.places.Save(ctx, tx, id, to); err != nil {
 			return err
 		}
-		return c.events.Publish(ctx, tx, domain.NewMachineMovedEvent(domain.MachineMovedData{ID: id}))
+		return c.events.Publish(ctx, tx, domain.NewMachineMovedEvent())
 	})
 }

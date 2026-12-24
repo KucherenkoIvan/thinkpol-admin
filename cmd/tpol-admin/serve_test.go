@@ -9,16 +9,20 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
+	"github.com/KucherenkoIvan/thinkpol-admin/ui"
 )
 
 // start runs the real app and returns its link and a function that stops it.
 func start(t *testing.T, cfg config) (link *url.URL, stop func()) {
 	t.Helper()
-	cfg.addr, cfg.noOpen = "127.0.0.1:0", true
+	cfg.noOpen = true
 	ctx, cancel := context.WithCancel(context.Background())
 	out, in := io.Pipe()
 	stopped := make(chan error, 1)
@@ -50,6 +54,7 @@ type browser struct {
 	client *http.Client
 	origin string
 	key    string
+	opened *http.Response // the link's answer
 }
 
 // open visits the link as the owner's browser does.
@@ -57,18 +62,13 @@ func open(t *testing.T, link *url.URL) *browser {
 	t.Helper()
 	jar, _ := cookiejar.New(nil)
 	b := &browser{t: t, client: &http.Client{Jar: jar}, origin: "http://" + link.Host}
-	b.client.CheckRedirect = func(req *http.Request, _ []*http.Request) error {
-		b.key = req.URL.Fragment
-		return http.ErrUseLastResponse
+	resp := b.do("GET", link.RequestURI(), "", nil)
+	body, _ := io.ReadAll(resp.Body)
+	key := regexp.MustCompile(`data-key="(\w+)"`).FindSubmatch(body)
+	if resp.StatusCode != http.StatusOK || key == nil {
+		t.Fatalf("the link answers %d, %s", resp.StatusCode, body)
 	}
-	resp, err := b.client.Get(link.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusSeeOther || strings.Contains(resp.Header.Get("Location"), "token") {
-		t.Fatalf("the link answers %d to %q", resp.StatusCode, resp.Header.Get("Location"))
-	}
+	b.key, b.opened = string(key[1]), resp
 	c := resp.Cookies()
 	if len(c) != 1 || !c[0].HttpOnly || c[0].SameSite != http.SameSiteStrictMode {
 		t.Fatalf("cookies %v", c)
@@ -76,12 +76,23 @@ func open(t *testing.T, link *url.URL) *browser {
 	return b
 }
 
-// newStranger is any other program: no cookie, and it sees each answer
-// itself, not the one a redirect leads to.
+func checkHeaders(t *testing.T, resp *http.Response) {
+	t.Helper()
+	for name, want := range map[string]string{
+		"Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; " +
+			"connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+		"Referrer-Policy":        "no-referrer",
+		"X-Content-Type-Options": "nosniff",
+	} {
+		if got := resp.Header.Get(name); got != want {
+			t.Errorf("%s: %s is %q", resp.Request.URL.Path, name, got)
+		}
+	}
+}
+
+// newStranger is any other program: it has no cookie.
 func newStranger(t *testing.T, link *url.URL) *browser {
-	return &browser{t: t, origin: "http://" + link.Host, client: &http.Client{
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}
+	return &browser{t: t, origin: "http://" + link.Host, client: &http.Client{}}
 }
 
 func (b *browser) do(method, path, body string, change func(*http.Request)) *http.Response {
@@ -153,7 +164,20 @@ func TestOnlyTheOwnersBrowserGetsIn(t *testing.T) {
 		t.Errorf("no token: %d", code)
 	}
 
-	owner := open(t, link)
+	foreign := map[string]func(*http.Request){
+		"a foreign Host":          func(r *http.Request) { r.Host = "attacker.example" },
+		"localhost as Host":       func(r *http.Request) { r.Host = "localhost:" + link.Port() },
+		"a foreign Origin":        func(r *http.Request) { r.Header.Set("Origin", "http://attacker.example") },
+		"another port's Origin":   func(r *http.Request) { r.Header.Set("Origin", "http://127.0.0.1:1") },
+		"an opaque page's Origin": func(r *http.Request) { r.Header.Set("Origin", "null") },
+	}
+	for name, change := range foreign {
+		if code := stranger.do("GET", link.RequestURI(), "", change).StatusCode; code != http.StatusForbidden {
+			t.Errorf("the link with %s: %d", name, code)
+		}
+	}
+
+	owner := open(t, link) // the refused ones didn't use it up
 	if code := stranger.do("GET", link.RequestURI(), "", nil).StatusCode; code != http.StatusUnauthorized {
 		t.Errorf("a used token: %d", code)
 	}
@@ -168,13 +192,7 @@ func TestOnlyTheOwnersBrowserGetsIn(t *testing.T) {
 		if code := stranger.do(r.method, r.path, place, nil).StatusCode; code != http.StatusUnauthorized {
 			t.Errorf("%s %s without a cookie: %d", r.method, r.path, code)
 		}
-		for name, change := range map[string]func(*http.Request){
-			"a foreign Host":          func(r *http.Request) { r.Host = "attacker.example" },
-			"localhost as Host":       func(r *http.Request) { r.Host = "localhost:" + link.Port() },
-			"a foreign Origin":        func(r *http.Request) { r.Header.Set("Origin", "http://attacker.example") },
-			"another port's Origin":   func(r *http.Request) { r.Header.Set("Origin", "http://127.0.0.1:1") },
-			"an opaque page's Origin": func(r *http.Request) { r.Header.Set("Origin", "null") },
-		} {
+		for name, change := range foreign {
 			if code := owner.do(r.method, r.path, place, change).StatusCode; code != http.StatusForbidden {
 				t.Errorf("%s %s with the session and %s: %d", r.method, r.path, name, code)
 			}
@@ -192,6 +210,25 @@ func TestOnlyTheOwnersBrowserGetsIn(t *testing.T) {
 	sameOrigin := func(r *http.Request) { r.Header.Set("Origin", owner.origin) }
 	if code := owner.do("PUT", put, place, sameOrigin).StatusCode; code != http.StatusNoContent {
 		t.Errorf("the owner's own request: %d", code)
+	}
+}
+
+func TestTheSessionGetsThePage(t *testing.T) {
+	link, _ := start(t, config{dir: t.TempDir()})
+	owner := open(t, link)
+	checkHeaders(t, owner.opened)
+	resp := owner.do("GET", "/", "", nil)
+	checkHeaders(t, resp)
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("the page: %d", resp.StatusCode)
+	}
+	page, err := ui.Dist.ReadFile("dist/index.html")
+	if err != nil {
+		t.Skip("the page isn't built, its content is not compared")
+	}
+	if string(body) != string(page) {
+		t.Errorf("not the page: %s", body)
 	}
 }
 
@@ -220,6 +257,11 @@ func TestAPlaceReachesOtherTabsAndOutlivesTheApp(t *testing.T) {
 	if code := b.move("phone", `{"x":1}`); code != http.StatusBadRequest {
 		t.Errorf("half a place: %d", code)
 	}
+	for _, far := range []string{`{"x":1000001,"y":0}`, `{"x":0,"y":-1000001}`} {
+		if code := b.move("phone", far); code != http.StatusBadRequest {
+			t.Errorf("%s: %d", far, code)
+		}
+	}
 
 	stop() // with both streams still open
 	link, _ = start(t, config{dir: dir})
@@ -245,10 +287,35 @@ func TestTheDevelopmentPageIsBehindTheSessionToo(t *testing.T) {
 	}
 }
 
-func TestOnlyLoopback(t *testing.T) {
-	for _, addr := range []string{":0", "0.0.0.0:0", "192.0.2.1:0"} {
-		if err := serve(context.Background(), config{dir: t.TempDir(), addr: addr, noOpen: true}, io.Discard); err == nil {
-			t.Errorf("%s: accepted", addr)
+func TestTheDatabaseIsTheOwnersOnly(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "tpol-admin.db"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	start(t, config{dir: dir})
+	files, err := os.ReadDir(dir)
+	if err != nil || len(files) < 2 {
+		t.Fatalf("want the database and its side files, got %v, %v", files, err)
+	}
+	for _, f := range files {
+		if info, err := f.Info(); err != nil || info.Mode().Perm() != 0o600 {
+			t.Errorf("%v, %v", info, err)
 		}
+	}
+}
+
+func TestTheLinkIsNotInTheProcessList(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	t.Setenv("OUT", dir)
+	standIn := "#!/bin/sh\necho \"$*\" >\"$OUT/args\"\ncat >\"$OUT/stdin\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "osascript"), []byte(standIn), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	openBrowser("http://127.0.0.1:1/open?token=secret")
+	args, _ := os.ReadFile(filepath.Join(dir, "args"))
+	stdin, _ := os.ReadFile(filepath.Join(dir, "stdin"))
+	if string(args) != "-\n" || string(stdin) != `open location "http://127.0.0.1:1/open?token=secret"` {
+		t.Errorf("arguments %q, stdin %q", args, stdin)
 	}
 }

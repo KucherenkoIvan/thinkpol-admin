@@ -1,19 +1,48 @@
 import type { Drawing, PlaceRequest } from './api.gen'
 
-// The link leaves the key in the address; localStorage shares it with the other tabs.
-if (location.hash) {
-  localStorage.setItem('key', location.hash.slice(1))
-  history.replaceState(null, '', '/')
-}
-const url = (path: string) => `/api/${path}?key=${localStorage.getItem('key')}`
+const url = (path: string) => `/api/${path}?key=${localStorage.getItem('key')}` // stored by public/open.js
 
-export function watchDrawing(show: (drawing: Drawing) => void) {
-  const stream = new EventSource(url('drawing'))
-  stream.onmessage = (event) => show(JSON.parse(event.data))
-  return () => stream.close()
+// watchDrawing holds the live stream only while the tab is visible: browsers
+// allow six connections to a host, all tabs together.
+export function watchDrawing(show: (drawing: Drawing) => void, setConnected: (connected: boolean) => void) {
+  let stream: EventSource | undefined
+  const close = () => stream?.close()
+  const follow = () => {
+    close()
+    if (document.hidden) return
+    stream = new EventSource(url('drawing'))
+    stream.onmessage = (event) => {
+      setConnected(true)
+      show(JSON.parse(event.data))
+    }
+    stream.onerror = () => setConnected(false)
+  }
+  follow()
+  document.addEventListener('visibilitychange', follow)
+  return () => {
+    document.removeEventListener('visibilitychange', follow)
+    close()
+  }
 }
 
-export async function moveMachine(id: string, place: PlaceRequest) {
-  const response = await fetch(url(`machines/${id}/place`), { method: 'PUT', body: JSON.stringify(place) })
-  if (!response.ok) throw new Error(`moving ${id}: ${response.status}`)
+// the newest place of each machine that isn't saved yet
+const unsaved = new Map<string, PlaceRequest>()
+
+export const isUnsaved = (id: string) => unsaved.has(id)
+
+// moveMachine saves one place at a time, so that they arrive in order.
+export async function moveMachine(id: string, place: PlaceRequest, onFailure: () => void) {
+  const saving = unsaved.size > 0
+  unsaved.delete(id) // so that the new place goes to the end, where the loop finds it
+  unsaved.set(id, place)
+  if (saving) return // the loop below is running and will come to it
+  for (const [id, place] of unsaved) {
+    const saved = await fetch(url(`machines/${id}/place`), { method: 'PUT', body: JSON.stringify(place) }).then(
+      (response) => response.ok,
+      () => false,
+    )
+    if (unsaved.get(id) !== place) continue // moved again meanwhile
+    unsaved.delete(id)
+    if (!saved) onFailure()
+  }
 }

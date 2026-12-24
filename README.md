@@ -7,24 +7,23 @@ make build
 bin/tpol-admin serve
 ```
 
-`serve` prints a link and opens it in the browser. The link works once; for another browser, restart the program.
+`serve` prints a link, and on macOS opens it in the browser. The link works once; for another browser, restart the program.
 
 | Flag | |
 |---|---|
 | `-dir <folder>` | where the database lives, the current folder by default |
-| `-addr 127.0.0.1:<port>` | loopback only, a free port by default |
 | `-no-open` | only print the link |
 
 ## Who gets in
 
 The app will hold a signing key, so nothing but the owner's browser session may reach it.
 
-- The link's token is swapped for a session cookie (HttpOnly, SameSite=Strict) and a key. Everything but the link answers 401 without the cookie.
+- The link's token is swapped for a session cookie (HttpOnly, SameSite=Strict) and a key. The app listens on a free port of `127.0.0.1`, a new one each time. Everything but the link answers 401 without the cookie.
 - The API needs the key as well. A browser sends the cookies of `127.0.0.1` to every port on it, so another local server can learn the cookie. It can't learn the key, which the page keeps in its own origin's storage.
 - A request with another `Host` or `Origin` is refused. `localhost` counts as another host.
 - The page may load and talk to nothing but this server (Content-Security-Policy).
 
-The secrets live in memory and end with the process.
+The secrets live in memory and end with the process. The database file is readable by its owner only.
 
 ## Development
 
@@ -48,7 +47,7 @@ internal/
 ui/                          the page: React, TypeScript, Vite, React Flow
 ```
 
-The page has one live stream, `GET /api/drawing`: the whole drawing at once, and again after every change. Its types, `ui/src/api.gen.ts`, are written from the Go ones by `make types`, and a test fails when they differ.
+The page has one live stream, `GET /api/drawing`: the whole drawing at once, and again after every change. It is closed while the tab is hidden. Its types, `ui/src/api.gen.ts`, are written from the Go ones by `make types`, and a test fails when they differ.
 
 ## License
 

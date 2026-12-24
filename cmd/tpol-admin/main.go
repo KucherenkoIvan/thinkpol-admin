@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/KucherenkoIvan/go-kernel/app"
 	"github.com/KucherenkoIvan/go-kernel/events"
@@ -25,20 +26,18 @@ import (
 
 type config struct {
 	dir    string
-	addr   string
 	noOpen bool
 	devUI  string
 }
 
 func main() {
 	if len(os.Args) < 2 || os.Args[1] != "serve" {
-		fmt.Fprintln(os.Stderr, "usage: tpol-admin serve [-dir <folder>] [-addr 127.0.0.1:<port>] [-no-open]")
+		fmt.Fprintln(os.Stderr, "usage: tpol-admin serve [-dir <folder>] [-no-open]")
 		os.Exit(2)
 	}
 	var cfg config
 	flags := flag.NewFlagSet("serve", flag.ExitOnError)
 	flags.StringVar(&cfg.dir, "dir", ".", "folder of the database")
-	flags.StringVar(&cfg.addr, "addr", "127.0.0.1:0", "loopback address to listen on; port 0 picks a free one")
 	flags.BoolVar(&cfg.noOpen, "no-open", false, "only print the link, don't open the browser")
 	flags.StringVar(&cfg.devUI, "dev-ui", "", "development: take the page from the Vite server at this URL")
 	_ = flags.Parse(os.Args[2:]) // exits on error
@@ -52,9 +51,6 @@ func main() {
 
 // serve runs the app until ctx ends or a signal comes, and writes the link to out.
 func serve(ctx context.Context, cfg config, out io.Writer) error {
-	if err := httpapi.CheckLoopbackListen(cfg.addr); err != nil {
-		return err
-	}
 	page, err := web.Page(cfg.devUI)
 	if err != nil {
 		return err
@@ -66,7 +62,9 @@ func serve(ctx context.Context, cfg config, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	lis, err := net.Listen("tcp", cfg.addr)
+	// Always a new port: a program that had a fixed one before could have left
+	// a service worker in the browser and own the page.
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		_ = db.Close()
 		return err
@@ -78,7 +76,7 @@ func serve(ctx context.Context, cfg config, out io.Writer) error {
 	r := newRouter(lis.Addr(), session, cfg.devUI, page, networkFeature)
 
 	_, _ = fmt.Fprintln(out, session.Link())
-	if !cfg.noOpen {
+	if !cfg.noOpen && runtime.GOOS == "darwin" {
 		go openBrowser(session.Link())
 	}
 
@@ -93,7 +91,6 @@ func serve(ctx context.Context, cfg config, out io.Writer) error {
 func newRouter(addr net.Addr, session *web.Session, devUI string, page http.Handler, networkFeature *network.Feature) *gin.Engine {
 	r := httpapi.NewRouter(
 		httpapi.WithAllowedHosts(addr.String()),
-		httpapi.WithSameOrigin(),
 		httpapi.WithErrorStatus("machine_not_found", http.StatusNotFound),
 	)
 	r.RedirectTrailingSlash = false // gin redirects before any middleware runs
@@ -105,12 +102,12 @@ func newRouter(addr net.Addr, session *web.Session, devUI string, page http.Hand
 	return r
 }
 
+// openBrowser passes the link through stdin: any program can read another's
+// arguments, and the first to use the link gets the session.
 func openBrowser(link string) {
-	command := "xdg-open"
-	if runtime.GOOS == "darwin" {
-		command = "open"
-	}
-	if err := exec.Command(command, link).Run(); err != nil {
+	osascript := exec.Command("osascript", "-")
+	osascript.Stdin = strings.NewReader(`open location "` + link + `"`)
+	if err := osascript.Run(); err != nil {
 		slog.Warn("could not open the browser, use the link", "error", err)
 	}
 }

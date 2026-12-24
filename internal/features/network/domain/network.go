@@ -2,6 +2,8 @@
 // between them, and each machine's place on the canvas.
 package domain
 
+import "math"
+
 type MachineID string
 
 type MachineKind string
@@ -37,6 +39,16 @@ func (n Network) Has(id MachineID) bool {
 
 type Place struct {
 	X, Y float64
+}
+
+// maxDistance from the canvas's origin along each axis.
+const maxDistance = 1_000_000
+
+func (p Place) Check() error {
+	if math.Abs(p.X) > maxDistance || math.Abs(p.Y) > maxDistance {
+		return &PlaceTooFarError{}
+	}
+	return nil
 }
 
 // Drawing puts every machine at its stored place; one nobody has moved yet

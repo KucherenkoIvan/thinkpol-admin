@@ -54,10 +54,17 @@ func (s *Session) Open(c *gin.Context) {
 		Name: s.cookieName, Value: s.cookie, Path: "/",
 		HttpOnly: true, SameSite: http.SameSiteStrictMode,
 	})
-	c.Redirect(http.StatusSeeOther, "/#"+s.key) // the page stores the key and clears the address
+	// ui/public/open.js stores the key and goes on to the page. A redirect would
+	// not do: a link pressed on another site makes the browser hold back the
+	// strict cookie all the way, and an address with the key stays in the history.
+	c.Header("Cache-Control", "no-store")
+	c.Data(http.StatusOK, "text/html; charset=utf-8",
+		[]byte(`<!doctype html><title>tpol-admin</title><script src="/open.js" data-key="`+s.key+`"></script>`))
 }
 
-// SameOrigin refuses a foreign Origin on reads too, which httpapi's lets pass.
+// SameOrigin refuses a foreign Origin on every method. httpapi's own check
+// lets reads pass, and adds nothing here: browsers send Origin with every
+// cross-origin write.
 func (s *Session) SameOrigin(c *gin.Context) {
 	if origin := c.GetHeader("Origin"); origin != "" && origin != s.origin {
 		httpapi.Fail(c, httpapi.Forbidden("cross_origin_request"))
