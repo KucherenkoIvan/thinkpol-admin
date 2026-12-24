@@ -27,12 +27,7 @@ The secrets live in memory and end with the process. The database file is readab
 
 ## Development
 
-Go, Node and `golangci-lint` (`make tools`). [go-kernel](https://github.com/KucherenkoIvan/go-kernel) is a private module:
-
-```sh
-go env -w GOPRIVATE=github.com/KucherenkoIvan/*
-git config --global url."git@github.com:KucherenkoIvan/".insteadOf "https://github.com/KucherenkoIvan/"
-```
+Go, Node and `golangci-lint` (`make tools`).
 
 `make dev` runs the app with the page from Vite, reloading as you edit. Requests still go through the Go server and its session. `make help` lists the rest. Go work needs no build of the page.
 
