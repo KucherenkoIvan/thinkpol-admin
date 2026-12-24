@@ -463,6 +463,12 @@ func TestADeviceJoins(t *testing.T) {
 	if n := node(t, s, Health{}, id); n.Code != "123 456" || n.Invite != "opened" {
 		t.Fatalf("%+v", n)
 	}
+	do(t, &s, Do(Unlink(Between(id, "relay"))), Do(Unlink(Between(id, "relay-home"))))
+	says("no link")
+	if n := node(t, s, Health{}, id); n.Invite != "" {
+		t.Errorf("it can't be approved, and the card asks: %+v", n)
+	}
+	do(t, &s, (*Space).Undo, (*Space).Undo)
 	do(t, &s, func(s *Space) error { return s.Decline(id) })
 	says("link expired")
 	do(t, &s, func(s *Space) error { return s.NewInvite(id) }, made, func(s *Space) error { return s.InviteWasOpened(id, "1") })

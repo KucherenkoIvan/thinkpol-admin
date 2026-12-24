@@ -319,7 +319,7 @@ func (d drawing) node(n Node) NodeView {
 		Hostname: n.Name + "." + d.Name + ".tpol.internal", IPv4: n.IPv4.String(), Settings: []Setting{},
 		Exit: d.now.exitFor(n.ID), Waiting: d.waiting(n.ID),
 	}
-	if v.Waiting {
+	if v.Waiting && d.now.linked(n.ID) { // without a link there is nothing to join
 		v.Invite, v.InviteURL, v.Expires, v.Code = string(invite.State), invite.URL, millis(invite.Expires), invite.Code
 	}
 	if was != nil && now != nil {

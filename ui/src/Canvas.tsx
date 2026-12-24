@@ -18,7 +18,7 @@ import {
 import { type CSSProperties, memo, type MouseEvent, type RefObject, useEffect, useMemo, useRef, useState } from 'react'
 import { getPulls } from './api'
 import type { LinkView, NodeView, Pull, View } from './api.gen'
-import { type Desk, cx, isPair, keep, useHands } from './desk'
+import { type Desk, cx, isPair, keep, type Layer, useHands } from './desk'
 import { CARD, bounds, fit, heightOf, line, linkEnds, middle, type Places, type Point } from './drawing'
 import { Overlay } from './Overlay'
 import { Age, Field, Icon } from './parts'
@@ -35,7 +35,7 @@ type CardData = {
 type CardNode = Node<CardData, 'card'>
 type WireData = { link: LinkView; path: string; middle: Point; look: string }
 type WireEdge = Edge<WireData, 'wire'>
-type Pulling = { from: string; answers: Pull[] }
+type Pulling = { from: string; layer: Layer; answers: Pull[] }
 
 const Card = memo(function Card({ data }: NodeProps<CardNode>) {
   const { node, says, look, chip, chipLook, version, renaming } = data
@@ -291,17 +291,19 @@ export function Canvas({ view, desk, places, refused, showMenu }: CanvasProps) {
   const startPull = async (from: string) => {
     letGo.current = false
     change(() => ({ selected: '', renaming: '' }))
-    setPulling({ from, answers: [] })
-    const answers = await getPulls(desk.layer, from)
-    setPulling((now) => (now?.from === from ? { from, answers: answers ?? [] } : now))
+    const { layer } = desk // the line stays on it when the owner turns to the other
+    setPulling({ from, layer, answers: [] })
+    const answers = await getPulls(layer, from)
+    setPulling((now) => (now?.from === from && now.layer === layer ? { from, layer, answers: answers ?? [] } : now))
   }
   const answerFor = (to: string | null | undefined) => pulling?.answers.find((pull) => pull.to === to)
 
   const pull = async (from: string, to: string) => {
-    if (letGo.current) return
-    const done = await act({ do: 'pull', layer: desk.layer, on: from, to })
+    if (letGo.current || !pulling) return
+    const { layer } = pulling
+    const done = await act({ do: 'pull', layer, on: from, to })
     const device = view.nodes.find((n) => n.waiting && (n.id === from || n.id === to))
-    if (done !== false && device && desk.layer === 'network') {
+    if (done !== false && device && layer === 'network') {
       change(() => ({ selected: device.id }))
       open('node', device.id)
     }

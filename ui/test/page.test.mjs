@@ -306,4 +306,18 @@ describe('the page', { concurrency: 3 }, () => {
     await o.undo() // the tablet, as there is no link to undo first
     await o.gone(o.card('tablet'))
   })
+
+  scenario('a line ends on the layer it began on', async (o) => {
+    const { page } = o
+    await o.addDevice('tablet')
+    const from = await o.card('tablet').locator('.plug').boundingBox()
+    const to = await o.card('relay').boundingBox()
+    await page.mouse.move(from.x + 12, from.y + 24)
+    await page.mouse.down()
+    await page.mouse.move(to.x + 40, to.y + 30, { steps: 5 })
+    await page.locator('.tag', { hasText: 'link tablet – relay' }).waitFor()
+    await page.keyboard.press('2')
+    await page.mouse.up()
+    await o.card('tablet').getByText('waiting').waitFor()
+  })
 })
