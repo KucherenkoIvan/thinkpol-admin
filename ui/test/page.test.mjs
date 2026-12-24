@@ -160,6 +160,11 @@ describe('the page', { concurrency: 3 }, () => {
 
   scenario('a server moves: who would be cut off, and the old address beside the new one', async (o) => {
     await o.open('relay')
+    const bar = o.window('relay').locator('header')
+    const { x, y } = await bar.boundingBox()
+    await o.drag(bar, [400, 500])
+    const moved = await bar.boundingBox()
+    assert.ok(moved.x < x && moved.y > y)
     await o.window('relay').getByLabel('Address').fill('nonsense')
     await o.page.keyboard.press('Enter')
     await o.page.getByRole('alert').waitFor()

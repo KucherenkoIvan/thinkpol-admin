@@ -853,6 +853,10 @@ main {
   color: var(--on-ink);
 }
 
+.window > header .small {
+  margin-left: auto;
+}
+
 .window > header .icon {
   width: 15px;
   height: 15px;
@@ -869,6 +873,9 @@ main {
 }
 
 .window > header .title {
+  flex: 0 1 auto; /* the rest of the bar is for dragging */
+  field-sizing: content;
+  width: auto;
   height: 18px;
   margin-left: -4px;
   padding: 1px 4px;
