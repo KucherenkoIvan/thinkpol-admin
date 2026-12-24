@@ -390,7 +390,7 @@ func (s *Spec) KeepLinks(live *Spec, names map[string]string) (*Spec, error) {
 	for i := range bare.Nodes {
 		bare.Nodes[i].Chains = nil
 	}
-	mapped, liveMapped := bare.withNeededPaths(), live.withNeededPaths()
+	liveMapped := live.withNeededPaths()
 	out := s
 	for i, n := range s.Nodes {
 		if n.Kind != netmap.NodeDevice {
@@ -405,7 +405,7 @@ func (s *Spec) KeepLinks(live *Spec, names map[string]string) (*Spec, error) {
 				now = append(now, ch.Name)
 			}
 			used := n.TunnelOff || slices.ContainsFunc(bare.chainsOf(bare.Nodes[i]), func(o Chain) bool { return o.Exit == ch.Exit })
-			dropped := !used && !slices.Contains(seen, exit) && s.linked(i, ch.Exit) && !mapped.pathTo(i, ch.Exit)
+			dropped := !used && !slices.Contains(seen, exit) && s.linked(i, ch.Exit)
 			if there := live.node(names[exit]); dropped && was >= 0 && there >= 0 {
 				dropped = !live.pathTo(was, there) || liveMapped.pathTo(was, there)
 			}
