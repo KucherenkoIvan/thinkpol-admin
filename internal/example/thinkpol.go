@@ -1,0 +1,257 @@
+package example
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/KucherenkoIvan/go-kernel/ddd"
+	"github.com/KucherenkoIvan/go-kernel/grpckit"
+	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/KucherenkoIvan/thinkpol-vpn/join"
+	"github.com/KucherenkoIvan/thinkpol-vpn/keyfile"
+	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
+	localapiv1 "github.com/KucherenkoIvan/thinkpol-vpn/proto/gen/thinkpol/localapi/v1"
+
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/devmap"
+)
+
+// Thinkpol answers on laptop as the installed one does. The servers take a map
+// as soon as it has one, unless they are down.
+type Thinkpol struct {
+	localapiv1.UnimplementedLocalServiceServer
+	dir   string
+	trust netmap.Trust
+	began time.Time
+
+	mu      sync.Mutex
+	changed chan struct{} // closed on a change
+	header  uint64
+	own     netmap.Section
+	env     []byte
+	has     map[string]uint64 // the servers' map versions, by id
+	down    map[string]bool   // servers, by id
+	waiting map[string]map[string][]byte
+	off     bool
+	Handed  int // maps
+}
+
+type refusal struct {
+	ddd.DomainError
+	code string
+}
+
+func (r *refusal) Error() string { return r.code }
+
+// Listen serves the local API of the machine whose folder dir is.
+func Listen(dir, socket string) (*Thinkpol, *grpc.Server, error) {
+	trust, err := devmap.ReadTrust(filepath.Join(dir, "keys", devmap.TrustFile))
+	if err != nil {
+		return nil, nil, err
+	}
+	t := &Thinkpol{
+		dir: dir, trust: trust, began: time.Now(), changed: make(chan struct{}),
+		has: map[string]uint64{}, down: map[string]bool{}, waiting: map[string]map[string][]byte{},
+	}
+	env, err := os.ReadFile(filepath.Join(dir, "map.bin"))
+	if err != nil {
+		return nil, nil, err
+	}
+	if _, err := t.HandInMap(context.Background(), &localapiv1.HandInMapRequest{Map: env}); err != nil {
+		return nil, nil, err
+	}
+	lis, err := net.Listen("unix", socket)
+	if err != nil {
+		return nil, nil, err
+	}
+	srv := grpckit.NewServer()
+	localapiv1.RegisterLocalServiceServer(srv, t)
+	go func() { _ = srv.Serve(lis) }()
+	return t, srv, nil
+}
+
+func (t *Thinkpol) change(f func()) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	f()
+	for _, l := range t.own.Links {
+		if id := l.Peer.String(); !t.down[id] {
+			t.has[id] = t.header
+		}
+	}
+	close(t.changed)
+	t.changed = make(chan struct{})
+}
+
+// Section is what the last map says to a node.
+func (t *Thinkpol) Section(name string) (netmap.Section, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.open(t.env, name)
+}
+
+func (t *Thinkpol) open(env []byte, name string) (netmap.Section, error) {
+	m, err := netmap.Verify(env, t.trust)
+	if err != nil {
+		return netmap.Section{}, err
+	}
+	k, err := devmap.ReadNodeKey(filepath.Join(t.dir, "keys", keyfile.NodeKeyFile(name)))
+	if err != nil {
+		return netmap.Section{}, err
+	}
+	return m.Open(k.Map)
+}
+
+func (t *Thinkpol) id(name string) string {
+	k, err := devmap.ReadNodeKey(filepath.Join(t.dir, "keys", keyfile.NodeKeyFile(name)))
+	if err != nil {
+		return ""
+	}
+	return k.ID.String()
+}
+
+// Down cuts laptop's connection to a server, and Up ends that for all.
+func (t *Thinkpol) Down(server string) { t.change(func() { t.down[t.id(server)] = true }) }
+func (t *Thinkpol) Up()                { t.change(func() { t.down, t.off = map[string]bool{}, false }) }
+
+// Off is what the owner of this machine does with one press.
+func (t *Thinkpol) Off() { t.change(func() { t.off = true }) }
+
+// Ask has a new machine open a link; both screens show the code.
+func (t *Thinkpol) Ask(text string) (code string, err error) {
+	link, err := join.ParseLink(strings.TrimSpace(text))
+	if err != nil {
+		return "", err
+	}
+	k := keyfile.NewNodeKeys()
+	sealed, err := join.Request{WireGuardKey: k.WireGuard.Public(), MapKey: k.Map.Public(), Host: "tablet", System: "Android 17", Version: "0.5.0", Overlay: true, Tunnel: true}.Seal(link.Admin)
+	if err != nil {
+		return "", err
+	}
+	for _, server := range []string{"relay-home", "relay"} {
+		s, err := t.Section(server)
+		if err != nil {
+			return "", err
+		}
+		for _, p := range s.Places {
+			if string(p.Credential) == string(link.Server.Credential) {
+				t.change(func() { t.waiting[t.id(server)] = map[string][]byte{p.Node.String(): sealed} })
+				return join.Code(link.Space, link.Server.Credential, k.WireGuard.Public(), k.Map.Public()), nil
+			}
+		}
+	}
+	return "", errors.New("no server has a place for it")
+}
+
+func (t *Thinkpol) HandInMap(_ context.Context, req *localapiv1.HandInMapRequest) (*localapiv1.HandInMapResponse, error) {
+	m, err := netmap.Verify(req.GetMap(), t.trust)
+	if err != nil {
+		return nil, &refusal{code: "map_refused"}
+	}
+	own, err := t.open(req.GetMap(), "laptop")
+	version := m.Header().Version
+	if err != nil {
+		return nil, &refusal{code: "map_refused"}
+	}
+	if t.mu.Lock(); version < t.header {
+		t.mu.Unlock()
+		return nil, &refusal{code: "map_not_newer"}
+	}
+	t.mu.Unlock()
+	t.change(func() { t.header, t.own, t.env = version, own, req.GetMap(); t.Handed++ })
+	return &localapiv1.HandInMapResponse{Version: version}, nil
+}
+
+func (t *Thinkpol) status() *localapiv1.Status {
+	st := &localapiv1.Status{Mode: localapiv1.Mode_MODE_DEVICE, SpaceId: t.trust.SpaceID.String(), MapVersion: t.header}
+	if t.off {
+		return st
+	}
+	st.DataPlane = &localapiv1.DataPlane{Interface: "tun0"}
+	for _, p := range t.own.Peers {
+		st.DataPlane.Peers = append(st.DataPlane.Peers, &localapiv1.Peer{NodeId: p.ID.String()})
+	}
+	for i, l := range t.own.Links {
+		n := &localapiv1.Neighbor{NodeId: l.Peer.String()}
+		if !t.down[n.NodeId] {
+			n.Up, n.UpSince, n.Rtt = true, timestamppb.New(t.began), durationpb.New(time.Duration(20*(i+1))*time.Millisecond)
+			sent := uint64(time.Since(t.began).Seconds() * 400_000) //nolint:gosec // never negative
+			n.Links = []*localapiv1.Link{{Transport: l.Endpoints[0].Transport, Active: true, Up: true, BytesOut: sent}}
+		}
+		st.DataPlane.Neighbors = append(st.DataPlane.Neighbors, n)
+	}
+	return st
+}
+
+func (t *Thinkpol) GetStatus(context.Context, *localapiv1.GetStatusRequest) (*localapiv1.GetStatusResponse, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return &localapiv1.GetStatusResponse{Status: t.status()}, nil
+}
+
+func (t *Thinkpol) WatchStatus(req *localapiv1.WatchStatusRequest, stream localapiv1.LocalService_WatchStatusServer) error {
+	for {
+		t.mu.Lock()
+		st, changed := t.status(), t.changed
+		t.mu.Unlock()
+		if err := stream.Send(&localapiv1.WatchStatusResponse{Status: st}); err != nil {
+			return err
+		}
+		select {
+		case <-changed: // the installed one waits for its interval
+		case <-time.After(max(req.GetInterval().AsDuration(), time.Second)):
+		case <-stream.Context().Done():
+			return nil
+		}
+	}
+}
+
+func (t *Thinkpol) Diagnose(context.Context, *localapiv1.DiagnoseRequest) (*localapiv1.DiagnoseResponse, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	at := netip.PrefixFrom(t.own.Node.IPv4, 10).String()
+	return &localapiv1.DiagnoseResponse{Diagnostics: &localapiv1.Diagnostics{Tun: &localapiv1.DiagInterface{Name: "tun0", Addresses: []string{at}}}}, nil
+}
+
+func (t *Thinkpol) WatchServers(req *localapiv1.WatchServersRequest, stream localapiv1.LocalService_WatchServersServer) error {
+	for {
+		t.mu.Lock()
+		changed := t.changed
+		var answers []*localapiv1.WatchServersResponse
+		for _, id := range req.GetServers() {
+			if !slices.ContainsFunc(t.own.Peers, func(p netmap.Peer) bool { return p.ID.String() == id }) {
+				t.mu.Unlock()
+				return &refusal{code: "unknown_node"}
+			}
+			if t.down[id] || t.off { // it says nothing
+				continue
+			}
+			r := &localapiv1.WatchServersResponse{Server: id, MapVersion: t.has[id]}
+			for place, sealed := range t.waiting[id] {
+				r.Waiting = append(r.Waiting, &localapiv1.WaitingRequest{Place: place, Sealed: sealed})
+			}
+			answers = append(answers, r)
+		}
+		t.mu.Unlock()
+		for _, r := range answers {
+			if err := stream.Send(r); err != nil {
+				return err
+			}
+		}
+		select {
+		case <-changed:
+		case <-stream.Context().Done():
+			return nil
+		}
+	}
+}

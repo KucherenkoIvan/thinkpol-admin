@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -124,7 +125,7 @@ func (f *Folder) read() (reading, error) {
 	if err == nil && mapsStamp == r.mapsStamp && string(text) == r.text && f.draftStamp(r) == r.draftStamp {
 		return r, nil
 	}
-	if err == nil && mapsStamp != r.mapsStamp {
+	if err == nil && (r.maps == nil || mapsStamp != r.mapsStamp) {
 		err = f.readMaps(&r)
 	}
 	if err != nil && f.last.maps != nil { // it was there when the app began
@@ -207,7 +208,13 @@ func (f *Folder) readDraft(r *reading) error {
 			r.keys[n.Name] = pub
 		}
 	}
-	r.draft = source{s, idsOf(s, r.keys)}
+	keys, found := maps.Clone(r.keys), slices.Collect(maps.Values(r.keys))
+	for name, id := range r.past[0].ids { // the file may have gone with a rename
+		if _, there := keys[name]; !there && !slices.Contains(found, r.known[id]) {
+			keys[name] = r.known[id]
+		}
+	}
+	r.draft = source{s, idsOf(s, keys)}
 	r.shown = r.draft.network()
 	f.lookAhead(r)
 	return nil
@@ -392,14 +399,11 @@ func (f *Folder) Save(ctx context.Context, tx ddd.Transaction, s domain.Space) e
 			return f.refusal(err)
 		}
 	}
-	if s.Draft.Source == r.text {
-		return f.saved.Save(ctx, tx, s)
-	}
 	missing, err := f.publicFiles(r, want)
 	if err != nil {
 		return err
 	}
-	if err := f.saved.Save(ctx, tx, s); err != nil {
+	if err := f.saved.Save(ctx, tx, s); err != nil || s.Draft.Source == r.text && len(missing) == 0 {
 		return err
 	}
 	return f.write(r, s.Draft.Source, want, missing)
@@ -427,10 +431,11 @@ func (f *Folder) publicFiles(r reading, want domain.Network) (map[string]devmap.
 				pub, known = key, true
 			}
 		}
-		if r.draft.ids[n.Name] == n.ID || !known {
+		_, ours := r.keys[n.Name]
+		if ours && r.draft.ids[n.Name] == n.ID || !known {
 			continue
 		}
-		if _, ours := r.keys[n.Name]; ours {
+		if ours {
 			owner := r.draft.ids[n.Name]
 			_, stays := node(want, owner)
 			if _, kept := r.known[owner]; !stays && !kept {
@@ -464,36 +469,36 @@ func (f *Folder) write(r reading, text string, want domain.Network, missing map[
 	if err := devmap.ReplaceFile(f.links.Spec, []byte(text)); err != nil {
 		return err
 	}
-	for name := range r.keys {
-		renamed := slices.ContainsFunc(want.Nodes, func(n domain.Node) bool { return n.ID == r.draft.ids[name] && n.Name != name })
-		taken := slices.ContainsFunc(want.Nodes, func(n domain.Node) bool { return n.Name == name })
-		if renamed && !taken {
-			if err := os.Remove(f.publicFile(name)); err != nil {
-				return err
-			}
+	files, err := filepath.Glob(f.publicFile("*"))
+	for _, file := range files {
+		pub, rerr := devmap.ReadNodePublic(file)
+		of, ours := node(want, domain.NodeID(pub.ID.String()))
+		under := func(n domain.Node) bool { return f.publicFile(n.Name) == file }
+		if rerr == nil && ours && !under(of) && !slices.ContainsFunc(want.Nodes, under) {
+			err = errors.Join(err, os.Remove(file)) // its name before
 		}
 	}
-	return nil
+	return err
 }
 
-// Watch calls changed after somebody else wrote a file here.
+// Watch calls changed after a file here was written, the app's own ones too.
 func (f *Folder) Watch(ctx context.Context, changed func(context.Context) error) error {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
-	seen := ""
-	for {
+	stamp := func() string {
 		f.mu.Lock()
-		last := f.last
-		f.mu.Unlock()
-		now := f.mapsStamp() + f.draftStamp(last)
-		if now != last.mapsStamp+last.draftStamp && now != seen {
-			_ = changed(ctx) // the page shows what is wrong with them
-		}
-		seen = now
+		defer f.mu.Unlock()
+		return f.mapsStamp() + f.draftStamp(f.last)
+	}
+	for seen := stamp(); ; {
 		select {
 		case <-tick.C:
 		case <-ctx.Done():
 			return nil
+		}
+		if now := stamp(); now != seen {
+			seen = now
+			_ = changed(ctx) // the page shows what is wrong with them
 		}
 	}
 }

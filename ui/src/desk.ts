@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 import type { Action } from './api'
-import type { View } from './api.gen'
+import type { LinkView, View } from './api.gen'
 
 export type Layer = 'network' | 'overlay'
 export type Tab = 'settings' | 'health'
@@ -44,5 +44,9 @@ export function keep<T>(old: T, now: T): T {
   }
   return now
 }
+
+// known are the links at a node, or the link itself, that have their health told.
+export const known = (view: View, on: string): LinkView[] =>
+  view.links.filter((l) => l.known && l.state !== 'new' && [l.id, l.from, l.to].includes(on))
 
 export const nameOf = (view: View, id: string) => view.nodes.find((node) => node.id === id)?.name ?? ''

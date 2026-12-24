@@ -62,7 +62,7 @@ func serve(ctx context.Context, cfg config, out io.Writer) error {
 	}
 	unlock, err := devmap.LockFolder(cfg.dir)
 	if err != nil {
-		return err
+		return fmt.Errorf("%s is open in another tpol-admin", cfg.dir)
 	}
 	defer unlock()
 	thinkpol, err := links.Dial(cfg.socket)

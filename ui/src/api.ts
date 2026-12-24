@@ -1,4 +1,4 @@
-import type { ActionRequest, ActionResponse, Pull, Samples, Scene, View } from './api.gen'
+import type { ActionRequest, ActionResponse, Pull, Samples, View } from './api.gen'
 
 const url = (path: string) => `/api/${path}?key=${localStorage.getItem('key')}` // stored by public/open.js
 
@@ -60,5 +60,3 @@ async function get<T>(path: string): Promise<T | undefined> {
 
 export const getPulls = (layer: string, from: string) => get<Pull[]>(`pulls/${layer}/${from}`)
 export const getSamples = (link: string) => get<Samples>(`samples/${link}`)
-export const getScenes = () => get<Scene[]>('example')
-export const playScene = (scene: string) => fetch(url(`example/${scene}`), { method: 'POST' })

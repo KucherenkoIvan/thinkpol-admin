@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -12,9 +13,18 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"google.golang.org/grpc"
+
+	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
+
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/devmap"
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/example"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
 	"github.com/KucherenkoIvan/thinkpol-admin/ui"
 )
@@ -47,6 +57,47 @@ func start(t *testing.T, cfg config) (link *url.URL, stop func()) {
 		t.Fatal(err)
 	}
 	return link, stop
+}
+
+// home is the example space with its thinkpol.
+type home struct {
+	*example.Thinkpol
+	cfg config
+	ids map[string]domain.NodeID
+}
+
+func newHome(t *testing.T) home {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "tp") // short: a socket's path has a limit
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	if err := example.New(dir, example.Spec); err != nil {
+		t.Fatal(err)
+	}
+	h := home{cfg: config{dir: dir, socket: filepath.Join(dir, "api")}, ids: map[string]domain.NodeID{}}
+	var srv *grpc.Server
+	if h.Thinkpol, srv, err = example.Listen(dir, h.cfg.socket); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Stop)
+	names, err := devmap.ReadNames(filepath.Join(dir, "keys"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, name := range names {
+		h.ids[name] = domain.NodeID(id.String())
+	}
+	return h
+}
+
+// say puts ids in the place of the machines' names, as <name>.
+func (h home) say(text string) string {
+	for name, id := range h.ids {
+		text = strings.ReplaceAll(text, "<"+name+">", string(id))
+	}
+	return text
 }
 
 type browser struct {
@@ -163,7 +214,8 @@ func placeOf(t *testing.T, v domain.View, id domain.NodeID) domain.Place {
 }
 
 func TestOnlyTheOwnersBrowserGetsIn(t *testing.T) {
-	link, _ := start(t, config{dir: t.TempDir()})
+	h := newHome(t)
+	link, _ := start(t, h.cfg)
 	stranger := newStranger(t, link)
 
 	wrong := *link
@@ -193,13 +245,12 @@ func TestOnlyTheOwnersBrowserGetsIn(t *testing.T) {
 		t.Errorf("a used token: %d", code)
 	}
 
-	const move = `{"do":"move","on":"laptop","place":{"x":1,"y":2}}`
+	move := h.say(`{"do":"move","on":"<laptop>","place":{"x":1,"y":2}}`)
 	api := "/api/view?key=" + owner.key
 	post := "/api/actions?key=" + owner.key
 	routes := []struct{ method, path string }{
 		{"GET", "/"}, {"GET", "/index.html"}, {"GET", "/nowhere"}, {"GET", api}, {"GET", "/api/view/"}, {"POST", post}, {"POST", "/open"},
 		{"GET", "/api/pulls/network/laptop?key=" + owner.key}, {"GET", "/api/samples/laptop~relay?key=" + owner.key},
-		{"GET", "/api/example?key=" + owner.key}, {"POST", "/api/example/large?key=" + owner.key},
 	}
 	for _, r := range routes {
 		if code := stranger.do(r.method, r.path, move, nil).StatusCode; code != http.StatusUnauthorized {
@@ -212,12 +263,12 @@ func TestOnlyTheOwnersBrowserGetsIn(t *testing.T) {
 		}
 	}
 
-	for _, r := range []struct{ method, path string }{{"GET", "/api/view"}, {"POST", "/api/actions?key=guess"}, {"POST", "/api/example/large"}} {
+	for _, r := range []struct{ method, path string }{{"GET", "/api/view"}, {"POST", "/api/actions?key=guess"}} {
 		if code := owner.do(r.method, r.path, move, nil).StatusCode; code != http.StatusUnauthorized {
 			t.Errorf("%s %s with the cookie but not the key: %d", r.method, r.path, code)
 		}
 	}
-	if v := owner.tab()(); placeOf(t, v, "laptop") == (domain.Place{X: 1, Y: 2}) || v.Machines != 5 {
+	if v := owner.tab()(); placeOf(t, v, h.ids["laptop"]) == (domain.Place{X: 1, Y: 2}) || v.Machines != 5 {
 		t.Error("a refused request changed something")
 	}
 	sameOrigin := func(r *http.Request) { r.Header.Set("Origin", owner.origin) }
@@ -227,7 +278,7 @@ func TestOnlyTheOwnersBrowserGetsIn(t *testing.T) {
 }
 
 func TestTheSessionGetsThePage(t *testing.T) {
-	link, _ := start(t, config{dir: t.TempDir()})
+	link, _ := start(t, newHome(t).cfg)
 	owner := open(t, link)
 	checkHeaders(t, owner.opened)
 	resp := owner.do("GET", "/", "", nil)
@@ -245,77 +296,296 @@ func TestTheSessionGetsThePage(t *testing.T) {
 	}
 }
 
+func (b *browser) ok(action string) string {
+	b.t.Helper()
+	code, body := b.act(action)
+	if code != http.StatusOK {
+		b.t.Fatalf("%s: %d, %s", action, code, body)
+	}
+	return body
+}
+
+// until reads views until one is as wanted.
+func until(t *testing.T, next func() domain.View, is func(domain.View) bool) domain.View {
+	t.Helper()
+	var last domain.View
+	_, _, line, _ := runtime.Caller(1)
+	timeout := time.AfterFunc(10*time.Second, func() { panic(fmt.Sprintf("line %d: the view never came, the last is %+v", line, last)) })
+	defer timeout.Stop()
+	for {
+		if last = next(); is(last) {
+			return last
+		}
+	}
+}
+
 func TestAChangeReachesOtherTabsAndOutlivesTheApp(t *testing.T) {
-	dir := t.TempDir()
-	link, stop := start(t, config{dir: dir})
+	h := newHome(t)
+	link, stop := start(t, h.cfg)
 	b := open(t, link)
 	first, second := b.tab(), b.tab()
 	if v := first(); v.Machines != 5 || len(v.Links) != 7 || len(v.Changes) != 0 {
-		t.Fatalf("the example: %+v", v)
+		t.Fatalf("%+v", v)
 	}
-	second()
-
-	ok := func(action string) string {
-		t.Helper()
-		code, body := b.act(action)
-		if code != http.StatusOK {
-			t.Fatalf("%s: %d, %s", action, code, body)
-		}
-		return body
-	}
-	ok(`{"do":"move","on":"nas","place":{"x":-12.5,"y":0}}`)
 	want := domain.Place{X: -12.5}
+	b.ok(h.say(`{"do":"move","on":"<nas>","place":{"x":-12.5,"y":0}}`))
 	for _, next := range []func() domain.View{first, second} {
-		if got := placeOf(t, next(), "nas"); got != want {
-			t.Errorf("a tab sees %v, want %v", got, want)
-		}
+		until(t, next, func(v domain.View) bool { return placeOf(t, v, h.ids["nas"]) == want })
 	}
-	if body := ok(`{"do":"add","to":"server","place":{"x":7,"y":8}}`); body != `{"added":"n6"}` {
+	if body := b.ok(`{"do":"add","place":{"x":7,"y":8}}`); body != `{"added":"n1"}` {
 		t.Errorf("adding: %s", body)
 	}
-	ok(`{"do":"pull","layer":"network","on":"nas","to":"n6"}`)
-	ok(`{"do":"undo"}`)
-	ok(`{"do":"redo"}`)
-	ok(`{"do":"raise-transport","on":"relay~nas","to":"udp"}`)
-	ok(`{"do":"take-back","on":"link:nas~relay"}`)
+	b.ok(h.say(`{"do":"rename","on":"<nas>","to":"attic"}`))
+	b.ok(`{"do":"undo"}`)
+	b.ok(`{"do":"redo"}`)
+	b.ok(h.say(`{"do":"remove","on":"<desktop>"}`))
+	b.ok(h.say(`{"do":"take-back","on":"node:<desktop>"}`))
 
+	pair := domain.Between(h.ids["nas"], h.ids["relay"]).String()
 	for action, want := range map[string]struct {
 		code int
 		body string
 	}{
-		`{"do":"move","on":"toaster","place":{"x":1,"y":1}}`:   {http.StatusNotFound, "not_found"},
-		`{"do":"move","on":"nas"}`:                             {http.StatusNotFound, "not_found"},
-		`{"do":"move","on":"nas","place":{"x":1000001}}`:       {http.StatusBadRequest, "too far"},
-		`{"do":"rename","on":"nas","to":"relay"}`:              {http.StatusBadRequest, "there would be two machines named relay"},
-		`{"do":"pull","layer":"network","on":"nas","to":"n6"}`: {http.StatusBadRequest, "already linked"},
-		`{"do":"restore","on":"last"}`:                         {http.StatusNotFound, "not_found"},
-		`{"do":"dance"}`:                                       {http.StatusBadRequest, "unknown_action"},
-		`{"on":"nas"}`:                                         {http.StatusBadRequest, "invalid_request"},
-		`not json`:                                             {http.StatusBadRequest, "invalid_request"},
+		`{"do":"move","on":"toaster","place":{"x":1,"y":1}}`:          {http.StatusNotFound, "not_found"},
+		`{"do":"move","on":"<nas>"}`:                                  {http.StatusNotFound, "not_found"},
+		`{"do":"move","on":"<nas>","place":{"x":1000001}}`:            {http.StatusBadRequest, "too far"},
+		`{"do":"rename","on":"<nas>","to":"relay"}`:                   {http.StatusBadRequest, "there would be two machines named relay"},
+		`{"do":"pull","layer":"network","on":"<nas>","to":"<relay>"}`: {http.StatusBadRequest, "already linked"},
+		`{"do":"pull","layer":"network","on":"<nas>","to":"n1"}`:      {http.StatusBadRequest, "only to a server"},
+		`{"do":"restore","on":"last"}`:                                {http.StatusNotFound, "not_found"},
+		`{"do":"approve","on":"<nas>","to":"123 456"}`:                {http.StatusNotFound, "not_found"},
+		`{"do":"decline","on":"n1"}`:                                  {http.StatusBadRequest, "no link to a server"},
+		`{"do":"dance"}`:                                              {http.StatusBadRequest, "unknown_action"},
+		`{"on":"<nas>"}`:                                              {http.StatusBadRequest, "invalid_request"},
+		`not json`:                                                    {http.StatusBadRequest, "invalid_request"},
 	} {
-		if code, body := b.act(action); code != want.code || !strings.Contains(body, want.body) {
+		if code, body := b.act(h.say(action)); code != want.code || !strings.Contains(body, want.body) {
 			t.Errorf("%s: %d, %s", action, code, body)
 		}
 	}
-
 	var pulls []domain.Pull
-	if b.get("/api/pulls/network/nas", &pulls); len(pulls) != 5 {
+	if b.get(h.say("/api/pulls/network/<nas>"), &pulls); len(pulls) != 5 {
 		t.Errorf("%+v", pulls)
 	}
 	var samples domain.Samples
-	if b.get("/api/samples/nas~relay", &samples); len(samples.Delays) != 40 || samples.Delays[39] <= 0 {
-		t.Errorf("%+v", samples)
+	if b.get("/api/samples/"+pair, &samples); samples.Delays == nil || len(samples.Delays) != 0 {
+		t.Errorf("another machine's link: %+v", samples)
 	}
 
 	stop() // with both streams still open
-	link, _ = start(t, config{dir: dir})
-	b = open(t, link)
-	v := b.tab()()
-	if got := placeOf(t, v, "nas"); got != want {
+	link, _ = start(t, h.cfg)
+	v := open(t, link).tab()()
+	if got := placeOf(t, v, h.ids["nas"]); got != want {
 		t.Errorf("after a restart: %v, want %v", got, want)
 	}
-	if len(v.Changes) != 2 || !v.CanUndo {
-		t.Errorf("after a restart: %+v", v.Changes)
+	if len(v.Changes) != 1 || !v.CanUndo || len(v.Nodes) != 6 {
+		t.Errorf("after a restart: %+v", v)
+	}
+	if h.Handed != 1 {
+		t.Error("a map went out that nobody published")
+	}
+}
+
+func hasMap(v domain.View, id domain.NodeID) int {
+	for _, n := range v.Nodes {
+		if n.ID == id {
+			return n.Has
+		}
+	}
+	return -1
+}
+
+func TestPublish(t *testing.T) {
+	h := newHome(t)
+	link, _ := start(t, h.cfg)
+	b := open(t, link)
+	next := b.tab()
+	known := func(v domain.View) bool { return v.Known == 3 && v.Online == 3 && v.Problem == "" }
+	v := until(t, next, known)
+	if hasMap(v, h.ids["laptop"]) != 1 || hasMap(v, h.ids["relay"]) != 1 || hasMap(v, h.ids["nas"]) != 0 {
+		t.Errorf("%+v", v.Nodes)
+	}
+	mine := domain.Between(h.ids["laptop"], h.ids["relay"]).String()
+	var samples domain.Samples
+	if b.get("/api/samples/"+mine, &samples); len(samples.Delays) != 1 || samples.Delays[0] <= 0 {
+		t.Errorf("%+v", samples)
+	}
+
+	b.ok(h.say(`{"do":"exit","on":"<desktop>","to":"<relay>"}`))
+	b.ok(`{"do":"publish"}`)
+	v = until(t, next, func(v domain.View) bool { return v.Version == 2 && v.UpToDate == 3 && !v.Publishing && !v.CanUndo })
+	if len(v.Changes) != 0 || v.Maps[0].Title != "desktop internet through relay" {
+		t.Errorf("%+v, %+v", v.Changes, v.Maps)
+	}
+	s, err := h.Section("desktop")
+	if err != nil || !slices.ContainsFunc(s.Rules, func(r netmap.Rule) bool { return r.String() == "default -> chain:far" }) {
+		t.Errorf("desktop's rules in the map that went out: %v, %v", s.Rules, err)
+	}
+
+	// whose only server moves is cut off, and the owner has the last word
+	h.ids["pair"] = domain.NodeID(domain.Between(h.ids["nas"], h.ids["relay-home"]).String())
+	b.ok(h.say(`{"do":"unlink","on":"<pair>"}`))
+	b.ok(`{"do":"publish"}`)
+	b.ok(h.say(`{"do":"address","on":"<relay>","to":"203.0.113.1"}`))
+	if _, body := b.act(`{"do":"publish"}`); !strings.Contains(body, "it would cut off ") {
+		t.Error(body)
+	}
+	b.ok(`{"do":"publish","to":"anyway"}`)
+	b.ok(h.say(`{"do":"remove","on":"<laptop>"}`))
+	if _, body := b.act(`{"do":"publish","to":"anyway"}`); !strings.Contains(body, "this machine would leave the space") {
+		t.Error(body)
+	}
+	b.ok(`{"do":"undo"}`)
+
+	// an earlier map is the spec it was made from
+	b.ok(`{"do":"restore","on":"1"}`)
+	if text, _ := os.ReadFile(filepath.Join(h.cfg.dir, "spec.yaml")); string(text) != example.Spec {
+		t.Errorf("%s", text)
+	}
+	if h.Handed != 4 {
+		t.Errorf("%d maps were sent", h.Handed)
+	}
+}
+
+func TestAMapThatIsNotOut(t *testing.T) {
+	h := newHome(t)
+	if err := example.Build(h.cfg.dir); err != nil { // by the command, and not sent
+		t.Fatal(err)
+	}
+	link, _ := start(t, h.cfg)
+	b := open(t, link)
+	next := b.tab()
+	until(t, next, func(v domain.View) bool { return v.Unsent })
+	b.ok(h.say(`{"do":"rename","on":"<nas>","to":"attic"}`))
+	b.ok(`{"do":"publish"}`)
+	v := until(t, next, func(v domain.View) bool { return !v.Unsent && !v.Publishing })
+	if h.Handed != 2 || len(v.Changes) != 1 || v.Version != 1 {
+		t.Errorf("%d sent, %+v", h.Handed, v)
+	}
+
+	h.Off()
+	until(t, next, func(v domain.View) bool { return v.Problem == "thinkpol is off on this machine" && v.Online == 0 })
+	if _, body := b.act(`{"do":"publish"}`); !strings.Contains(body, "thinkpol is off") || h.Handed != 2 {
+		t.Error(body)
+	}
+	h.Up()
+	h.Down("relay")
+	v = until(t, next, func(v domain.View) bool { return len(v.Alarms) == 1 })
+	if v.Alarms[0].Name != "laptop – relay" || v.Online != 2 {
+		t.Errorf("%+v", v)
+	}
+}
+
+func TestSomebodyElseWritesTheSpec(t *testing.T) {
+	h := newHome(t)
+	link, _ := start(t, h.cfg)
+	b := open(t, link)
+	next := b.tab()
+	b.ok(h.say(`{"do":"rename","on":"<nas>","to":"attic"}`))
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(h.cfg.dir, "spec.yaml"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// their text has the old name, whose public file went with the rename
+	write(strings.Replace(example.Spec, "exit: relay}", "exit: relay-home}", 1))
+	v := until(t, next, func(v domain.View) bool {
+		return !v.CanUndo && len(v.Changes) > 0 && v.Changes[0].ID != "name:"+string(h.ids["nas"])
+	})
+	if len(v.Changes) != 3 { // the sites of both servers, and a chain that has another's exit
+		t.Errorf("%+v", v.Changes)
+	}
+	if v.CantBuild != "" { // for a moment
+		until(t, next, func(v domain.View) bool { return v.CantBuild == "" })
+	}
+	write("nodes: [")
+	v = until(t, next, func(v domain.View) bool { return v.CantBuild != "" })
+	if !strings.HasPrefix(v.CantBuild, "spec.yaml, line 1: ") || len(v.Nodes) != 5 {
+		t.Errorf("%+v", v)
+	}
+	write(example.Spec)
+	until(t, next, func(v domain.View) bool { return v.CantBuild == "" && len(v.Changes) == 0 })
+}
+
+func TestADeviceJoinsOnTheCanvas(t *testing.T) {
+	h := newHome(t)
+	link, _ := start(t, h.cfg)
+	b := open(t, link)
+	next := b.tab()
+	until(t, next, func(v domain.View) bool { return v.Known == 3 })
+	b.ok(h.say(`{"do":"rename","on":"<nas>","to":"attic"}`)) // waits for its own map
+
+	device := func(v domain.View, id domain.NodeID) (n domain.NodeView) {
+		for _, n = range v.Nodes {
+			if n.ID == id {
+				return n
+			}
+		}
+		return domain.NodeView{}
+	}
+	invited := func(id string) string {
+		t.Helper()
+		return until(t, next, func(v domain.View) bool { return device(v, domain.NodeID(id)).Invite == "ready" }).
+			Nodes[5].InviteURL
+	}
+	b.ok(`{"do":"add","place":{"x":70,"y":80}}`)
+	b.ok(`{"do":"rename","on":"n1","to":"tablet"}`)
+	b.ok(h.say(`{"do":"pull","layer":"network","on":"n1","to":"<relay>"}`))
+	url := invited("n1")
+	b.ok(h.say(`{"do":"exit","on":"n1","to":"<relay>"}`))
+	code, err := h.Ask(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	until(t, next, func(v domain.View) bool { return device(v, "n1").Code == code })
+	if _, body := b.act(`{"do":"approve","on":"n1","to":"000 000"}`); !strings.Contains(body, "shows another code") {
+		t.Error(body)
+	}
+	b.ok(`{"do":"approve","on":"n1","to":"` + code + `"}`)
+	v := until(t, next, func(v domain.View) bool { return v.Machines == 6 })
+	if len(v.Changes) != 1 || len(v.Nodes) != 6 || device(v, "n1").ID != "" {
+		t.Errorf("%+v", v)
+	}
+	i := slices.IndexFunc(v.Nodes, func(n domain.NodeView) bool { return n.Name == "tablet" })
+	if n := v.Nodes[i]; n.X != 70 || n.Exit != h.ids["relay"] || n.State != domain.Live {
+		t.Errorf("%+v", n)
+	}
+
+	// one that is declined asks again with a new link
+	b.ok(`{"do":"add"}`)
+	b.ok(`{"do":"rename","on":"n2","to":"phone"}`)
+	b.ok(h.say(`{"do":"pull","layer":"network","on":"<relay-home>","to":"n2"}`))
+	b.ok(`{"do":"decline","on":"n2"}`)
+	until(t, next, func(v domain.View) bool { return device(v, "n2").Invite == "expired" })
+	b.ok(`{"do":"new-invite","on":"n2"}`)
+	until(t, next, func(v domain.View) bool { return device(v, "n2").Invite == "ready" })
+	b.ok(`{"do":"remove","on":"n2"}`)
+	s, err := h.Section("relay-home")
+	if err != nil || slices.ContainsFunc(s.Places, func(p netmap.Place) bool { return !p.Declined }) {
+		t.Errorf("a link that nobody sees still works: %+v, %v", s.Places, err)
+	}
+}
+
+func TestServeSaysWhatIsMissing(t *testing.T) {
+	h := newHome(t)
+	start(t, h.cfg)
+	for want, dir := range map[string]string{"is open in another tpol-admin": h.cfg.dir, "spec.yaml: no such file": t.TempDir()} {
+		err := serve(t.Context(), config{dir: dir, noOpen: true}, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "\n") {
+			t.Errorf("%q, want %q", err, want)
+		}
+		if files, _ := os.ReadDir(dir); dir != h.cfg.dir && len(files) > 0 {
+			t.Errorf("it left %v", files)
+		}
+	}
+	unbuilt := newHome(t).cfg
+	unbuilt.noOpen = true
+	if err := os.Remove(filepath.Join(unbuilt.dir, "keys", devmap.SecretsFile)); err != nil {
+		t.Fatal(err)
+	}
+	if err := serve(t.Context(), unbuilt, io.Discard); err == nil || !strings.Contains(err.Error(), "tpol-admin map build") {
+		t.Errorf("a folder without a map: %v", err)
 	}
 }
 
@@ -324,7 +594,9 @@ func TestTheDevelopmentPageIsBehindTheSessionToo(t *testing.T) {
 		_, _ = io.WriteString(w, "from vite, cookie:"+r.Header.Get("Cookie"))
 	}))
 	defer vite.Close()
-	link, _ := start(t, config{dir: t.TempDir(), devUI: vite.URL})
+	cfg := newHome(t).cfg
+	cfg.devUI = vite.URL
+	link, _ := start(t, cfg)
 
 	stranger := newStranger(t, link)
 	if code := stranger.do("GET", "/src/main.tsx", "", nil).StatusCode; code != http.StatusUnauthorized {
@@ -337,17 +609,17 @@ func TestTheDevelopmentPageIsBehindTheSessionToo(t *testing.T) {
 }
 
 func TestTheDatabaseIsTheOwnersOnly(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "tpol-admin.db"), nil, 0o644); err != nil {
+	h := newHome(t)
+	if err := os.WriteFile(filepath.Join(h.cfg.dir, "tpol-admin.db"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	start(t, config{dir: dir})
-	files, err := os.ReadDir(dir)
+	start(t, h.cfg)
+	files, err := filepath.Glob(filepath.Join(h.cfg.dir, "tpol-admin.db*"))
 	if err != nil || len(files) < 2 {
 		t.Fatalf("want the database and its side files, got %v, %v", files, err)
 	}
 	for _, f := range files {
-		if info, err := f.Info(); err != nil || info.Mode().Perm() != 0o600 {
+		if info, err := os.Stat(f); err != nil || info.Mode().Perm() != 0o600 {
 			t.Errorf("%v, %v", info, err)
 		}
 	}

@@ -1,40 +1,22 @@
 import { type PointerEvent, useEffect, useRef, useState } from 'react'
-import { getScenes, playScene } from './api'
-import type { NodeView, Scene, View } from './api.gen'
-import { cx, type Desk, isPair, type Layer, useHands } from './desk'
+import type { View } from './api.gen'
+import { cx, type Desk, ends, isPair, known, type Layer, useHands } from './desk'
 import type { Point } from './drawing'
 import { Age, Icon, Mark, when } from './parts'
 import { Close } from './Windows'
-
-// Scenes are the example's: what may happen to a network, played on demand.
-export function Scenes({ view }: { view: View }) {
-  const [scenes, setScenes] = useState<Scene[]>([])
-  useEffect(() => void getScenes().then((all) => all && setScenes(all)), [view])
-  if (!scenes.length) return null
-  return (
-    <nav className="scenes" aria-label="Example">
-      <b>Example</b>
-      {scenes.map(({ id, label, on, ready }) => (
-        <button key={id} aria-pressed={on} disabled={!ready} onClick={() => playScene(id)}>
-          {label}
-        </button>
-      ))}
-    </nav>
-  )
-}
 
 export function TopBar({ view, desk, connected }: { view: View; desk: Desk; connected: boolean }) {
   const { change } = useHands()
   const toggle = (panel: Desk['panel']) =>
     change((now) => ({ panel: now.panel === panel ? '' : panel, windows: [], selected: '' }))
   const { online, machines, upToDate, publishing, changes } = view
-  const down = view.alarms.some((alarm) => !isPair(alarm.on))
+  const wrong = connected ? view.problem : 'disconnected'
   return (
     <header className="top">
       <div>
         <h1>{view.name}</h1>
-        <span role="status" className={cx((down || !connected) && 'trouble')}>
-          {!connected ? 'disconnected' : online === machines ? `all ${online} online` : `${online} of ${machines} online`}
+        <span role="status" className={cx(wrong && 'trouble')}>
+          {wrong || `${online === machines ? 'all ' : ''}${online} online`}
         </span>
       </div>
       <div className="layers" role="group" aria-label="Layer">
@@ -47,9 +29,9 @@ export function TopBar({ view, desk, connected }: { view: View; desk: Desk; conn
       <div>
         <button className="flat" aria-pressed={desk.panel === 'maps'} onClick={() => toggle('maps')}>
           Map {view.version}
-          {upToDate < machines && !publishing && <span className="mono"> on {upToDate} of {machines}</span>}
+          {upToDate < view.known && !publishing && <span className="mono"> on {upToDate} of {view.known}</span>}
         </button>
-        <button className="publish" disabled={!changes.length && !publishing} onClick={() => toggle('publish')}>
+        <button className="publish" disabled={!toPublish(view) && !publishing} onClick={() => toggle('publish')}>
           {publishing ? 'Publishing' : 'Publish'}
           {changes.length > 0 && !publishing && <i>{changes.length}</i>}
         </button>
@@ -57,6 +39,8 @@ export function TopBar({ view, desk, connected }: { view: View; desk: Desk; conn
     </header>
   )
 }
+
+export const toPublish = (view: View) => view.changes.length > 0 || view.unsent || view.cantBuild !== ''
 
 export const showLayer = (desk: Desk, layer: Layer): Partial<Desk> => ({
   layer,
@@ -78,7 +62,7 @@ export function Alarm({ view }: { view: View }) {
     >
       <span>{alarm.name}</span>
       <span className="mono">
-        no answer <Age since={alarm.since} />
+        no answer {alarm.since > 0 && <Age since={alarm.since} />}
       </span>
       <span>{alarm.affects.join(', ')}</span>
     </button>
@@ -89,22 +73,35 @@ export function Panel({ view, desk }: { view: View; desk: Desk }) {
   const { change } = useHands()
   if (!desk.panel) return null
   const publishing = desk.panel === 'publish'
-  if (publishing && !view.publishing && !view.changes.length) return null
-  const title = publishing ? `Map ${view.version + 1}` : 'Maps'
+  if (publishing && !view.publishing && !toPublish(view)) return null
+  const title = publishing ? `Map ${view.version + (view.publishing || view.unsent ? 0 : 1)}` : 'Maps'
   return (
     <section className="window panel" role="dialog" aria-label={title}>
       <header>
         <b>{title}</b>
         <Close close={() => change(() => ({ panel: '', selected: '' }))} />
       </header>
-      {publishing ? view.publishing ? <Holders view={view} /> : <Changes view={view} /> : <Maps view={view} />}
+      {!publishing ? <Maps view={view} /> : view.publishing ? <Holders view={view} /> : view.unsent ? <Unsent /> : <Changes view={view} />}
     </section>
+  )
+}
+
+// Unsent is a map that is made and not out: it goes before another is made.
+function Unsent() {
+  const { publish } = useHands()
+  return (
+    <footer>
+      <span className="trouble">Not sent</span>
+      <button className="button main" onClick={() => publish({ do: 'publish' })}>
+        Send
+      </button>
+    </footer>
   )
 }
 
 function Changes({ view }: { view: View }) {
   const { act, change, publish } = useHands()
-  const { changes, reconnect, cutOff } = view
+  const { changes, reconnect, cutOff, cantBuild } = view
   // what the line under the hand is about steps forward on the canvas
   const point = (on: string) =>
     change((desk) => ({ selected: on, layer: isPair(on) && !view.links.some((l) => l.id === on) ? 'overlay' : desk.layer }))
@@ -122,6 +119,8 @@ function Changes({ view }: { view: View }) {
         ))}
       </ul>
       <dl>
+        {cantBuild && <dt>Error</dt>}
+        {cantBuild && <dd className="trouble">{cantBuild}</dd>}
         <dt>Reconnect</dt>
         <dd>{reconnect.join(', ') || 'none'}</dd>
         <dt>Cut off</dt>
@@ -135,10 +134,10 @@ function Changes({ view }: { view: View }) {
         )}
       </dl>
       <footer>
-        <button className="button" onClick={() => act({ do: 'take-all-back' })}>
+        <button className="button" disabled={!changes.length} onClick={() => act({ do: 'take-all-back' })}>
           Take all back
         </button>
-        <button className={cx('button main', cutOff.length > 0 && 'danger')} onClick={() => publish({ do: 'publish' })}>
+        <button className={cx('button main', cutOff.length > 0 && 'danger')} onClick={() => publish({ do: 'publish', to: cutOff.length ? 'anyway' : '' })}>
           {cutOff.length ? 'Publish anyway' : 'Publish'}
         </button>
       </footer>
@@ -146,19 +145,21 @@ function Changes({ view }: { view: View }) {
   )
 }
 
-const published = (node: NodeView) => node.state !== 'new'
-
-// Holders is who has the newest map.
+// Holders is who has the newest map, of those that it is known of.
 function Holders({ view }: { view: View }) {
   return (
     <ul className="list">
-      {view.nodes.filter(published).map(({ id, name, has, upToDate, trouble }) => (
-        <li key={id}>
-          <Mark of={upToDate ? 'ok' : trouble === 'broken' ? 'broken' : trouble === 'off' ? 'off' : 'coming'} />
-          <span>{name}</span>
-          <span className="mono">{upToDate || !trouble ? has || '–' : trouble === 'broken' ? 'no answer' : 'offline'}</span>
-        </li>
-      ))}
+      {view.nodes.flatMap(({ id, name, has, upToDate }) => {
+        if (!has) return []
+        const down = !upToDate && view.alarms.some((alarm) => ends(alarm.on).includes(id))
+        return (
+          <li key={id}>
+            <Mark of={upToDate ? 'ok' : down ? 'broken' : 'coming'} />
+            <span>{name}</span>
+            <span className="mono">{down ? 'no answer' : has}</span>
+          </li>
+        )
+      })}
     </ul>
   )
 }
@@ -170,7 +171,7 @@ function Maps({ view }: { view: View }) {
   }
   return (
     <>
-      {view.upToDate < view.machines && <Holders view={view} />}
+      {view.upToDate < view.known && <Holders view={view} />}
       <ul className="list maps">
         {view.maps.map(({ version, at, title }, i) => (
           <li key={version}>
@@ -192,15 +193,14 @@ function Maps({ view }: { view: View }) {
   )
 }
 
-type ToolsProps = { view: View; add: (kind: string, at?: Point) => void }
+type ToolsProps = { view: View; add: (at?: Point) => void }
 
 export function Tools({ view, add }: ToolsProps) {
   const { act } = useHands()
   return (
     <div className="tools">
       <div className="palette">
-        <Adder kind="device" icon="laptop" label="Device" add={add} />
-        <Adder kind="server" icon="server" label="Server" add={add} />
+        <Adder add={add} />
       </div>
       <button className="button square" aria-label="Undo" disabled={!view.canUndo} onClick={() => act({ do: 'undo' })}>
         <Icon name="undo" />
@@ -215,8 +215,8 @@ export function Tools({ view, add }: ToolsProps) {
   )
 }
 
-// Adder adds a node where it is dropped, or in the next free place when pressed.
-function Adder({ kind, icon, label, add }: { kind: string; icon: string; label: string; add: ToolsProps['add'] }) {
+// Adder adds a device where it is dropped, or in the next free place when pressed.
+function Adder({ add }: Pick<ToolsProps, 'add'>) {
   const [at, setAt] = useState<Point>()
   const start = useRef<Point | null>(null)
   const dragged = useRef(false)
@@ -236,20 +236,20 @@ function Adder({ kind, icon, label, add }: { kind: string; icon: string; label: 
         onPointerMove={move}
         onPointerUp={() => {
           dragged.current = !!at
-          if (at) add(kind, at)
+          if (at) add(at)
         }}
         onLostPointerCapture={() => {
           start.current = null
           setAt(undefined)
         }}
-        onClick={(event) => (!event.detail || !dragged.current) && add(kind)} // no detail: a key
+        onClick={(event) => (!event.detail || !dragged.current) && add()} // no detail: a key
       >
-        <Icon name={icon} />
-        {label}
+        <Icon name="laptop" />
+        Device
       </button>
       {at && (
         <div className="tag" style={{ left: at.x + 12, top: at.y + 12 }}>
-          {kind}
+          device
         </div>
       )}
     </>
@@ -258,7 +258,7 @@ function Adder({ kind, icon, label, add }: { kind: string; icon: string; label: 
 
 export type MenuAt = Point & { id: string }
 
-export function Menu({ menu, node, close }: { menu: MenuAt; node?: NodeView; close: () => void }) {
+export function Menu({ menu, view, close }: { menu: MenuAt; view: View; close: () => void }) {
   const { act, change, open } = useHands()
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -267,6 +267,7 @@ export function Menu({ menu, node, close }: { menu: MenuAt; node?: NodeView; clo
     document.addEventListener('pointerdown', outside, true)
     return () => document.removeEventListener('pointerdown', outside, true)
   }, [close])
+  const node = view.nodes.find((n) => n.id === menu.id)
   if (!node) return null
   const item = (label: string, press: () => void) => (
     <button
@@ -282,7 +283,7 @@ export function Menu({ menu, node, close }: { menu: MenuAt; node?: NodeView; clo
   return (
     <div ref={list} className="menu" role="menu" style={{ left: menu.x, top: menu.y }}>
       {item('Rename', () => change(() => ({ renaming: node.id })))}
-      {node.state !== 'new' && item('Health', () => open('node', node.id, 'health'))}
+      {known(view, node.id).length > 0 && item('Health', () => open('node', node.id, 'health'))}
       {item('Remove', () => void act({ do: 'remove', on: node.id }))}
     </div>
   )

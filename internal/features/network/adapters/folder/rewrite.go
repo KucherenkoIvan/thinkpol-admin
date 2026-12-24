@@ -53,6 +53,16 @@ func node(n domain.Network, id domain.NodeID) (domain.Node, bool) {
 	return n.Nodes[i], true
 }
 
+// ends are a device and its server, or two servers.
+func ends(n domain.Network, p domain.Pair) (domain.Node, domain.Node) {
+	a, _ := node(n, p.A)
+	b, _ := node(n, p.B)
+	if a.Kind == domain.Server {
+		return b, a
+	}
+	return a, b
+}
+
 func order(n domain.Network, p domain.Pair) (names []string, linked bool) {
 	for _, l := range n.Links {
 		if l.Pair == p {
@@ -77,7 +87,7 @@ func rewrite(s source, want domain.Network, before []source) (source, error) {
 			return s, err
 		}
 	}
-	if err := s.keepWays(want, was); err != nil {
+	if err := s.setWays(want, was); err != nil {
 		return s, err
 	}
 	return s, s.check(want)
@@ -158,11 +168,7 @@ func (s *source) setLinks(want domain.Network, _ []source) error {
 	// A device gets its ways through the servers' links.
 	for _, kind := range []domain.Kind{domain.Server, domain.Device} {
 		for _, l := range want.Links {
-			a, _ := node(want, l.A)
-			b, _ := node(want, l.B)
-			if a.Kind == domain.Server {
-				a, b = b, a
-			}
+			a, b := ends(want, l.Pair)
 			if _, linked := order(s.network(), l.Pair); !linked && a.Kind == kind {
 				if err := s.take(s.Link(a.Name, b.Name)); err != nil {
 					return err
@@ -180,7 +186,8 @@ func (s *source) setLinks(want domain.Network, _ []source) error {
 	for _, l := range want.Links {
 		is, linked := order(s.network(), l.Pair)
 		if should, _ := order(want, l.Pair); linked && !slices.Equal(is, should) {
-			if err := s.take(s.SetTransports(s.name(l.A), s.name(l.B), should)); err != nil {
+			a, b := ends(want, l.Pair)
+			if err := s.take(s.SetTransports(a.Name, b.Name, should)); err != nil {
 				return err
 			}
 		}
@@ -220,9 +227,10 @@ func (s *source) setRoutes(want domain.Network, _ []source) error {
 	return nil
 }
 
-// keepWays makes those for the devices that talk, and gives back the others that
-// are still wanted and went with a link. One that was there may have no other way.
-func (s *source) keepWays(want domain.Network, was []domain.Pair) error {
+// setWays makes those for the devices that talk, and gives back the others that
+// went with a link and are still wanted. One that was there may have no other
+// way.
+func (s *source) setWays(want domain.Network, was []domain.Pair) error {
 	for _, p := range want.Talks {
 		if !slices.Contains(s.network().Talks, p) {
 			if err := s.take(s.SetTalk(s.name(p.A), s.name(p.B), true)); err != nil && !slices.Contains(was, p) {
@@ -230,13 +238,17 @@ func (s *source) keepWays(want domain.Network, was []domain.Pair) error {
 			}
 		}
 	}
-	for _, p := range was {
-		for _, ends := range [][2]domain.NodeID{{p.A, p.B}, {p.B, p.A}} {
-			device, there := node(want, ends[0])
-			goes := device.Exit == ends[1] ||
-				!device.Outside && slices.ContainsFunc(want.Rules, func(r domain.Rule) bool { return r.Server == ends[1] })
-			if there && device.Kind == domain.Device && goes {
-				_ = s.take(s.Reach(device.Name, s.name(ends[1])))
+	is := s.network()
+	for _, d := range is.Nodes {
+		if d.Kind != domain.Device {
+			continue
+		}
+		alone := !slices.ContainsFunc(was, func(p domain.Pair) bool { return p.A == d.ID || p.B == d.ID })
+		for _, server := range is.Nodes {
+			goes := d.Exit == server.ID ||
+				!d.Outside && slices.ContainsFunc(is.Rules, func(r domain.Rule) bool { return r.Server == server.ID })
+			if goes && (alone || slices.Contains(was, domain.Between(d.ID, server.ID))) {
+				_ = s.take(s.Reach(d.Name, server.Name))
 			}
 		}
 	}
@@ -248,6 +260,7 @@ func (s *source) keepWays(want domain.Network, was []domain.Pair) error {
 func (s *source) check(want domain.Network) error {
 	is := s.network()
 	for _, n := range []*domain.Network{&is, &want} {
+		n.Nodes = slices.Clone(n.Nodes)
 		for i := range n.Nodes {
 			o := &n.Nodes[i]
 			*o = domain.Node{ID: o.ID, Name: o.Name, Kind: o.Kind, Endpoints: o.Endpoints, Exit: o.Exit}

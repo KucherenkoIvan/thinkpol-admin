@@ -65,9 +65,7 @@ const Card = memo(function Card({ data }: NodeProps<CardNode>) {
         {asks ? (
           <span className="code">{node.code}</span>
         ) : (
-          <span className="says">
-            {says} {node.since > 0 && node.state !== 'gone' && <Age since={node.since} />}
-          </span>
+          <span className="says">{says}</span>
         )}
       </span>
       {node.state !== 'gone' && (
@@ -75,7 +73,7 @@ const Card = memo(function Card({ data }: NodeProps<CardNode>) {
       )}
       {asks && (
         <span className="answer nodrag nopan" onClick={(event) => event.stopPropagation()}>
-          <button className="button main" onClick={() => publish({ do: 'approve', on: node.id })}>
+          <button className="button main" onClick={() => publish({ do: 'approve', on: node.id, to: node.code })}>
             Approve
           </button>
           <button className="button" onClick={() => act({ do: 'decline', on: node.id })}>
@@ -117,12 +115,12 @@ function cardData(view: View, node: NodeView, desk: Desk, pulling: Pulling | nul
     chip = 'cut off'
     chipLook = 'broken'
   } else if (link && node.id !== selected) {
-    chip = link.trouble ? 'no answer' : link.inUse
-    chipLook = link.trouble ? 'broken' : link.state === 'new' ? 'new' : ''
+    chip = link.down ? 'no answer' : link.inUse
+    chipLook = link.down ? 'broken' : link.state === 'new' ? 'new' : ''
   }
   let version = ''
-  if (!gone && node.state !== 'new' && (view.publishing || !node.upToDate)) {
-    version = node.upToDate ? `✓ ${node.has}` : `${node.has || '–'}`
+  if (!gone && node.has && (view.publishing || !node.upToDate)) {
+    version = `${node.upToDate ? '✓ ' : ''}${node.has}`
   }
   let look = related(view, node.id, desk) ? '' : 'dim'
   if (pulling) {
@@ -134,7 +132,7 @@ function cardData(view: View, node: NodeView, desk: Desk, pulling: Pulling | nul
   return {
     node: { ...node, x: 0, y: 0 }, // its place is the canvas's business
     says: node[layer],
-    look: cx(node.kind, node.state, node.trouble, look),
+    look: cx(node.kind, node.state, look),
     chip,
     chipLook,
     version,
@@ -155,9 +153,9 @@ function wireLook(link: LinkView, selected: string) {
   const mine = selected === link.id || (!isPair(selected) && [link.from, link.to].includes(selected))
   return cx(
     link.state,
-    link.trouble,
+    link.down && 'broken',
     selected && (mine ? 'on' : 'dim'),
-    link.traffic > 0.5 && link.state === 'live' && !link.trouble && 'busy',
+    link.traffic > 0.5 && link.state === 'live' && !link.down && 'busy',
   )
 }
 
@@ -399,7 +397,7 @@ const Ages = memo(function Ages({ edges }: { edges: WireEdge[] }) {
     <ViewportPortal>
       {edges.map(
         ({ id, data }) =>
-          data?.link.alone && (
+          !!data?.link.since && (
             <span key={id} className="chip broken onlink" style={{ left: data.middle.x, top: data.middle.y }}>
               <Age since={data.link.since} />
             </span>
