@@ -53,14 +53,15 @@ func IsSite(r netmap.Rule) bool {
 	return r.Match.Kind == netmap.MatchDomainSuffix && r.Action.Kind == netmap.ActionChain
 }
 
-// SiteOf is what a rule sends through a chain: a site by its name, and anything
-// else as the spec writes it, e.g. domain:example.com for that name alone. It is
-// empty for the default rule and for those without a chain.
+// SiteOf is what a rule sends out through a chain: a site by its name, and
+// anything else as the spec writes it, e.g. domain:example.com for that name
+// alone. It is empty for the default rule, the local ranges and rules without a
+// chain.
 func SiteOf(r netmap.Rule) string {
 	switch {
 	case IsSite(r):
 		return r.Match.Value
-	case r.Action.Kind == netmap.ActionChain && r.Match.Kind != netmap.MatchDefault:
+	case r.Action.Kind == netmap.ActionChain && r.Match.Kind != netmap.MatchDefault && r.Match.Kind != netmap.MatchLocal:
 		return r.Match.String()
 	}
 	return ""
@@ -129,6 +130,11 @@ func (s *Spec) Remove(name string) (*Spec, error) {
 	node := s.node(name)
 	goes := func(chain string) bool {
 		return slices.ContainsFunc(s.Chains, func(ch Chain) bool { return ch.Name == chain && ch.Exit == node })
+	}
+	for _, r := range s.Rules {
+		if goes(r.Action.Chain) && SiteOf(r) == "" && r.Match.Kind != netmap.MatchDefault {
+			return nil, fmt.Errorf("%s: the rule %s goes through %s", s.File, r, name)
+		}
 	}
 	return s.edit(func(t *specText) {
 		s.removePaths(t, func(p Path) bool { return slices.Contains(p.Nodes, node) })
@@ -463,20 +469,28 @@ func (s *Spec) giveLists(t *specText, node int) {
 }
 
 // SetSite sends a site through a server for every device whose tunnel is on, or
-// with an empty one where the other rules say. The site is one of SiteOf.
+// with an empty one where the other rules say. The site is one of SiteOf. The
+// first rule that matches wins: a new one goes in front of those that cover it,
+// and behind those for a name under it.
 func (s *Spec) SetSite(site, server string) (*Spec, error) {
 	at, to, covered := -1, 0, false
 	for i, r := range s.Rules {
+		name, suffix := "."+r.Match.Value, r.Match.Kind == netmap.MatchDomainSuffix
 		if SiteOf(r) == site {
 			at = i
+		} else if suffix && strings.HasSuffix("."+site, name) {
+			covered = true
 		}
-		under := r.Match.Kind == netmap.MatchDomain && strings.HasSuffix("."+r.Match.Value, "."+site)
-		if !IsSite(r) && !under {
-			continue
-		}
-		if covered = covered || IsSite(r) && strings.HasSuffix(site, "."+r.Match.Value); !covered { // the first match wins
+		under := (suffix || r.Match.Kind == netmap.MatchDomain) && strings.HasSuffix(name, "."+site)
+		if !covered && (IsSite(r) || under) {
 			to = i + 1
 		}
+	}
+	match := "domain-suffix:" + site
+	if at >= 0 {
+		match = s.Rules[at].Match.String()
+	} else if strings.Contains(site, ":") {
+		return nil, fmt.Errorf("add %s in %s: its place among the rules counts", site, s.File)
 	}
 	out, err := s.edit(func(t *specText) {
 		if server == "" {
@@ -484,10 +498,7 @@ func (s *Spec) SetSite(site, server string) (*Spec, error) {
 			return
 		}
 		s.addChain(t, server)
-		rule := site + " -> chain:" + s.chainTo(server)
-		if !strings.Contains(site, ":") {
-			rule = "domain-suffix:" + rule
-		}
+		rule := match + " -> chain:" + s.chainTo(server)
 		if at >= 0 {
 			t.set(rule, "rules", at)
 			return
