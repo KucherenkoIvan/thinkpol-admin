@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -185,10 +186,55 @@ func TestAnEditChangesItsLinesOnly(t *testing.T) {
 	}
 }
 
+// sparse is the example without talks and sites: its map leaves out the devices'
+// links to relay, whose exit they have no use for.
+var sparse = regexp.MustCompile(`(?m)^  - (\[\w+, [\w-]+, \w+\]|domain-suffix.*)\n`).ReplaceAllString(example.Spec, "")
+
+func TestALinkStaysInTheMapWithoutItsExit(t *testing.T) {
+	o := newOwner(t, sparse)
+	nas, desktop, home, relay := o.id("nas"), o.id("desktop"), o.id("relay-home"), o.id("relay")
+	o.do(domain.Do(domain.SetExit(nas, relay)))
+	moved := strings.Replace(sparse, "{name: nas, kind: device}", "{name: nas, kind: device, exit: far, chains: [home]}", 1)
+	if o.text() != moved {
+		t.Errorf("%s", o.text())
+	}
+	if ahead := o.get().Ahead; len(ahead.CutOff) > 0 || ahead.Problem != "" {
+		t.Errorf("%+v", ahead)
+	}
+	o.wantLines("· nas internet through relay")
+	o.do(domain.Do(domain.Unlink(domain.Between(nas, home)))) // its chain needs a path
+	if s := o.get(); len(s.Ahead.CutOff) != 1 || s.Ahead.Problem != "" || strings.Contains(o.text(), "chains: [home]") {
+		t.Errorf("%+v\n%s", s.Ahead, o.text())
+	}
+	o.do((*domain.Space).Undo, domain.Do(domain.SetExit(nas, home)))
+	if o.text() != sparse {
+		t.Errorf("%s", o.text())
+	}
+
+	// once it is in the live map, the same goes for the way back, and for a site's
+	o.do(domain.Do(domain.SetExit(nas, relay)), domain.Do(domain.AddSite(relay, "example.com")))
+	if err := example.Build(o.dir); err != nil {
+		t.Fatal(err)
+	}
+	o.do(domain.Do(domain.SetExit(nas, home)), domain.Do(domain.RemoveSite(relay, "example.com")))
+	if s := o.get(); len(s.Ahead.CutOff) > 0 || s.Ahead.Unseen || strings.Count(o.text(), "far]") != 3 {
+		t.Errorf("%+v\n%s", s.Ahead, o.text())
+	}
+	// a link drawn anew is one in the map
+	o.do(domain.Do(domain.Unlink(domain.Between(desktop, relay))))
+	if n := strings.Count(o.text(), "far]"); n != 2 {
+		t.Errorf("%d devices keep it\n%s", n, o.text())
+	}
+	o.do(func(s *domain.Space) error { return s.Pull(domain.Physical, desktop, relay) })
+	if n := strings.Count(o.text(), "far]"); n != 3 {
+		t.Errorf("%d devices have it\n%s", n, o.text())
+	}
+}
+
 // TestRandomEdits checks after each that the spec says what was wanted, and that
 // undo leads back through the very same texts.
 func TestRandomEdits(t *testing.T) {
-	seeds := uint64(10) // 80 were tried
+	seeds := uint64(10) // 100 were tried
 	if testing.Short() {
 		seeds = 2
 	}
@@ -196,7 +242,8 @@ func TestRandomEdits(t *testing.T) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			t.Parallel()
 			r := rand.New(rand.NewPCG(seed, 7))
-			o := newOwner(t, example.Spec)
+			spec := []string{example.Spec, sparse}[seed%2]
+			o := newOwner(t, spec)
 			texts, done := []string{o.text()}, 0
 			for range 40 {
 				s := o.get()
@@ -254,8 +301,10 @@ func TestRandomEdits(t *testing.T) {
 				if len(now.Past) > done {
 					done, texts = len(now.Past), append(texts, o.text())
 				}
+				// with the default exit gone, a device that was outside stays there: said, and not drawn
+				gone := strings.Contains(o.text(), "default -> direct")
 				for _, line := range o.lines() {
-					if strings.Contains(line, "other settings") {
+					if strings.Contains(line, "other settings") && !gone {
 						t.Fatalf("%s left something behind that the canvas can't show: %q\n%s", name, o.lines(), o.text())
 					}
 				}
@@ -273,7 +322,7 @@ func TestRandomEdits(t *testing.T) {
 				}
 			}
 			o.do((*domain.Space).TakeAllBack)
-			if o.text() != example.Spec || len(o.lines()) > 0 {
+			if o.text() != spec || len(o.lines()) > 0 {
 				t.Errorf("all taken back, and still %q", o.lines())
 			}
 			if public, _ := filepath.Glob(filepath.Join(o.dir, "keys", "*.pub")); len(public) != 6 {

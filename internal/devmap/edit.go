@@ -373,6 +373,64 @@ func (s *Spec) alone(node int) bool {
 	return !slices.ContainsFunc(s.Paths, func(p Path) bool { return slices.Contains(p.Nodes, node) })
 }
 
+// KeepLinks has the devices keep their links to servers whose exit they have no use
+// for, which the map leaves out otherwise (withNeededPaths): in it an exit can be
+// changed without cutting the device off. A link that the live map leaves out
+// already stays so. names are the live spec's for the nodes here.
+func (s *Spec) KeepLinks(live *Spec, names map[string]string) (*Spec, error) {
+	bare := *s
+	bare.Nodes = slices.Clone(s.Nodes)
+	for i := range bare.Nodes {
+		bare.Nodes[i].Chains = nil
+	}
+	mapped, liveMapped := bare.withNeededPaths(), live.withNeededPaths()
+	out := s
+	for i, n := range s.Nodes {
+		if n.Kind != netmap.NodeDevice {
+			continue
+		}
+		was := live.node(names[n.Name])
+		var keep, now, seen []string
+		for c, ch := range s.Chains {
+			exit := s.Nodes[ch.Exit].Name
+			had := was >= 0 && slices.ContainsFunc(live.Nodes[was].Chains, func(l int) bool { return live.Chains[l].Name == ch.Name })
+			has := slices.Contains(n.Chains, c)
+			if has {
+				now = append(now, ch.Name)
+			}
+			used := n.TunnelOff || slices.ContainsFunc(bare.chainsOf(bare.Nodes[i]), func(o Chain) bool { return o.Exit == ch.Exit })
+			dropped := !used && !slices.Contains(seen, exit) && s.linked(i, ch.Exit) && !mapped.linked(i, ch.Exit)
+			if there := live.node(names[exit]); dropped && was >= 0 && there >= 0 {
+				dropped = !live.linked(was, there) || liveMapped.linked(was, there)
+			}
+			seen = append(seen, exit)
+			reached := slices.ContainsFunc(s.Paths, func(p Path) bool { return p.otherEnd(i) == ch.Exit })
+			if reached && (had || dropped || has && !used) {
+				keep = append(keep, ch.Name)
+			}
+		}
+		if slices.Equal(keep, now) {
+			continue
+		}
+		var err error
+		if out, err = out.edit(func(t *specText) {
+			if now != nil {
+				t.remove("nodes", i, "chains")
+			}
+		}); err != nil {
+			return nil, err
+		}
+		if out, err = out.edit(func(t *specText) {
+			if keep != nil {
+				t.put("chains", "["+strings.Join(keep, ", ")+"]", "nodes", i)
+			}
+		}); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 // giveLists adds the lists that a device's rules need.
 func (s *Spec) giveLists(t *specText, node int) {
 	var missing []string

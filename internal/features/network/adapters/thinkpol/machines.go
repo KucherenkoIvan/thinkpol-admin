@@ -137,6 +137,16 @@ func (m *Machines) follow(ctx context.Context) error {
 		st, live := r.GetStatus(), m.folder.Live()
 		servers := reachable(st, live)
 		now := question{st.GetMapVersion(), st.GetDataPlane().GetInterface(), strings.Join(servers, " ")}
+		again := now != asked
+		select {
+		case <-ended: // it failed, or nothing was asked yet
+			again = true
+		default:
+		}
+		if again {
+			stop()
+			<-ended // before what it learned is forgotten
+		}
 		m.mu.Lock()
 		if now.tun != asked.tun {
 			m.self, m.servers, m.codes = "", nil, nil
@@ -144,16 +154,9 @@ func (m *Machines) follow(ctx context.Context) error {
 		maps.DeleteFunc(m.servers, func(id string, _ *localapiv1.WatchServersResponse) bool { return !slices.Contains(servers, id) })
 		m.took(st)
 		m.show(live)
-
-		select {
-		case <-ended: // it failed, or nothing was asked yet
-		default:
-			if now == asked {
-				continue
-			}
+		if !again {
+			continue
 		}
-		stop()
-		<-ended
 		asked, ended = now, make(chan struct{})
 		asking, enough := context.WithCancel(ctx)
 		stop = enough

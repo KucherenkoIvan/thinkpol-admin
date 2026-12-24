@@ -90,6 +90,13 @@ func rewrite(s source, want domain.Network, before []source) (source, error) {
 	if err := s.setWays(want, was); err != nil {
 		return s, err
 	}
+	names := map[string]string{}
+	for name, id := range s.ids {
+		names[name] = before[0].name(id)
+	}
+	if err := s.take(s.KeepLinks(before[0].Spec, names)); err != nil {
+		return s, err
+	}
 	return s, s.check(want)
 }
 
