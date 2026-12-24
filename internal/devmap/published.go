@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,15 +22,15 @@ import (
 // once the machine is approved.
 const LinkLife = 7 * 24 * time.Hour
 
-// lockFolder fails at once if another process, or another call, has the lock.
-func lockFolder(keysDir string) (unlock func(), err error) {
+// LockFolder fails at once if another process, or another call, has the lock.
+func LockFolder(keysDir string) (unlock func(), err error) {
 	f, err := os.Open(keysDir)
 	if err != nil {
 		return nil, err
 	}
 	if err := tryLock(f); err != nil {
 		_ = f.Close()
-		return nil, fmt.Errorf("another tpol-admin is changing the space of %s right now", keysDir)
+		return nil, fmt.Errorf("another tpol-admin is working in %s right now", keysDir)
 	}
 	return func() { _ = f.Close() }, nil
 }
@@ -107,7 +108,7 @@ type Published struct {
 
 // OpenPublished keeps everyone else from changing the space until Close.
 func OpenPublished(keysDir, out string, now time.Time) (*Published, error) {
-	unlock, err := lockFolder(keysDir)
+	unlock, err := LockFolder(keysDir)
 	if err != nil {
 		return nil, err
 	}
@@ -147,6 +148,17 @@ func (p *Published) RequestKey() netmap.NodePrivateKey { return p.secrets.reques
 
 // Places are the links' that haven't been over for long, the oldest first.
 func (p *Published) Places() []Place { return slices.Clone(p.secrets.places) }
+
+// Addresses are the last map's, two for each node, by their ids.
+func (p *Published) Addresses() map[string][2]netip.Addr {
+	all := map[string][2]netip.Addr{}
+	if p.secrets.last != nil {
+		for id, n := range p.secrets.last.Nodes {
+			all[id] = [2]netip.Addr{n.IPv4, n.IPv6}
+		}
+	}
+	return all
+}
 
 // Place is the newest of that name.
 func (p *Published) Place(name string) (*Place, error) {

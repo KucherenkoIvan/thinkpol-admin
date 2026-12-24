@@ -2,6 +2,7 @@ package edit
 
 import (
 	"context"
+	"time"
 
 	"github.com/KucherenkoIvan/go-kernel/ddd"
 
@@ -27,7 +28,7 @@ func (q *Queries) View(ctx context.Context) (domain.View, error) {
 	if err != nil {
 		return domain.View{}, err
 	}
-	return space.View(health), nil
+	return space.View(health, time.Now()), nil
 }
 
 func (q *Queries) Pulls(ctx context.Context, layer domain.Layer, from domain.NodeID) ([]domain.Pull, error) {

@@ -1,0 +1,499 @@
+// Package folder is a space's folder, the one the builder's commands use: the
+// draft is its spec, the maps are those built in it. What the spec has no place
+// for (where the cards are, undo, the devices that wait to join) is in the
+// repository behind it.
+//
+// Somebody else may write the spec at any time. Their text wins: it becomes the
+// draft, and the edit that met it is refused.
+package folder
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/KucherenkoIvan/go-kernel/ddd"
+
+	"github.com/KucherenkoIvan/thinkpol-vpn/keyfile"
+	localapiv1 "github.com/KucherenkoIvan/thinkpol-vpn/proto/gen/thinkpol/localapi/v1"
+
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/devmap"
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/ports"
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/links"
+)
+
+type Folder struct {
+	dir   string
+	saved ports.SpaceRepository
+	links links.Space
+
+	mu   sync.Mutex
+	last reading
+}
+
+// reading is what the files said. Nothing in it is changed later.
+type reading struct {
+	mapsStamp, draftStamp string
+
+	text  string
+	draft source
+	keys  map[string]devmap.NodePublic // of the draft's nodes, by name
+
+	shown  domain.Network
+	ahead  domain.Ahead
+	broken string // why the text is no spec: the rest is of the last that was
+
+	maps   []domain.Map // the live one first
+	past   []source     // theirs
+	known  map[domain.NodeID]devmap.NodePublic
+	places []devmap.Place
+	live   ports.Live
+}
+
+// New reads the folder once, to say at once what is missing.
+func New(dir string, saved ports.SpaceRepository, thinkpol localapiv1.LocalServiceClient) (*Folder, error) {
+	f := &Folder{dir: dir, saved: saved}
+	f.links = links.Space{KeysDir: f.path("keys"), Map: f.path("map.bin"), Spec: f.path("spec.yaml"), Thinkpol: thinkpol}
+	_, err := f.read()
+	return f, err
+}
+
+func (f *Folder) path(name string) string { return filepath.Join(f.dir, name) }
+
+// MapFile is the last map's.
+func (f *Folder) MapFile() string { return f.links.Map }
+
+func (f *Folder) Live() ports.Live {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.last.live
+}
+
+func (f *Folder) publicFile(name string) string {
+	return filepath.Join(f.links.KeysDir, keyfile.NodePublicFile(name))
+}
+
+// stamp differs once one of the files is written.
+func stamp(paths ...string) string {
+	var b strings.Builder
+	for _, path := range paths {
+		if info, err := os.Stat(path); err == nil {
+			fmt.Fprintln(&b, path, info.Size(), info.ModTime().UnixNano())
+		}
+	}
+	return b.String()
+}
+
+func (f *Folder) mapsStamp() string { return stamp(filepath.Join(f.links.KeysDir, devmap.SecretsFile)) }
+
+func (f *Folder) draftStamp(r reading) string {
+	public, _ := filepath.Glob(f.publicFile("*"))
+	files := append(public, f.links.Spec)
+	if r.draft.Spec != nil {
+		for _, l := range r.draft.Lists {
+			files = append(files, f.listFile(l.File))
+		}
+	}
+	return stamp(files...)
+}
+
+func (f *Folder) listFile(file string) string {
+	if filepath.IsAbs(file) {
+		return file
+	}
+	return f.path(file)
+}
+
+func (f *Folder) read() (reading, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r := f.last
+	text, err := os.ReadFile(f.links.Spec)
+	mapsStamp := f.mapsStamp()
+	if err == nil && mapsStamp == r.mapsStamp && string(text) == r.text && f.draftStamp(r) == r.draftStamp {
+		return r, nil
+	}
+	if err == nil && mapsStamp != r.mapsStamp {
+		err = f.readMaps(&r)
+	}
+	if err != nil && f.last.maps != nil { // it was there when the app began
+		r = f.last
+		r.broken = f.line(err)
+		return r, nil
+	} else if err != nil {
+		return r, err
+	}
+	r.mapsStamp, r.text = mapsStamp, string(text)
+	if err := f.readDraft(&r); err != nil {
+		if r.broken = f.line(err); r.draft.Spec == nil { // it was never read
+			r.draft, r.shown = r.past[0], r.maps[0].Network
+		}
+	}
+	r.draftStamp = f.draftStamp(r)
+	f.last = r
+	return r, nil
+}
+
+func (f *Folder) readMaps(r *reading) error {
+	all, err := devmap.History(f.links.KeysDir)
+	if err != nil {
+		return err
+	}
+	published, err := devmap.ReadPublished(f.links.KeysDir, time.Now())
+	if err != nil {
+		return err
+	}
+	r.places, r.known, r.maps, r.past = published.Places(), map[domain.NodeID]devmap.NodePublic{}, nil, nil
+	for i, m := range all {
+		for _, pub := range m.Nodes {
+			r.known[domain.NodeID(pub.ID.String())] = pub
+		}
+		if i > 0 && sameMap(m, all[i-1]) {
+			r.maps[0].Last = m.Version
+			continue
+		}
+		s := source{m.Spec, idsOf(m.Spec, m.Nodes)}
+		now := domain.Map{Version: len(r.maps) + 1, First: m.Version, Last: m.Version, Title: "the first kept", Network: s.network()}
+		if i > 0 {
+			now.Title = domain.Title(r.maps[0].Network, now.Network)
+		}
+		r.maps, r.past = slices.Insert(r.maps, 0, now), slices.Insert(r.past, 0, s)
+	}
+	r.live = ports.Live{Space: published.Space().String(), Version: published.Version(), Nodes: map[netip.Addr]domain.NodeID{}}
+	addresses := published.Addresses()
+	for i, n := range r.maps[0].Network.Nodes {
+		r.maps[0].Network.Nodes[i].IPv4 = addresses[string(n.ID)][0]
+		for _, at := range addresses[string(n.ID)] {
+			r.live.Nodes[at] = n.ID
+		}
+		if n.Kind == domain.Server {
+			r.live.Servers = append(r.live.Servers, n.ID)
+		}
+	}
+	return nil
+}
+
+func sameMap(a, b devmap.PastMap) bool {
+	return a.Spec.Source == b.Spec.Source && reflect.DeepEqual(a.Nodes, b.Nodes) &&
+		reflect.DeepEqual(a.Spec.Vars, b.Spec.Vars) && reflect.DeepEqual(a.Spec.Lists, b.Spec.Lists)
+}
+
+func (f *Folder) readDraft(r *reading) error {
+	vars := r.past[0].Vars
+	s, err := devmap.ParseSpec(f.links.Spec, []byte(r.text), func(name string) (string, bool) {
+		if v, ok := os.LookupEnv(name); ok {
+			return v, true
+		}
+		v, ok := vars[name]
+		return v, ok
+	})
+	if err != nil {
+		return err
+	}
+	r.broken, r.keys = "", map[string]devmap.NodePublic{}
+	for _, n := range s.Nodes {
+		if pub, err := devmap.ReadNodePublic(f.publicFile(n.Name)); err == nil {
+			r.keys[n.Name] = pub
+		}
+	}
+	r.draft = source{s, idsOf(s, r.keys)}
+	r.shown = r.draft.network()
+	f.lookAhead(r)
+	return nil
+}
+
+func (f *Folder) lookAhead(r *reading) {
+	r.ahead = domain.Ahead{}
+	p, err := f.preview(r.draft.Spec)
+	if err != nil {
+		r.ahead.Problem = f.line(err)
+	}
+	for _, c := range p.CutOff {
+		r.ahead.CutOff = append(r.ahead.CutOff, domain.CutOff{ID: r.past[0].ids[c.Name], Reason: c.Reason})
+	}
+	for _, l := range p.Reconnect {
+		r.ahead.Reconnect = append(r.ahead.Reconnect, domain.Between(domain.NodeID(l[0].String()), domain.NodeID(l[1].String())))
+	}
+	for id, at := range p.IPv4 {
+		for i, n := range r.shown.Nodes {
+			if n.ID == domain.NodeID(id.String()) {
+				r.shown.Nodes[i].IPv4 = at
+			}
+		}
+	}
+	// What the canvas shows of the draft, written into the live map's spec, is the
+	// draft but for the rest.
+	seen, err := rewrite(r.past[0], r.shown, r.past)
+	if r.ahead.Unseen = err != nil || !reflect.DeepEqual(plain(seen.Spec), plain(r.draft.Spec)); err == nil {
+		r.ahead.Seen = seen.Source
+	}
+}
+
+func (f *Folder) preview(s *devmap.Spec) (devmap.Preview, error) {
+	if err := devmap.ReadLists(s, os.ReadFile); err != nil {
+		return devmap.Preview{}, err
+	}
+	keys, err := devmap.LoadKeys(f.links.KeysDir, s)
+	if err != nil {
+		return devmap.Preview{}, err
+	}
+	return devmap.LookAhead(s, keys, f.links.KeysDir, time.Now())
+}
+
+// plain is a spec without where things are written and in which order, as far as
+// that says nothing.
+func plain(s *devmap.Spec) map[string]any {
+	name := func(node int) string { return s.Nodes[node].Name }
+	all := map[string]any{"space": s.SpaceName, "presets": s.Presets, "ipv4": s.IPv4Network, "ipv6": s.IPv6Network}
+	for _, l := range s.Lists {
+		l.Pos = devmap.Pos{}
+		all["list "+l.Name] = l
+	}
+	for _, ch := range s.Chains {
+		all["chain "+ch.Name] = name(ch.Exit)
+	}
+	for _, o := range s.Orders {
+		a, b := name(o.Between[0]), name(o.Between[1])
+		all["order "+min(a, b)+" "+max(a, b)] = o.Transports
+	}
+	for _, p := range s.Paths {
+		path := make([]string, len(p.Nodes))
+		for i, n := range p.Nodes {
+			path[i] = name(n)
+		}
+		all["path "+strings.Join(path, " ")] = p.Fastest
+	}
+	var rules []string
+	for _, r := range s.Rules {
+		if devmap.IsSite(r) {
+			all["site "+r.Match.Value] = r.Action.Chain
+		} else {
+			rules = append(rules, r.String())
+		}
+	}
+	all["rules"] = rules
+	for _, n := range s.Nodes {
+		lists, chains := map[string]bool{}, map[string]bool{}
+		for _, l := range n.Lists {
+			lists[s.Lists[l].Name] = true
+		}
+		for _, ch := range n.Chains {
+			chains[s.Chains[ch].Name] = true
+		}
+		if n.Reality != nil {
+			reality := *n.Reality
+			reality.Pos, n.Reality = devmap.Pos{}, &reality
+		}
+		n.Pos, n.Lists, n.Chains = devmap.Pos{}, nil, nil
+		all["node "+n.Name] = []any{n, lists, chains}
+	}
+	return all
+}
+
+// line is the first thing an error says, as the owner reads it on the canvas.
+func (f *Folder) line(err error) string {
+	var at *devmap.Error
+	text := err.Error()
+	if errors.As(err, &at) {
+		if text = at.Msg; at.Pos.Line > 0 {
+			text = fmt.Sprintf("spec.yaml, line %d: %s", at.Pos.Line, text)
+		}
+	}
+	text, _, _ = strings.Cut(text, "\n")
+	text, _, _ = strings.Cut(text, " (")
+	text = strings.TrimPrefix(text, f.links.Spec+": ")
+	return strings.ReplaceAll(text, f.dir+string(filepath.Separator), "")
+}
+
+func (f *Folder) refusal(err error) error {
+	if err == nil || ddd.IsDomainError(err) {
+		return err
+	}
+	return domain.Refuse(f.line(err))
+}
+
+func (f *Folder) Get(ctx context.Context, tx ddd.Transaction) (domain.Space, error) {
+	r, err := f.read()
+	if err != nil {
+		return domain.Space{}, err
+	}
+	s, err := f.saved.Get(ctx, tx)
+	if err != nil {
+		return s, err
+	}
+	s.Name, s.Maps, s.Ahead, s.Read, s.Broken = r.draft.SpaceName, r.maps, r.ahead, r.text, r.broken
+	if s.Broken == "" && s.Draft.Source != r.text {
+		s.Reread = s.Draft.Source != ""
+		s.Past, s.Future = nil, nil
+	}
+	if s.Broken == "" || s.Draft.Source == "" {
+		waiting := s.Draft
+		s.Draft = clone(r.shown)
+		s.Draft.KeepWaiting(waiting)
+	}
+	s.Placed()
+	f.settle(&s, r.places)
+	return s, nil
+}
+
+// settle looks at what became of the invites, here or by the link commands.
+func (f *Folder) settle(s *domain.Space, places []devmap.Place) {
+	for _, n := range slices.Clone(s.Draft.Nodes) {
+		if n.Invite == nil || n.Invite.URL == "" {
+			continue
+		}
+		i := slices.IndexFunc(places, func(p devmap.Place) bool { return p.Node == string(n.Invite.Place) })
+		if i >= 0 && places[i].Decision == devmap.Approved {
+			s.Joined(n.ID, n.Invite.Place)
+			continue
+		}
+		n.Invite.Over = i < 0 || places[i].Decision == devmap.Declined || !time.Now().Before(places[i].Until)
+	}
+}
+
+func clone(n domain.Network) (c domain.Network) {
+	body, err := json.Marshal(n)
+	if err == nil {
+		err = json.Unmarshal(body, &c)
+	}
+	if err != nil {
+		panic(err) // a field that can't be saved either
+	}
+	return c
+}
+
+// Save writes the files last: if saving fails after that, the spec counts as
+// written by somebody else.
+func (f *Folder) Save(ctx context.Context, tx ddd.Transaction, s domain.Space) error {
+	if s.Broken != "" {
+		return f.saved.Save(ctx, tx, s)
+	}
+	r, err := f.read()
+	if err != nil {
+		return err
+	}
+	if r.text != s.Read {
+		return domain.Refuse("spec.yaml was changed meanwhile")
+	}
+	want := s.Draft.Joined()
+	if s.Draft.Source == "" {
+		if s.Draft.Source, err = compose(r, want); err != nil {
+			return f.refusal(err)
+		}
+	}
+	if s.Draft.Source == r.text {
+		return f.saved.Save(ctx, tx, s)
+	}
+	missing, err := f.publicFiles(r, want)
+	if err != nil {
+		return err
+	}
+	if err := f.saved.Save(ctx, tx, s); err != nil {
+		return err
+	}
+	return f.write(r, s.Draft.Source, want, missing)
+}
+
+// compose starts from the live map's spec if that leads to the draft, so that
+// edits taken back one by one leave nothing.
+func compose(r reading, want domain.Network) (string, error) {
+	if live, err := rewrite(r.past[0], r.shown, r.past); err == nil && live.Source == r.text {
+		if next, err := rewrite(r.past[0], want, r.past); err == nil {
+			return next.Source, nil
+		}
+	}
+	next, err := rewrite(r.draft, want, r.past)
+	return next.Source, err
+}
+
+// publicFiles are those that a node of the network lacks under its name.
+func (f *Folder) publicFiles(r reading, want domain.Network) (map[string]devmap.NodePublic, error) {
+	missing := map[string]devmap.NodePublic{}
+	for _, n := range want.Nodes {
+		pub, known := r.known[n.ID]
+		for name, id := range r.draft.ids {
+			if key, ok := r.keys[name]; ok && id == n.ID {
+				pub, known = key, true
+			}
+		}
+		if r.draft.ids[n.Name] == n.ID || !known {
+			continue
+		}
+		if _, ours := r.keys[n.Name]; ours {
+			owner := r.draft.ids[n.Name]
+			_, stays := node(want, owner)
+			if _, kept := r.known[owner]; !stays && !kept {
+				return nil, domain.Refuse("keys/" + keyfile.NodePublicFile(n.Name) + " is another machine's")
+			}
+		} else {
+			if there, err := devmap.ReadNodePublic(f.publicFile(n.Name)); err == nil && there == pub {
+				continue
+			} else if !errors.Is(err, fs.ErrNotExist) {
+				return nil, domain.Refuse("keys/" + keyfile.NodePublicFile(n.Name) + " is another machine's")
+			}
+		}
+		missing[n.Name] = pub
+	}
+	return missing, nil
+}
+
+// write leaves private keys alone: they are named after what the machine was
+// called when it made them.
+func (f *Folder) write(r reading, text string, want domain.Network, missing map[string]devmap.NodePublic) error {
+	for name, pub := range missing {
+		if _, ours := r.keys[name]; ours { // whose node has another name now
+			if err := os.Remove(f.publicFile(name)); err != nil {
+				return err
+			}
+		}
+		if err := devmap.WriteNodePublic(f.links.KeysDir, name, pub); err != nil {
+			return err
+		}
+	}
+	if err := devmap.ReplaceFile(f.links.Spec, []byte(text)); err != nil {
+		return err
+	}
+	for name := range r.keys {
+		renamed := slices.ContainsFunc(want.Nodes, func(n domain.Node) bool { return n.ID == r.draft.ids[name] && n.Name != name })
+		taken := slices.ContainsFunc(want.Nodes, func(n domain.Node) bool { return n.Name == name })
+		if renamed && !taken {
+			if err := os.Remove(f.publicFile(name)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// Watch calls changed after somebody else wrote a file here.
+func (f *Folder) Watch(ctx context.Context, changed func(context.Context) error) error {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	seen := ""
+	for {
+		f.mu.Lock()
+		last := f.last
+		f.mu.Unlock()
+		now := f.mapsStamp() + f.draftStamp(last)
+		if now != last.mapsStamp+last.draftStamp && now != seen {
+			_ = changed(ctx) // the page shows what is wrong with them
+		}
+		seen = now
+		select {
+		case <-tick.C:
+		case <-ctx.Done():
+			return nil
+		}
+	}
+}

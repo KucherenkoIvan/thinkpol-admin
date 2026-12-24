@@ -190,7 +190,7 @@ type Built struct {
 // secrets go first: if the map isn't written after them, the next build still
 // knows what the nodes have, which the other order would lose.
 func BuildFile(s *Spec, k Keys, o BuildOptions) (Built, error) {
-	unlock, err := lockFolder(o.KeysDir)
+	unlock, err := LockFolder(o.KeysDir)
 	if err != nil {
 		return Built{}, err
 	}

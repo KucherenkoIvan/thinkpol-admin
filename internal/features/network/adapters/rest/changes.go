@@ -29,6 +29,11 @@ func (c *Changes) Run(ctx context.Context) error {
 }
 
 func (c *Changes) Handle(context.Context, ddd.DomainEvent) error {
+	c.Tell()
+	return nil
+}
+
+func (c *Changes) Tell() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for stream := range c.streams {
@@ -37,7 +42,6 @@ func (c *Changes) Handle(context.Context, ddd.DomainEvent) error {
 		default: // already told, hasn't read the view yet
 		}
 	}
-	return nil
 }
 
 func (c *Changes) subscribe() (changed <-chan struct{}, unsubscribe func()) {

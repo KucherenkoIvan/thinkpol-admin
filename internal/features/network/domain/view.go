@@ -12,10 +12,12 @@ import (
 // none.
 type View struct {
 	Name       string       `json:"name"`
-	Version    int          `json:"version"` // of the last map that is out
+	Problem    string       `json:"problem"` // why nothing is known of the machines
+	Version    int          `json:"version"` // of the last map
 	Publishing bool         `json:"publishing"`
 	Machines   int          `json:"machines"`
-	Online     int          `json:"online"`
+	Online     int          `json:"online"` // of those that are known
+	Known      int          `json:"known"`  // machines whose map is known
 	UpToDate   int          `json:"upToDate"`
 	Alarms     []Alarm      `json:"alarms"`
 	Nodes      []NodeView   `json:"nodes"`
@@ -26,6 +28,8 @@ type View struct {
 	Changes    []Change     `json:"changes"`
 	Reconnect  []string     `json:"reconnect"`
 	CutOff     []string     `json:"cutOff"`
+	Unsent     bool         `json:"unsent"`    // the last map is built and not out
+	CantBuild  string       `json:"cantBuild"` // why no map can be made
 	MovedAway  bool         `json:"movedAway"` // some are cut off for a new address
 	Maps       []MapSummary `json:"maps"`
 	CanUndo    bool         `json:"canUndo"`
@@ -54,14 +58,6 @@ func state(before, now, same bool) State {
 	return Live
 }
 
-// Trouble is how a node or a link fails: broken needs the owner, off doesn't.
-type Trouble string
-
-const (
-	Broken Trouble = "broken"
-	Off    Trouble = "off"
-)
-
 type Alarm struct {
 	On      string   `json:"on"` // a node or a pair
 	Name    string   `json:"name"`
@@ -77,10 +73,8 @@ type NodeView struct {
 	X        float64 `json:"x"`
 	Y        float64 `json:"y"`
 	State    State   `json:"state"`
-	Trouble  Trouble `json:"trouble"`
-	Since    int64   `json:"since"`
 	CutOff   bool    `json:"cutOff"`
-	Has      int     `json:"has"`      // the version of its map
+	Has      int     `json:"has"`      // the version of its map, 0 if that is unknown
 	UpToDate bool    `json:"upToDate"` // with the newest one, even while it is going out
 	// Network and Overlay are what the card says in each layer.
 	Network    string    `json:"network"`
@@ -109,9 +103,9 @@ type LinkView struct {
 	From       NodeID          `json:"from"` // a device before its server
 	To         NodeID          `json:"to"`
 	State      State           `json:"state"`
-	Trouble    Trouble         `json:"trouble"`
-	Since      int64           `json:"since"`
-	Alone      bool            `json:"alone"` // the fault is the link's, not an end's
+	Known      bool            `json:"known"` // it is this machine's
+	Down       bool            `json:"down"`
+	Since      int64           `json:"since"` // when it went down
 	InUse      string          `json:"inUse"`
 	Traffic    float64         `json:"traffic"`
 	Transports []TransportView `json:"transports"`
@@ -138,15 +132,13 @@ type Route struct {
 	Server NodeID `json:"server"`
 	Sites  bool   `json:"sites"`
 	State  State  `json:"state"`
-	Broken bool   `json:"broken"`
 }
 
 type Exit struct {
 	Server NodeID `json:"server"`
 	// Sites is empty where everything else leaves.
-	Sites  []string `json:"sites"`
-	State  State    `json:"state"`
-	Broken bool     `json:"broken"`
+	Sites []string `json:"sites"`
+	State State    `json:"state"`
 }
 
 type MapSummary struct {
@@ -167,30 +159,32 @@ type drawing struct {
 	Space
 	old, now Network
 	health   Health
-	cut      []NodeID
 }
 
-func (s Space) View(health Health) View {
-	d := drawing{Space: s, old: s.live(), now: s.Draft, health: health, cut: cutOff(s.live(), s.Draft, s.Self)}
+func (s Space) View(health Health, now time.Time) View {
+	d := drawing{Space: s, old: s.live(), now: s.Draft, health: health}
 	v := View{
-		Name: s.Name, Version: s.Maps[0].Version, Publishing: s.Publishing, Machines: len(d.old.Nodes),
+		Name: s.Name, Problem: health.Problem, Version: s.Maps[0].Version, Publishing: s.onItsWay(health, now), Machines: len(d.old.Nodes),
 		Alarms: d.alarms(), Nodes: []NodeView{}, Links: []LinkView{}, Talks: []TalkView{}, Routes: d.routes(),
 		Changes: s.changes(), Reconnect: []string{}, CutOff: []string{}, MovedAway: len(s.movedAway()) > 0,
+		Unsent: s.Unsent(health, now), CantBuild: s.cantBuild(),
 		Maps: []MapSummary{}, CanUndo: len(s.Past) > 0, CanRedo: len(s.Future) > 0,
 	}
 	v.Exits = d.exits(v.Routes)
-	if s.Publishing {
-		v.Version--
-	}
 	if v.Changes == nil {
 		v.Changes = []Change{}
 	}
 	for _, n := range d.old.Nodes {
-		if !d.silent(n.ID) {
-			v.Online++
+		build, known := health.Builds[n.ID]
+		if !known {
+			continue
 		}
-		if s.Has[n.ID] == s.Maps[0].Version {
+		v.Known++
+		if build >= s.Maps[0].First {
 			v.UpToDate++
+		}
+		if l, linked := health.Links[Between(health.Self, n.ID)]; !linked || l.Up {
+			v.Online++
 		}
 	}
 	for _, n := range d.nodes() {
@@ -202,14 +196,14 @@ func (s Space) View(health Health) View {
 	for _, p := range slices.Concat(d.now.Talks, gone(d.old.Talks, d.now.Talks, func(p Pair) Pair { return p })) {
 		v.Talks = append(v.Talks, TalkView{ID: p.String(), A: p.A, B: p.B, State: state(slices.Contains(d.old.Talks, p), slices.Contains(d.now.Talks, p), true)})
 	}
-	for _, p := range reconnecting(d.old, d.now) {
+	for _, p := range s.Ahead.Reconnect {
 		v.Reconnect = append(v.Reconnect, d.pairName(p))
 	}
-	for _, id := range d.cut {
-		v.CutOff = append(v.CutOff, d.name(id))
+	for _, c := range s.Ahead.CutOff {
+		v.CutOff = append(v.CutOff, d.name(c.ID))
 	}
 	for _, m := range s.Maps {
-		v.Maps = append(v.Maps, MapSummary{Version: m.Version, At: millis(m.At), Title: m.Title})
+		v.Maps = append(v.Maps, MapSummary{Version: m.Version, At: time.Unix(int64(m.First), 0).UnixMilli(), Title: m.Title}) //nolint:gosec // a Unix time
 	}
 	return v
 }
@@ -238,70 +232,29 @@ func (d drawing) pairName(p Pair) string {
 	return d.name(a) + " – " + d.name(b)
 }
 
-func (d drawing) silent(id NodeID) bool {
-	_, silent := d.health.Silent[id]
-	return silent && d.old.node(id) != nil
-}
-
-func (d drawing) nodeTrouble(n Node) (Trouble, time.Time) {
-	switch {
-	case !d.silent(n.ID):
-		return "", time.Time{}
-	case n.Kind == Server:
-		return Broken, d.health.Silent[n.ID]
-	default: // devices are switched off, that is no trouble
-		return Off, d.health.Silent[n.ID]
-	}
-}
-
-// linkTrouble of a published link; alone when both its ends answer.
-func (d drawing) linkTrouble(p Pair) (_ Trouble, since time.Time, alone bool) {
-	if d.old.link(p) == nil {
-		return "", since, false
-	}
-	var worst Trouble
-	for _, id := range []NodeID{p.A, p.B} {
-		if trouble, at := d.nodeTrouble(*d.old.node(id)); trouble != "" && worst != Off {
-			worst, since = trouble, at
-		}
-	}
-	if worst != "" {
-		return worst, since, false
-	}
-	if at, down := d.health.Down[p]; down {
-		return Broken, at, true
-	}
-	return "", since, false
+func (d drawing) down(p Pair) bool {
+	l, known := d.health.Links[p]
+	return known && !l.Up && d.old.link(p) != nil
 }
 
 func (d drawing) alarms() []Alarm {
 	alarms := []Alarm{}
-	for _, n := range d.old.Nodes {
-		if trouble, since := d.nodeTrouble(n); trouble == Broken {
-			affects := append([]string{}, d.old.sitesThrough(n.ID)...)
-			for _, o := range d.old.Nodes {
-				if d.old.exitOf(o.Chain) == n.ID {
-					affects = append(affects, o.Name)
-				}
-			}
-			alarms = append(alarms, Alarm{On: string(n.ID), Name: d.name(n.ID), Since: millis(since), Affects: affects})
-		}
-	}
 	for _, l := range d.old.Links {
-		if trouble, since, alone := d.linkTrouble(l.Pair); trouble == Broken && alone {
-			affects := []string{}
-			if device, _ := d.ends(l.Pair); d.old.node(device).Kind == Device {
-				affects = append(affects, d.name(device)+" "+d.wayAround(device))
-			}
-			alarms = append(alarms, Alarm{On: l.String(), Name: d.pairName(l.Pair), Since: millis(since), Affects: affects})
+		if !d.down(l.Pair) {
+			continue
 		}
+		affects := []string{}
+		if device, _ := d.ends(l.Pair); d.old.node(device).Kind == Device {
+			affects = append(affects, d.name(device)+" "+d.wayAround(device))
+		}
+		alarms = append(alarms, Alarm{On: l.String(), Name: d.pairName(l.Pair), Since: millis(d.health.Links[l.Pair].Since), Affects: affects})
 	}
 	return alarms
 }
 
 func (d drawing) wayAround(device NodeID) string {
 	for _, l := range d.old.Links {
-		if trouble, _, _ := d.linkTrouble(l.Pair); l.has(device) && l.works() && trouble == "" {
+		if l.has(device) && d.health.Links[l.Pair].Up {
 			return "goes through " + d.name(l.other(device))
 		}
 	}
@@ -310,36 +263,49 @@ func (d drawing) wayAround(device NodeID) string {
 
 func (d drawing) node(n Node) NodeView {
 	was, now := d.old.node(n.ID), d.now.node(n.ID)
-	trouble, since := d.nodeTrouble(n)
-	invite := d.Invites[n.ID]
 	v := NodeView{
 		ID: n.ID, Name: n.Name, Kind: n.Kind, Icon: n.Icon, X: d.Places[n.ID].X, Y: d.Places[n.ID].Y,
-		State: state(was != nil, now != nil, true), Trouble: trouble, Since: millis(since),
-		CutOff: slices.Contains(d.cut, n.ID), Has: d.Has[n.ID], UpToDate: d.Has[n.ID] == d.Maps[0].Version,
-		Hostname: n.Name + "." + d.Name + ".tpol.internal", IPv4: n.IPv4.String(), Settings: []Setting{},
-		Exit: d.now.exitFor(n.ID), Waiting: d.waiting(n.ID),
+		State: state(was != nil, now != nil, true), Has: d.number(d.health.Builds[n.ID]),
+		Hostname: n.Name, Settings: []Setting{}, Exit: d.now.exitFor(n.ID), Waiting: n.Invite != nil,
 	}
-	if v.Waiting && d.now.linked(n.ID) { // without a link there is nothing to join
-		v.Invite, v.InviteURL, v.Expires, v.Code = string(invite.State), invite.URL, millis(invite.Expires), invite.Code
+	v.UpToDate = v.Has == d.Maps[0].Version
+	if d.Name != "" {
+		v.Hostname += "." + d.Name + ".tpol.internal"
+	}
+	if n.IPv4.IsValid() {
+		v.IPv4 = n.IPv4.String()
+	}
+	if v.Waiting && n.Invite.URL != "" && d.now.linked(n.ID) { // without a link there is nothing to join
+		v.Invite, v.InviteURL, v.Expires, v.Code = "ready", n.Invite.URL, millis(n.Invite.Expires), d.health.Codes[n.Invite.Place]
+		if n.Invite.Over {
+			v.Invite = "expired"
+		} else if v.Code != "" {
+			v.Invite = "opened"
+		}
 	}
 	if was != nil && now != nil {
-		if was.Name != n.Name || was.Camouflage != n.Camouflage || !slices.Equal(was.Endpoints, n.Endpoints) {
+		if was.Name != n.Name || !slices.Equal(was.Endpoints, n.Endpoints) {
 			v.State = Changed
 		}
 	}
-	if n.Kind == Server {
-		if was == nil {
+	if len(n.Endpoints) > 0 {
+		if was == nil || len(was.Endpoints) == 0 {
 			was = &n
 		}
-		v.setting("address", showAddr(n.addresses()[0]), showAddr(was.addresses()[0]))
+		v.setting("address", n.addresses()[0].String(), was.addresses()[0].String())
 		v.setting("port", strconv.Itoa(int(n.port())), strconv.Itoa(int(was.port())))
-		v.setting("camouflage", n.Camouflage, was.Camouflage)
+		if n.Camouflage != "" {
+			v.setting("camouflage", n.Camouflage, n.Camouflage)
+		}
 		if all := n.addresses(); len(all) > 1 {
-			v.OldAddress = showAddr(all[1])
+			v.OldAddress = all[1].String()
 			v.Settings[0].Was = "" // it is still there
 		}
 	}
 	v.Network, v.Overlay = d.says(n, v)
+	if i := slices.IndexFunc(d.Ahead.CutOff, func(c CutOff) bool { return c.ID == n.ID }); i >= 0 && now != nil {
+		v.CutOff, v.Network, v.Overlay = true, d.Ahead.CutOff[i].Reason, d.Ahead.CutOff[i].Reason
+	}
 	return v
 }
 
@@ -359,34 +325,26 @@ func (d drawing) says(n Node, v NodeView) (network, overlay string) {
 		return both("new")
 	case v.Waiting && !d.now.linked(n.ID):
 		return both("no link")
-	case v.Waiting && v.Invite == string(InviteMaking):
-		return both("making a link")
-	case v.Waiting && v.Invite == string(InviteExpired):
+	case v.Waiting && v.Invite == "expired":
 		return both("link expired")
-	case v.Waiting && v.Invite == string(InviteOpened):
+	case v.Waiting && v.Invite == "opened":
 		return both("")
 	case v.Waiting:
 		return both("waiting")
-	case v.State == New: // it had joined and comes back
+	case v.State == New: // somebody wrote it in the spec
 		return both("new")
-	case v.Has == 0:
-		return both("connecting")
-	case v.Trouble == Broken:
-		return both("no answer")
-	case v.Trouble == Off:
-		return both("offline")
 	case n.Kind == Device && v.Exit == "":
-		return "", "no internet"
+		return "", "direct"
 	case n.Kind == Device:
 		return "", "via " + d.now.node(v.Exit).Name
 	}
 	mine, all := 0, 0
 	for _, o := range d.now.Nodes {
-		if exit := d.now.exitOf(o.Chain); exit != "" {
+		if o.Kind == Device && !o.Outside {
 			all++
-			if exit == n.ID {
-				mine++
-			}
+		}
+		if o.Exit == n.ID {
+			mine++
 		}
 	}
 	switch {
@@ -401,11 +359,13 @@ func (d drawing) says(n Node, v NodeView) (network, overlay string) {
 func (d drawing) link(l Link) LinkView {
 	from, to := d.ends(l.Pair)
 	was, now := d.old.link(l.Pair), d.now.link(l.Pair)
-	trouble, since, alone := d.linkTrouble(l.Pair)
+	health, known := d.health.Links[l.Pair]
 	v := LinkView{
 		ID: l.String(), From: from, To: to, State: state(was != nil, now != nil, was != nil && l.equal(*was)),
-		Trouble: trouble, Since: millis(since), Alone: alone, InUse: l.inUse(), Traffic: d.health.Traffic[l.Pair],
-		Transports: []TransportView{},
+		Known: known, Down: d.down(l.Pair), InUse: cmp.Or(health.Transport, l.first()), Traffic: health.Traffic, Transports: []TransportView{},
+	}
+	if v.Down {
+		v.Since = millis(health.Since)
 	}
 	for _, t := range l.Transports {
 		view := TransportView{Name: t.Name, On: !t.Off}
@@ -414,10 +374,10 @@ func (d drawing) link(l Link) LinkView {
 			view.Changed = before != nil && before.Off != t.Off
 		}
 		switch {
-		case t.Off || was == nil:
-		case trouble != "":
+		case t.Off || was == nil || !known:
+		case v.Down:
 			view.Says = "no answer"
-		case t.Name == v.InUse:
+		case t.Name == health.Transport:
 			view.Says = "in use"
 		default:
 			view.Says = "ready"
@@ -432,7 +392,7 @@ func (d drawing) routes() []Route {
 	for _, n := range d.nodes() {
 		exit, was := d.now.exitFor(n.ID), d.old.exitFor(n.ID)
 		if shown := cmp.Or(exit, was); shown != "" {
-			routes = append(routes, Route{Device: n.ID, Server: shown, State: state(was == shown, exit == shown, true), Broken: d.silent(shown)})
+			routes = append(routes, Route{Device: n.ID, Server: shown, State: state(was == shown, exit == shown, true)})
 		}
 	}
 	for _, s := range d.nodes() {
@@ -441,8 +401,8 @@ func (d drawing) routes() []Route {
 			continue
 		}
 		for _, n := range d.now.Nodes {
-			if n.Kind == Device && d.now.linked(n.ID) {
-				routes = append(routes, Route{Device: n.ID, Server: s.ID, Sites: true, Broken: d.silent(s.ID),
+			if n.Kind == Device && !n.Outside && d.now.linked(n.ID) {
+				routes = append(routes, Route{Device: n.ID, Server: s.ID, Sites: true,
 					State: state(len(was) > 0 && d.old.node(n.ID) != nil, len(sites) > 0, true)})
 			}
 		}
@@ -461,10 +421,10 @@ func (d drawing) exits(routes []Route) []Exit {
 			}
 			continue
 		}
-		e := Exit{Server: r.Server, Sites: []string{}, State: r.State, Broken: r.Broken}
+		e := Exit{Server: r.Server, Sites: []string{}, State: r.State}
 		if r.Sites {
 			now, was := d.now.sitesThrough(r.Server), d.old.sitesThrough(r.Server)
-			e.State = state(len(was) > 0, len(now) > 0, slices.Equal(now, was))
+			e.State = state(len(was) > 0, len(now) > 0, sameSites(now, was))
 			if e.Sites = now; len(now) == 0 {
 				e.Sites = was
 			}

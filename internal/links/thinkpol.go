@@ -43,7 +43,7 @@ func HandIn(ctx context.Context, api localapiv1.LocalServiceClient, env []byte) 
 	ctx, cancel := context.WithTimeout(ctx, answerTime)
 	defer cancel()
 	resp, err := api.HandInMap(ctx, &localapiv1.HandInMapRequest{Map: env})
-	return resp.GetVersion(), explain(err)
+	return resp.GetVersion(), Explain(err)
 }
 
 // WaitHere returns once the installed thinkpol runs the map of that version or a
@@ -61,7 +61,7 @@ func WaitHere(ctx context.Context, api localapiv1.LocalServiceClient, version ui
 	if status.Code(err) == codes.DeadlineExceeded {
 		return errors.New("thinkpol on this machine has the map but doesn't use it yet")
 	}
-	return explain(err)
+	return Explain(err)
 }
 
 // Wait returns once this machine and the link's server run the change's map or a
@@ -95,10 +95,11 @@ func (s Space) ask(ctx context.Context, server string, enough func(*localapiv1.W
 	if status.Code(err) == codes.DeadlineExceeded {
 		return nil, errors.New("the server doesn't answer")
 	}
-	return nil, explain(err)
+	return nil, Explain(err)
 }
 
-func explain(err error) error {
+// Explain says why a call failed, as the admin reads it.
+func Explain(err error) error {
 	if err == nil {
 		return nil
 	}

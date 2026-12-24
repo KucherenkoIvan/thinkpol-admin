@@ -2,7 +2,7 @@
 // one small value, an Edit makes the next one or refuses with a reason, and a
 // Space is the draft beside the published maps.
 //
-// The words are those of the space's spec (nodes, endpoints, chains, rules).
+// The words are those of the space's spec (nodes, endpoints, rules).
 package domain
 
 import (
@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"time"
 )
 
 type NodeID string
@@ -22,11 +23,13 @@ const (
 )
 
 type Network struct {
-	Nodes  []Node
-	Links  []Link
-	Chains []Chain
-	Rules  []Rule
-	Talks  []Pair // devices that may talk to each other
+	Nodes []Node
+	Links []Link
+	Rules []Rule
+	Talks []Pair // devices that may talk to each other
+	// Source is the spec that says all this, but for the devices that wait to
+	// join. Empty after an edit, until it is written.
+	Source string
 }
 
 type Node struct {
@@ -39,15 +42,32 @@ type Node struct {
 	// A server's.
 	Endpoints  []Endpoint
 	Camouflage string // the site its reality endpoints imitate
+	// Ingress lets devices in, Egress lets traffic out to the internet.
+	Ingress, Egress bool
+	// OwnListen: where it listens is written apart from its endpoints.
+	OwnListen bool
 
-	// Chain takes a device's traffic to the internet, all but what the rules
-	// send elsewhere. Empty: none.
-	Chain string
+	// Exit is the server a device's traffic leaves from, all but what the rules
+	// send elsewhere. Empty: it stays outside the space.
+	Exit NodeID
+	// Outside: what the rules send elsewhere stays outside too.
+	Outside bool
+	// Invite is by what a new device joins; nil once it is in the space.
+	Invite *Invite
+}
+
+// Invite is a link for one machine; empty until the device is linked to a server.
+type Invite struct {
+	Name    string // the device's when the link was made
+	Place   NodeID // the id that the device will have
+	URL     string
+	Expires time.Time
+	Over    bool `json:"-"` // declined, or too late
 }
 
 type Endpoint struct {
 	Transport string
-	Addr      netip.Addr // invalid until the owner writes it
+	Addr      netip.Addr
 	Port      uint16
 }
 
@@ -61,18 +81,14 @@ type Link struct {
 
 type Transport struct {
 	Name string
-	Off  bool
+	Off  bool // these come last
 }
 
-// Chain is a way out: servers one after another, the last is the exit. The
-// servers of one hop stand in for each other, in the order they are used.
-type Chain struct {
-	Name string
-	Hops [][]NodeID
+// Rule sends a site, and all under it, through a server for every device.
+type Rule struct {
+	Site   string
+	Server NodeID
 }
-
-// Rule sends a site, and all under it, through a chain for every device.
-type Rule struct{ Site, Chain string }
 
 func Between(a, b NodeID) Pair {
 	if b < a {
@@ -96,32 +112,21 @@ func (p Pair) other(id NodeID) NodeID {
 	return p.A
 }
 
-// inUse is the transport tried first, or "off".
-func (l Link) inUse() string {
-	for _, t := range l.Transports {
-		if !t.Off {
-			return t.Name
-		}
+// first is the transport tried first.
+func (l Link) first() string {
+	if len(l.Transports) == 0 {
+		return ""
 	}
-	return "off"
+	return l.Transports[0].Name
 }
-
-// works is false when every transport is off.
-func (l Link) works() bool { return l.inUse() != "off" }
 
 func (l Link) equal(o Link) bool { return slices.Equal(l.Transports, o.Transports) }
 
-func (c Chain) exit() NodeID { return c.Hops[len(c.Hops)-1][0] }
-
-func (c Chain) has(id NodeID) bool {
-	return slices.ContainsFunc(c.Hops, func(hop []NodeID) bool { return slices.Contains(hop, id) })
-}
-
-// addresses has the one to use first; an older one may follow it.
+// addresses has the one used first, and those of its family beside it.
 func (n Node) addresses() []netip.Addr {
 	var all []netip.Addr
 	for _, e := range n.Endpoints {
-		if !slices.Contains(all, e.Addr) {
+		if e.Addr.Is4() == n.Endpoints[0].Addr.Is4() && !slices.Contains(all, e.Addr) {
 			all = append(all, e.Addr)
 		}
 	}
@@ -135,15 +140,12 @@ func (n Node) port() uint16 {
 	return n.Endpoints[0].Port
 }
 
-// setAddresses gives every transport each address, the first address first.
-func (n *Node) setAddresses(addrs ...netip.Addr) {
+// moveEndpoints leaves out what is there already then.
+func (n *Node) moveEndpoints(move func(*Endpoint)) {
 	var all []Endpoint
-	for _, addr := range addrs {
-		for _, e := range n.Endpoints {
-			e.Addr = addr
-			if !slices.Contains(all, e) {
-				all = append(all, e)
-			}
+	for _, e := range n.Endpoints {
+		if move(&e); !slices.Contains(all, e) {
+			all = append(all, e)
 		}
 	}
 	n.Endpoints = all
@@ -160,6 +162,15 @@ func (n Network) clone() (c Network) {
 	return c
 }
 
+// Joined is the network without the devices that wait to join.
+func (n Network) Joined() Network {
+	waiting := func(id NodeID) bool { o := n.node(id); return o != nil && o.Invite != nil }
+	c := n.clone()
+	c.Links = slices.DeleteFunc(c.Links, func(l Link) bool { return waiting(l.A) || waiting(l.B) })
+	c.Nodes = slices.DeleteFunc(c.Nodes, func(o Node) bool { return o.Invite != nil })
+	return c
+}
+
 func find[T any](all []T, is func(T) bool) *T {
 	if i := slices.IndexFunc(all, is); i >= 0 {
 		return &all[i]
@@ -167,16 +178,12 @@ func find[T any](all []T, is func(T) bool) *T {
 	return nil
 }
 
-// node points into the network, as link and chain do; nil when there is none.
+// node points into the network, as link does; nil when there is none.
 func (n Network) node(id NodeID) *Node {
 	return find(n.Nodes, func(o Node) bool { return o.ID == id })
 }
 
 func (n Network) link(p Pair) *Link { return find(n.Links, func(l Link) bool { return l.Pair == p }) }
-
-func (n Network) chain(name string) *Chain {
-	return find(n.Chains, func(c Chain) bool { return c.Name == name })
-}
 
 func (n Network) both(p Pair) bool { return n.node(p.A) != nil && n.node(p.B) != nil }
 
@@ -184,36 +191,17 @@ func (n Network) linked(id NodeID) bool {
 	return slices.ContainsFunc(n.Links, func(l Link) bool { return l.has(id) })
 }
 
-// exitOf is the server a chain leaves from, empty for no chain.
-func (n Network) exitOf(chain string) NodeID {
-	if c := n.chain(chain); c != nil {
-		return c.exit()
-	}
-	return ""
-}
-
 func (n Network) exitFor(device NodeID) NodeID {
 	if d := n.node(device); d != nil {
-		return n.exitOf(d.Chain)
+		return d.Exit
 	}
 	return ""
-}
-
-// chainTo is the chain that is only this server, made when it is missing.
-func (n *Network) chainTo(server NodeID) string {
-	for _, c := range n.Chains {
-		if len(c.Hops) == 1 && c.exit() == server {
-			return c.Name
-		}
-	}
-	n.Chains = append(n.Chains, Chain{Name: string(server), Hops: [][]NodeID{{server}}})
-	return string(server)
 }
 
 func (n Network) sitesThrough(server NodeID) []string {
 	var sites []string
 	for _, r := range n.Rules {
-		if n.exitOf(r.Chain) == server {
+		if r.Server == server {
 			sites = append(sites, r.Site)
 		}
 	}
@@ -222,17 +210,12 @@ func (n Network) sitesThrough(server NodeID) []string {
 
 func (n *Network) setSites(server NodeID, sites []string) {
 	n.Rules = slices.DeleteFunc(n.Rules, func(r Rule) bool {
-		return n.exitOf(r.Chain) == server || slices.Contains(sites, r.Site)
+		return r.Server == server && !slices.Contains(sites, r.Site) || r.Server != server && slices.Contains(sites, r.Site)
 	})
 	for _, site := range sites {
-		n.Rules = append(n.Rules, Rule{Site: site, Chain: n.chainTo(server)})
-	}
-}
-
-func (n *Network) setExit(device, server NodeID) {
-	n.node(device).Chain = ""
-	if server != "" {
-		n.node(device).Chain = n.chainTo(server)
+		if !slices.Contains(n.Rules, Rule{site, server}) {
+			n.Rules = append(n.Rules, Rule{site, server})
+		}
 	}
 }
 
@@ -241,11 +224,10 @@ func (n *Network) remove(id NodeID) {
 	n.Nodes = slices.DeleteFunc(n.Nodes, func(o Node) bool { return o.ID == id })
 	n.Links = slices.DeleteFunc(n.Links, func(l Link) bool { return l.has(id) })
 	n.Talks = slices.DeleteFunc(n.Talks, func(p Pair) bool { return p.has(id) })
-	n.Chains = slices.DeleteFunc(n.Chains, func(c Chain) bool { return c.has(id) })
-	n.Rules = slices.DeleteFunc(n.Rules, func(r Rule) bool { return n.chain(r.Chain) == nil })
+	n.Rules = slices.DeleteFunc(n.Rules, func(r Rule) bool { return r.Server == id })
 	for i, o := range n.Nodes {
-		if n.chain(o.Chain) == nil {
-			n.Nodes[i].Chain = ""
+		if o.Exit == id {
+			n.Nodes[i].Exit = ""
 		}
 	}
 }
@@ -255,7 +237,7 @@ func (n *Network) remove(id NodeID) {
 func (n *Network) copyNode(from Network, id NodeID) {
 	from = from.clone()
 	node := *from.node(id)
-	node.Chain = ""
+	node.Exit = ""
 	n.Nodes = append(n.Nodes, node)
 	for _, l := range from.Links {
 		if l.has(id) && n.both(l.Pair) && n.link(l.Pair) == nil {
@@ -268,9 +250,8 @@ func (n *Network) copyNode(from Network, id NodeID) {
 		}
 	}
 	for _, o := range from.Nodes {
-		exit := from.exitOf(o.Chain)
-		if (o.ID == id || exit == id) && exit != "" && n.node(exit) != nil && n.node(o.ID) != nil && n.exitFor(o.ID) == "" {
-			n.setExit(o.ID, exit)
+		if (o.ID == id || o.Exit == id) && n.node(o.Exit) != nil && n.node(o.ID) != nil && n.exitFor(o.ID) == "" {
+			n.node(o.ID).Exit = o.Exit
 		}
 	}
 	if sites := from.sitesThrough(id); len(sites) > 0 {

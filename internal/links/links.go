@@ -83,6 +83,7 @@ const (
 // Link is one with what is known of its machine.
 type Link struct {
 	Name, Server string
+	Node         string // the id its machine will have
 	// Until is the link's end; once approved, that of its secret, the only one a
 	// machine that hasn't connected yet has.
 	Until time.Time
@@ -108,7 +109,7 @@ func (s Space) List(ctx context.Context, now time.Time) ([]Link, error) {
 	seen := s.seen(ctx)
 	var out []Link
 	for _, pl := range p.Places() {
-		l := Link{Name: pl.Name, Until: pl.Until, State: Open}
+		l := Link{Name: pl.Name, Node: pl.Node, Until: pl.Until, State: Open}
 		var there bool
 		l.Server, there = p.ServerName(pl.Server)
 		switch {
@@ -178,6 +179,8 @@ func codeOf(p *devmap.Published, pl devmap.Place, r join.Request) string {
 type Answer struct {
 	Name            string
 	Overlay, Tunnel *bool
+	// Exit is the server its traffic leaves from; empty: the space's.
+	Exit string
 }
 
 type Approval struct {
@@ -212,7 +215,7 @@ func (s Space) Approve(ctx context.Context, now time.Time, name, code string, a 
 	case strings.Join(strings.Fields(code), "") != strings.ReplaceAll(codeOf(p, *pl, r), " ", ""):
 		return Approval{}, fmt.Errorf("the machine that used %s's link shows another code than %s: if that is what you were told, somebody else used the link, so decline it", name, code)
 	}
-	d := devmap.Device{Name: name, Server: server, Overlay: r.Overlay, Tunnel: r.Tunnel}
+	d := devmap.Device{Name: name, Server: server, Overlay: r.Overlay, Tunnel: r.Tunnel, Exit: a.Exit}
 	if a.Name != "" {
 		d.Name = a.Name
 	}
@@ -335,7 +338,7 @@ func (s Space) open(ctx context.Context, now time.Time) (*devmap.Published, erro
 	st := resp.GetStatus()
 	switch {
 	case err != nil:
-		err = explain(err)
+		err = Explain(err)
 	case st.GetSpaceId() != p.Space().String():
 		err = fmt.Errorf("thinkpol on this machine isn't in this folder's space, %v", p.Space())
 	case st.GetMapVersion() > p.Version():

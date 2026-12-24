@@ -1,4 +1,5 @@
-// Package sqlite keeps the space in the embedded database.
+// Package sqlite keeps in the embedded database what the space's folder has no
+// place for.
 package sqlite
 
 import (
@@ -15,21 +16,15 @@ import (
 )
 
 // SpaceRepository saves the space whole: it is small, and always read whole.
-type SpaceRepository struct {
-	db    *kernelsqlite.Client
-	first func() domain.Space
-}
+type SpaceRepository struct{ db *kernelsqlite.Client }
 
-// NewSpaceRepository takes what to begin with when nothing is saved.
-func NewSpaceRepository(db *kernelsqlite.Client, first func() domain.Space) *SpaceRepository {
-	return &SpaceRepository{db: db, first: first}
-}
+func NewSpaceRepository(db *kernelsqlite.Client) *SpaceRepository { return &SpaceRepository{db: db} }
 
 func (r *SpaceRepository) Get(ctx context.Context, tx ddd.Transaction) (space domain.Space, err error) {
 	var body []byte
 	err = r.db.Resolve(tx).QueryRowContext(ctx, `SELECT body FROM space`).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {
-		return r.first(), nil
+		return space, nil // empty to begin with
 	}
 	if err == nil {
 		err = json.Unmarshal(body, &space)
