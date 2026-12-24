@@ -4,7 +4,7 @@ GOBIN := $(shell go env GOPATH)/bin
 BIN := ui/node_modules/.bin
 VITE := http://127.0.0.1:5173
 
-.PHONY: help dev build test lint fmt types tools
+.PHONY: help dev build test test-page lint fmt types tools
 
 help: ## list targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -25,6 +25,9 @@ build: ui/node_modules ## the page and the binary with it, into bin/
 
 test: ## all tests
 	go test ./...
+
+test-page: build ## what the owner does on the page, in the installed Chrome
+	node --test ui/test/page.test.mjs
 
 lint: ui/node_modules ## gofmt check + go vet + golangci-lint + the page's types
 	@fmtout=$$(gofmt -l cmd internal ui/embed.go); if [ -n "$$fmtout" ]; then echo "gofmt needed:"; echo "$$fmtout"; exit 1; fi
