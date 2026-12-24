@@ -242,7 +242,7 @@ function Adder({ kind, icon, label, add }: { kind: string; icon: string; label: 
           start.current = null
           setAt(undefined)
         }}
-        onClick={() => !dragged.current && add(kind)}
+        onClick={(event) => (!event.detail || !dragged.current) && add(kind)} // no detail: a key
       >
         <Icon name={icon} />
         {label}

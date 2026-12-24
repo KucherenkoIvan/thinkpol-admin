@@ -16,12 +16,26 @@ func (n Network) with(edit Edit) (Network, error) {
 	if err := edit(&next); err != nil {
 		return n, err
 	}
+	if err := next.checkNames(); err != nil {
+		return n, err
+	}
 	return next, nil
 }
 
+// checkNames refuses two machines of one name: devices find each other by it.
+func (n Network) checkNames() error {
+	seen := map[string]bool{}
+	for _, o := range n.Nodes {
+		if seen[o.Name] {
+			return refuse("there would be two machines named " + o.Name)
+		}
+		seen[o.Name] = true
+	}
+	return nil
+}
+
 var (
-	label = `[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?`
-	// A node's name is a DNS label: devices find each other by it.
+	label    = `[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?`
 	nodeName = regexp.MustCompile(`^` + label + `$`)
 	siteName = regexp.MustCompile(`^(` + label + `\.)+` + label + `$`)
 )
@@ -56,12 +70,9 @@ func onLink(p Pair, edit func(n *Network, link *Link) error) Edit {
 }
 
 func Rename(id NodeID, name string) Edit {
-	return onNode(id, func(n *Network, node *Node) error {
+	return onNode(id, func(_ *Network, node *Node) error {
 		if !nodeName.MatchString(name) {
 			return refuse("a name is lowercase letters, digits and dashes")
-		}
-		if other := find(n.Nodes, func(o Node) bool { return o.Name == name }); other != nil && other.ID != id {
-			return refuse("this name is taken")
 		}
 		node.Name = name
 		return nil

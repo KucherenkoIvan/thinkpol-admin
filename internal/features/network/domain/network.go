@@ -106,6 +106,9 @@ func (l Link) inUse() string {
 	return "off"
 }
 
+// works is false when every transport is off.
+func (l Link) works() bool { return l.inUse() != "off" }
+
 func (l Link) equal(o Link) bool { return slices.Equal(l.Transports, o.Transports) }
 
 func (c Chain) exit() NodeID { return c.Hops[len(c.Hops)-1][0] }

@@ -144,7 +144,7 @@ func TestEveryChangeIsListedAndCanBeTakenBack(t *testing.T) {
 func TestRefusals(t *testing.T) {
 	edits := map[string][]Edit{
 		"a name is lowercase letters, digits and dashes": {Rename("nas", ""), Rename("nas", "My NAS"), Rename("nas", "-a"), Rename("nas", strings.Repeat("a", 64))},
-		"this name is taken":                             {Rename("nas", "relay")},
+		"there would be two machines named relay":        {Rename("nas", "relay")},
 		"an address is an IP address":                    {SetAddress("relay", ""), SetAddress("relay", "example.com"), SetAddress("relay", "0.0.0.0"), SetAddress("relay", "fe80::1%en0"), SetAddress("relay", "::ffff:192.0.2.1")},
 		"a port is 1 to 65535":                           {SetPort("relay", "0"), SetPort("relay", "65536"), SetPort("relay", "-1"), SetPort("relay", "https")},
 		"a site is a name like example.com":              {SetCamouflage("relay", "example"), AddSite("relay", "https://example.com"), AddSite("relay", "a b.com"), AddSite("relay", "")},
@@ -413,6 +413,11 @@ func TestANewAddressBesideTheOldOne(t *testing.T) {
 	if was := node(t, s, Health{}, "relay").Settings[0].Was; was != "" {
 		t.Errorf("%s is shown as replaced and as kept", was)
 	}
+	port := reread(t, s)
+	do(t, &port, Do(SetPort("relay", "8443")))
+	if port.View(Health{}).MovedAway {
+		t.Error("the old address wouldn't help with another port")
+	}
 	publish(t, &s)
 	do(t, &s, Do(SetAddress("relay", "192.0.2.100")))
 	wantLines(t, s, "· relay address 192.0.2.100 and 198.51.100.7")
@@ -521,6 +526,39 @@ func TestWhatWasTakenOutComesBackWhole(t *testing.T) {
 	wantLines(t, s)
 }
 
+func TestGoingBackKeepsWhoIsWaiting(t *testing.T) {
+	s := example.Small(now)
+	id := add(t, &s, Device)
+	do(t, &s, func(s *Space) error { return s.Pull(Physical, id, "relay") }, Do(SetExit(id, "relay")), Do(Rename("nas", "attic")))
+	for _, back := range []Action{(*Space).TakeAllBack, func(s *Space) error { return s.Restore(10) }} {
+		do(t, &s, back)
+		if n := node(t, s, Health{}, id); !n.Waiting || n.Exit != "relay" || n.Network != "making a link" {
+			t.Errorf("%+v", n)
+		}
+	}
+}
+
+func TestAReplacementDoesNotMeetTheOldMachine(t *testing.T) {
+	s := example.Small(now)
+	do(t, &s, Do(Remove("desktop")))
+	id := add(t, &s, Device)
+	do(t, &s, Do(Rename(id, "desktop")), func(s *Space) error { return s.Pull(Physical, id, "relay") },
+		func(s *Space) error { return s.InviteMade(id, "", now) }, func(s *Space) error { return s.InviteWasOpened(id, "1") })
+	approve := func(s *Space) error { return s.Approve(id, now) }
+	if err := approve(&s); reason(err) != "there would be two machines named desktop" {
+		t.Error(err)
+	}
+	if err := s.TakeBack("node:desktop"); err == nil {
+		t.Error("the old one is back beside it")
+	}
+	publish(t, &s)
+	next := add(t, &s, Device)
+	do(t, &s, approve)
+	if was, now := s.Maps[2].Network.Nodes[1], s.Draft.Nodes[len(s.Draft.Nodes)-1]; now.ID != next || now.IPv4 == was.IPv4 {
+		t.Errorf("%s has the address of %s, which may come back", now.Name, was.Name)
+	}
+}
+
 func TestAnEarlierMap(t *testing.T) {
 	s := example.Small(now)
 	do(t, &s, func(s *Space) error { return s.Restore(10) })
@@ -600,6 +638,22 @@ func TestTrouble(t *testing.T) {
 	v = s.View(h)
 	if len(v.Alarms) != 1 || v.Alarms[0].Name != "nas – relay-home" || v.Alarms[0].Affects[0] != "nas goes through relay" || !link(h, "nas~relay-home").Alone {
 		t.Errorf("a link is down: %+v", v.Alarms)
+	}
+	off := reread(t, s)
+	do(t, &off, Do(SwitchTransport(Between("nas", "relay"), "reality")), Do(SwitchTransport(Between("nas", "relay"), "udp")))
+	publish(t, &off)
+	if got := off.View(h).Alarms[0].Affects[0]; got != "nas is cut off" {
+		t.Error("its other link is switched off: ", got)
+	}
+	do(t, &off, Do(Unlink(Between("nas", "relay-home"))))
+	if cut := off.View(Health{}).CutOff; !slices.Equal(cut, []string{"nas"}) {
+		t.Errorf("cut off %q", cut)
+	}
+
+	do(t, &off, Do(SetExit("nas", "relay-home")), Do(RemoveSite("relay", "example.com")), Do(RemoveSite("relay", "example.org")))
+	publish(t, &off)
+	if body, err := json.Marshal(off.View(silent("relay")).Alarms); err != nil || strings.Contains(string(body), "null") {
+		t.Errorf("the page can't read %s, %v", body, err)
 	}
 	h.Down[Between("nas", "relay")] = now
 	if got := s.View(h).Alarms[0].Affects[0]; got != "nas is cut off" {

@@ -54,6 +54,7 @@ const Card = memo(function Card({ data }: NodeProps<CardNode>) {
             aria-label="Name"
             autoFocus
             onFocus={(event) => event.currentTarget.select()}
+            onClick={(event) => event.stopPropagation()} // or the card opens
             value={node.name}
             save={(to) => ({ do: 'rename', on: node.id, to })}
             done={() => change((desk) => (desk.renaming === node.id ? { renaming: '' } : {}))}
@@ -240,15 +241,13 @@ export function Canvas({ view, desk, places, refused, showMenu }: CanvasProps) {
     watch.observe(area.current!)
     return () => watch.disconnect()
   }, [])
-  const seen = useRef({ count: 0, arranged: '' })
+  const seen = useRef(new Map<string, string>())
   useEffect(() => {
-    const arranged = view.nodes.map((n) => `${n.x},${n.y}`).join(' ')
-    const { count, arranged: before } = seen.current
-    const old = before.split(' ')
-    const moved = arranged.split(' ').filter((place, i) => old[i] !== place).length
-    seen.current = { count: view.nodes.length, arranged }
+    const before = seen.current
+    seen.current = new Map(view.nodes.map((n) => [n.id, `${n.x},${n.y}`]))
+    const moved = view.nodes.filter((n) => before.get(n.id) !== seen.current.get(n.id)).length
     if (moved > 1) return latest.current() // more than one hand can do: arranged, or another network
-    if (view.nodes.length > count) {
+    if (view.nodes.length > before.size) {
       const { right, bottom } = bounds(placed())
       const corner = flow.flowToScreenPosition({ x: right, y: bottom })
       const box = area.current!.getBoundingClientRect()

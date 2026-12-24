@@ -86,6 +86,7 @@ function owner(page) {
     addDevice: async (name) => {
       await button('Device').click()
       await page.locator('.card .name:focus').fill(name)
+      await page.locator('.card .name').click() // places the caret, opens nothing
       await page.keyboard.press('Enter')
       await card(name).getByText('no link').waitFor()
     },
@@ -266,14 +267,18 @@ describe('the page', { concurrency: 3 }, () => {
     await o.undo()
     await o.changes(0)
 
+    await page.mouse.move(640, 700)
+    await page.mouse.wheel(0, -100)
+    const zoomed = await o.card('relay').boundingBox()
     await o.card('desktop').click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Remove' }).click()
     await page.locator('.card.gone', { hasText: 'desktop' }).waitFor()
+    assert.deepEqual(await o.card('relay').boundingBox(), zoomed)
     await o.undo()
     await o.gone(page.locator('.card.gone'))
 
     const before = await o.card('nas').boundingBox()
-    await o.drag(o.card('nas').locator('b'), [before.x + 160, before.y + 100])
+    await o.drag(o.card('nas').locator('b'), [before.x + 300, before.y + 100])
     const after = await o.card('nas').boundingBox()
     assert.ok(after.x > before.x && after.y > before.y)
     assert.equal(await page.getByRole('dialog').count(), 0)

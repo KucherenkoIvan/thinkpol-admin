@@ -171,10 +171,11 @@ func (s Space) freeName(base string) string {
 	}
 }
 
+// freeIPv4 was in none of the maps kept: each of them can be restored.
 func (s Space) freeIPv4() netip.Addr {
 	for addr := netip.MustParseAddr("100.64.0.1"); ; addr = addr.Next() {
-		taken := func(n Node) bool { return n.IPv4 == addr }
-		if find(s.Draft.Nodes, taken) == nil && find(s.live().Nodes, taken) == nil {
+		taken := func(n Network) bool { return find(n.Nodes, func(o Node) bool { return o.IPv4 == addr }) != nil }
+		if !taken(s.Draft) && !slices.ContainsFunc(s.Maps, func(m Map) bool { return taken(m.Network) }) {
 			return addr
 		}
 	}
@@ -238,7 +239,7 @@ func (s *Space) TakeBack(change string) error {
 }
 
 func (s *Space) TakeAllBack() error {
-	return s.Edit(edit(func(n *Network) { *n = s.live().clone() }))
+	return s.Edit(s.goBack(s.live()))
 }
 
 // Restore makes an earlier map the draft, so what it changes is seen first.
@@ -247,7 +248,19 @@ func (s *Space) Restore(version int) error {
 	if m == nil {
 		return &NotFoundError{}
 	}
-	return s.Edit(edit(func(n *Network) { *n = m.Network.clone() }))
+	return s.Edit(s.goBack(m.Network))
+}
+
+// goBack leaves the devices that wait to join: they are in no map.
+func (s Space) goBack(to Network) Edit {
+	return edit(func(n *Network) {
+		*n = to.clone()
+		for _, o := range s.Draft.Nodes {
+			if s.waiting(o.ID) {
+				n.copyNode(s.Draft, o.ID)
+			}
+		}
+	})
 }
 
 // KeepOldAddresses adds the live address to every server that would be cut
@@ -264,7 +277,7 @@ func (s *Space) KeepOldAddresses() error {
 func (s Space) movedAway() []NodeID {
 	return slices.DeleteFunc(cutOff(s.live(), s.Draft, s.Self), func(id NodeID) bool {
 		now, was := s.Draft.node(id), s.live().node(id)
-		return now.Kind != Server || now.addresses()[0] == was.addresses()[0]
+		return now.Kind != Server || now.addresses()[0] == was.addresses()[0] || now.port() != was.port()
 	})
 }
 
@@ -277,6 +290,9 @@ func (s *Space) Publish(now time.Time) error {
 		return refuse("nothing to publish")
 	}
 	title := changes[0].text()
+	if changes[0].Sign == "−" {
+		title = "− " + title
+	}
 	if len(changes) > 1 {
 		title += fmt.Sprintf(" and %d more", len(changes)-1)
 	}
@@ -314,6 +330,9 @@ func (s *Space) Approve(id NodeID, now time.Time) error {
 	next.copyNode(s.Draft, id)
 	if !next.linked(id) {
 		return refuse("it has no link to a published server")
+	}
+	if err := next.checkNames(); err != nil {
+		return err // the published map still has the other one
 	}
 	delete(s.Invites, id)
 	s.publish(next, s.Draft.node(id).Name, now)

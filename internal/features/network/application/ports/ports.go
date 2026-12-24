@@ -11,13 +11,12 @@ import (
 )
 
 type SpaceRepository interface {
-	// Get is the saved space, or the one to begin with.
-	Get(ctx context.Context, tx ddd.Transaction) (domain.Space, error)
+	SpaceReader
 	Save(ctx context.Context, tx ddd.Transaction, space domain.Space) error
 }
 
-// SpaceReader is Get for queries.
 type SpaceReader interface {
+	// Get is the saved space, or the one to begin with.
 	Get(ctx context.Context, tx ddd.Transaction) (domain.Space, error)
 }
 

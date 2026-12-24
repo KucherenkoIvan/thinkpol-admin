@@ -239,7 +239,7 @@ func cutOff(old, now Network, self NodeID) []NodeID {
 	reached := []NodeID{self}
 	for i := 0; i < len(reached); i++ {
 		for _, l := range now.Links {
-			if l.has(reached[i]) && !slices.Contains(reached, l.other(reached[i])) && kept(old, now, l.Pair) {
+			if l.has(reached[i]) && !slices.Contains(reached, l.other(reached[i])) && l.works() && kept(old, now, l.Pair) {
 				reached = append(reached, l.other(reached[i]))
 			}
 		}

@@ -28,7 +28,8 @@ bin/tpol-admin serve
 |---|---|
 | Cmd or Ctrl+Z, with Shift | undo, redo |
 | 1, 2 | Network, Overlay |
-| Tab, arrows, Enter | go through the cards and links, move a card, open it |
+| Tab, Enter | go through the cards and links, open one |
+| Arrows | move the open card |
 | Delete | remove what is selected |
 | Escape | let go of a line, close the windows |
 

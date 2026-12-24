@@ -278,7 +278,7 @@ func (d drawing) alarms() []Alarm {
 	alarms := []Alarm{}
 	for _, n := range d.old.Nodes {
 		if trouble, since := d.nodeTrouble(n); trouble == Broken {
-			affects := slices.Clone(d.old.sitesThrough(n.ID))
+			affects := append([]string{}, d.old.sitesThrough(n.ID)...)
 			for _, o := range d.old.Nodes {
 				if d.old.exitOf(o.Chain) == n.ID {
 					affects = append(affects, o.Name)
@@ -301,7 +301,7 @@ func (d drawing) alarms() []Alarm {
 
 func (d drawing) wayAround(device NodeID) string {
 	for _, l := range d.old.Links {
-		if trouble, _, _ := d.linkTrouble(l.Pair); l.has(device) && trouble == "" {
+		if trouble, _, _ := d.linkTrouble(l.Pair); l.has(device) && l.works() && trouble == "" {
 			return "goes through " + d.name(l.other(device))
 		}
 	}
