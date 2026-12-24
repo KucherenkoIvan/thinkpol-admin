@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/adapters/example"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
 )
 
@@ -17,7 +18,11 @@ var write = flag.Bool("write", false, "write the page's types instead of compari
 func TestPageTypes(t *testing.T) {
 	const file = "../../../../../ui/src/api.gen.ts"
 	want := "// Written by `make types` from the Go types. Don't edit.\n"
-	for _, v := range []any{domain.Drawing{}, domain.DrawnMachine{}, domain.DrawnLink{}, PlaceRequest{}} {
+	for _, v := range []any{
+		domain.View{}, domain.Alarm{}, domain.NodeView{}, domain.Setting{}, domain.LinkView{}, domain.TransportView{},
+		domain.TalkView{}, domain.Route{}, domain.Exit{}, domain.Change{}, domain.Word{}, domain.MapSummary{}, domain.Pull{},
+		domain.Samples{}, example.Scene{}, ActionRequest{}, PlaceRequest{}, ActionResponse{},
+	} {
 		want += typescript(t, reflect.TypeOf(v))
 	}
 	if *write {
@@ -39,6 +44,9 @@ func typescript(t *testing.T, s reflect.Type) string {
 	fmt.Fprintf(&b, "\nexport type %s = {\n", s.Name())
 	for i := range s.NumField() {
 		f := s.Field(i)
+		if !f.IsExported() {
+			continue
+		}
 		fmt.Fprintf(&b, "  %s: %s\n", f.Tag.Get("json"), fieldType(t, f.Type))
 	}
 	return b.String() + "}\n"
@@ -54,7 +62,9 @@ func fieldType(t *testing.T, f reflect.Type) string {
 		return f.Name()
 	case reflect.String:
 		return "string"
-	case reflect.Float64:
+	case reflect.Bool:
+		return "boolean"
+	case reflect.Float64, reflect.Int, reflect.Int64:
 		return "number"
 	}
 	t.Fatalf("no TypeScript type for %s yet", f)

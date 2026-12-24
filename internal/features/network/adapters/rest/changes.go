@@ -7,8 +7,8 @@ import (
 	"github.com/KucherenkoIvan/go-kernel/ddd"
 )
 
-// Changes tells every open stream that the drawing is no longer what it sent
-// last. It carries no data: a stream reads the drawing anew, so a slow one
+// Changes tells every open stream that the view is no longer what it sent
+// last. It carries no data: a stream reads the view anew, so a slow one
 // skips steps and still ends at the latest.
 type Changes struct {
 	mu      sync.Mutex
@@ -34,7 +34,7 @@ func (c *Changes) Handle(context.Context, ddd.DomainEvent) error {
 	for stream := range c.streams {
 		select {
 		case stream <- struct{}{}:
-		default: // already told, hasn't read the drawing yet
+		default: // already told, hasn't read the view yet
 		}
 	}
 	return nil

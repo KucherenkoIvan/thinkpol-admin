@@ -2,10 +2,18 @@ package domain
 
 import "github.com/KucherenkoIvan/go-kernel/ddd"
 
-type MachineNotFoundError struct{ ddd.DomainError }
+// Refusal is an edit that can't be done, with the reason the owner reads.
+type Refusal struct {
+	ddd.DomainError
+	Reason string
+}
 
-func (e *MachineNotFoundError) Error() string { return "machine_not_found" }
+func (e *Refusal) Error() string                   { return "refused" }
+func (e *Refusal) ErrorDetails() map[string]string { return map[string]string{"reason": e.Reason} }
 
-type PlaceTooFarError struct{ ddd.DomainError }
+func refuse(reason string) error { return &Refusal{Reason: reason} }
 
-func (e *PlaceTooFarError) Error() string { return "place_too_far" }
+// NotFoundError is about something another tab, or an undo, took away.
+type NotFoundError struct{ ddd.DomainError }
+
+func (e *NotFoundError) Error() string { return "not_found" }

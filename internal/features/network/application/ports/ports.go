@@ -10,17 +10,21 @@ import (
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
 )
 
-// NetworkSource knows which machines and links exist.
-type NetworkSource interface {
-	Network(ctx context.Context) (domain.Network, error)
+type SpaceRepository interface {
+	// Get is the saved space, or the one to begin with.
+	Get(ctx context.Context, tx ddd.Transaction) (domain.Space, error)
+	Save(ctx context.Context, tx ddd.Transaction, space domain.Space) error
 }
 
-type PlaceRepository interface {
-	Save(ctx context.Context, tx ddd.Transaction, id domain.MachineID, place domain.Place) error
+// SpaceReader is Get for queries.
+type SpaceReader interface {
+	Get(ctx context.Context, tx ddd.Transaction) (domain.Space, error)
 }
 
-type PlaceReader interface {
-	All(ctx context.Context, tx ddd.Transaction) (map[domain.MachineID]domain.Place, error)
+// Machines say how the live network is doing.
+type Machines interface {
+	Health(ctx context.Context) (domain.Health, error)
+	Samples(ctx context.Context, link domain.Pair) (domain.Samples, error)
 }
 
 type EventProducer interface {
