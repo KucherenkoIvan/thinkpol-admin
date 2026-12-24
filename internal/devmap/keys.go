@@ -111,6 +111,14 @@ func spaceFiles(dir, recoveryDir string, k SpaceKeys) []keyfile.Contents {
 	}
 }
 
+// WriteNodePublic never replaces a file.
+func WriteNodePublic(dir, name string, pub NodePublic) error {
+	return keyfile.Write(keyfile.Contents{
+		Path: filepath.Join(dir, keyfile.NodePublicFile(name)), Comment: fmt.Sprintf("Id and public keys of node %s, for the map builder", name), Layout: keyfile.NodePublic(),
+		Values: map[keyfile.Field]string{keyfile.NodeID(): pub.ID.String(), keyfile.MapPublicKey(): pub.Map.String(), keyfile.WireGuardPublicKey(): pub.WireGuard.String()},
+	})
+}
+
 // syncDir makes a directory's new entries durable. Windows can't sync a
 // directory, and doesn't need to.
 func syncDir(dir string) error {
@@ -160,6 +168,20 @@ func (s staged) commit() error {
 
 // discard does nothing after commit.
 func (s staged) discard() { _ = os.Remove(s.tmp) }
+
+// ReplaceFile keeps a symlink to the file. Only the owner can read it then.
+func ReplaceFile(path string, data []byte) error {
+	path, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return err
+	}
+	s, err := stage(path, data)
+	if err != nil {
+		return err
+	}
+	defer s.discard()
+	return s.commit()
+}
 
 type keyFields map[string]scalar
 

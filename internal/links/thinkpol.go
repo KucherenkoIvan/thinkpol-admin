@@ -1,0 +1,122 @@
+package links
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"runtime"
+	"strconv"
+	"time"
+
+	"github.com/KucherenkoIvan/go-kernel/grpckit"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	localapiv1 "github.com/KucherenkoIvan/thinkpol-vpn/proto/gen/thinkpol/localapi/v1"
+)
+
+// answerTime is how long an answer may take, a server's through the tunnel
+// included.
+const answerTime = 10 * time.Second
+
+// DefaultSocket is where the installed thinkpol listens (its agent's
+// DefaultAPISocket). Windows has a pipe instead, which Dial can't open.
+func DefaultSocket() string {
+	if runtime.GOOS == "darwin" {
+		return "/private/var/db/thinkpol-api/api.sock"
+	}
+	return "/run/thinkpol-api/api.sock"
+}
+
+// Dial connects with the first call.
+func Dial(socket string) (*grpc.ClientConn, error) {
+	return grpckit.Connect("passthrough:///localhost", grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+		return new(net.Dialer).DialContext(ctx, "unix", socket)
+	}))
+}
+
+// HandIn gives the installed thinkpol a map, from where it spreads by itself.
+func HandIn(ctx context.Context, api localapiv1.LocalServiceClient, env []byte) (version uint64, err error) {
+	ctx, cancel := context.WithTimeout(ctx, answerTime)
+	defer cancel()
+	resp, err := api.HandInMap(ctx, &localapiv1.HandInMapRequest{Map: env})
+	return resp.GetVersion(), explain(err)
+}
+
+// WaitHere returns once the installed thinkpol runs the map of that version or a
+// newer one: it only saves a map when it is handed in.
+func WaitHere(ctx context.Context, api localapiv1.LocalServiceClient, version uint64) error {
+	ctx, cancel := context.WithCancel(ctx) // ends the stream
+	defer cancel()
+	stream, err := api.WatchStatus(ctx, &localapiv1.WatchStatusRequest{})
+	for err == nil {
+		var r *localapiv1.WatchStatusResponse
+		if r, err = stream.Recv(); err == nil && r.GetStatus().GetMapVersion() >= version {
+			return nil
+		}
+	}
+	if status.Code(err) == codes.DeadlineExceeded {
+		return errors.New("thinkpol on this machine has the map but doesn't use it yet")
+	}
+	return explain(err)
+}
+
+// Wait returns once this machine and the link's server run the change's map or a
+// newer one. Before this machine does, the next change is refused.
+func (s Space) Wait(ctx context.Context, c Change) error {
+	if err := WaitHere(ctx, s.Thinkpol, c.Version); err != nil {
+		return err
+	}
+	_, err := s.ask(ctx, c.serverID, func(r *localapiv1.WatchServersResponse) bool { return r.GetMapVersion() >= c.Version })
+	return err
+}
+
+func (s Space) waiting(ctx context.Context, server string) ([]*localapiv1.WaitingRequest, error) {
+	ctx, cancel := context.WithTimeout(ctx, answerTime)
+	defer cancel()
+	r, err := s.ask(ctx, server, func(*localapiv1.WatchServersResponse) bool { return true })
+	return r.GetWaiting(), err
+}
+
+// ask returns the server's first answer that will do.
+func (s Space) ask(ctx context.Context, server string, enough func(*localapiv1.WatchServersResponse) bool) (*localapiv1.WatchServersResponse, error) {
+	ctx, cancel := context.WithCancel(ctx) // ends the stream
+	defer cancel()
+	stream, err := s.Thinkpol.WatchServers(ctx, &localapiv1.WatchServersRequest{Servers: []string{server}})
+	for err == nil {
+		var r *localapiv1.WatchServersResponse
+		if r, err = stream.Recv(); err == nil && enough(r) {
+			return r, nil
+		}
+	}
+	if status.Code(err) == codes.DeadlineExceeded {
+		return nil, errors.New("the server doesn't answer")
+	}
+	return nil, explain(err)
+}
+
+func explain(err error) error {
+	if err == nil {
+		return nil
+	}
+	var refused *grpckit.RemoteDomainError
+	if errors.As(err, &refused) {
+		why := map[string]string{
+			"map_refused":   "it is in another space, or the map is damaged",
+			"map_not_newer": "it has a newer map",
+			"server_mode":   "it runs as a server, and this needs a device",
+			"unknown_node":  "its map has no path to that server",
+		}[refused.Code]
+		return fmt.Errorf("thinkpol on this machine refused: %s", cmp.Or(why, strconv.Quote(refused.Code)))
+	}
+	switch st := status.Convert(err); st.Code() {
+	case codes.Unavailable:
+		return fmt.Errorf("thinkpol on this machine doesn't answer (%s)", st.Message())
+	case codes.Unimplemented:
+		return errors.New("thinkpol on this machine is too old for this")
+	}
+	return err
+}

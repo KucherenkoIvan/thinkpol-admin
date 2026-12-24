@@ -413,3 +413,98 @@ func spaceID(t *testing.T) netmap.SpaceID {
 	}
 	return k.ID
 }
+
+// withPlace builds day0's map, then opens it with a link for c.
+func (b *builder) withPlace(now time.Time) (*Published, *Place) {
+	t := b.t
+	t.Helper()
+	b.build(day0)
+	if err := keyfile.Write(spaceFiles(b.opts.KeysDir, b.opts.KeysDir, b.f.space)...); err != nil {
+		t.Fatal(err)
+	}
+	p, err := OpenPublished(b.opts.KeysDir, b.opts.Out, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	if _, err := p.AddPlace("c", "s"); err != nil {
+		t.Fatal(err)
+	}
+	pl, err := p.Place("c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p, pl
+}
+
+func (b *builder) server() netmap.Section {
+	b.t.Helper()
+	m, err := netmap.Verify(readFile(b.t, b.opts.Out), b.f.space.Trust())
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	sec, err := m.Open(b.f.nodes["s"].Map)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return sec
+}
+
+// Until an approved machine has connected it has only its link's secret, so
+// nothing may replace that.
+func TestAnApprovedMachinesSecretIsKept(t *testing.T) {
+	b, now := newBuilder(t), day0.Add(29*day)
+	p, pl := b.withPlace(now)
+	link := string(pl.Credential)
+	k := keyfile.NewNodeKeys()
+	pub, _, err := p.Approve(pl, Device{Name: "c", Server: "s", Overlay: true}, k.WireGuard.Public(), k.Map.Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := p.Write(); err != nil {
+		t.Fatal(err)
+	}
+	p.Close()
+
+	b.f.spec, b.f.keys.Nodes["c"] = p.Spec, pub
+	previous := func() *netmap.PreviousCredential {
+		inbound := b.server().Inbound
+		return inbound[slices.IndexFunc(inbound, func(in netmap.InboundLink) bool {
+			return in.Peer == pub.ID && in.Transport == linksettings.Reality
+		})].Previous
+	}
+	if _, err := b.at(now.Add(6*day), true, false); err == nil {
+		t.Error("a rotation cut off the waiting machine")
+	}
+	if _, err := b.at(now.Add(6*day), false, false); err != nil { // 35 days after the secrets were made
+		t.Fatal(err)
+	}
+	if c := previous(); c == nil || string(c.Credential) != link || !c.Until.Equal(now.Add(LinkLife)) {
+		t.Errorf("the link's secret is gone, or has another end: %v", c)
+	}
+	built, err := b.at(now.Add(8*day), false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := previous(); built.PreviousUntil.IsZero() || c == nil || string(c.Credential) == link {
+		t.Error("the secrets aren't replaced once the link's has ended")
+	}
+}
+
+// A place stays in the maps built from the spec until its end.
+func TestPlacesInTheNextMaps(t *testing.T) {
+	b := newBuilder(t)
+	p, _ := b.withPlace(day0)
+	if _, _, err := p.Write(); err != nil {
+		t.Fatal(err)
+	}
+	p.Close()
+	for after, want := range map[time.Duration]int{day: 1, LinkLife: 0} {
+		if _, err := b.at(day0.Add(after), false, false); err != nil {
+			t.Fatal(err)
+		}
+		if n := len(b.server().Places); n != want {
+			t.Errorf("%d places in the map %v later", n, after)
+		}
+	}
+}
