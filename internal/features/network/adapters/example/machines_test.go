@@ -70,6 +70,10 @@ func TestMachinesTakeAMapOneAfterAnother(t *testing.T) {
 		if has := space.Has; has["laptop"] != 13 || has["relay"] != 12 {
 			t.Errorf("after half a second: %v", has)
 		}
+		after(1300 * time.Millisecond)
+		if has := space.Has; has["relay"] != 13 || has["desktop"] != 12 || !space.Publishing {
+			t.Errorf("the devices are still to come: %v", has)
+		}
 		after(5 * time.Second)
 		if v := space.View(domain.Health{}); v.Publishing || v.UpToDate != 4 {
 			t.Errorf("after five more: %+v", space.Has)

@@ -286,7 +286,6 @@ func (s *Space) Publish(now time.Time) error {
 			next.remove(n.ID)
 		}
 	}
-	next.dropUnusedChains()
 	s.publish(next, title, now)
 	return nil
 }

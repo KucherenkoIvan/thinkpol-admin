@@ -299,6 +299,28 @@ func TestUndo(t *testing.T) {
 	}
 }
 
+func TestUndoHasAnEnd(t *testing.T) {
+	s := example.Small(now)
+	for i := range 50 + 10 {
+		do(t, &s, Do(SetPort("relay", fmt.Sprint(1000+i))))
+	}
+	steps := 0
+	for ; s.View(Health{}).CanUndo; steps++ {
+		do(t, &s, (*Space).Undo)
+	}
+	if steps != 50 {
+		t.Errorf("%d steps back", steps)
+	}
+	do(t, &s, Do(Rename("nas", "attic")))
+	if s.View(Health{}).CanRedo {
+		t.Error("a new edit, and Redo still goes to the old one")
+	}
+	do(t, &s, Do(Rename("nas", "attic")), Do(DropOldAddress("relay")), (*Space).Undo)
+	if s.View(Health{}).CanUndo {
+		t.Error("an edit that changed nothing is a step")
+	}
+}
+
 // reread is the space saved and read.
 func reread(t *testing.T, s Space) (again Space) {
 	t.Helper()
@@ -388,7 +410,13 @@ func TestANewAddressBesideTheOldOne(t *testing.T) {
 	if v := s.View(Health{}); len(v.CutOff)+len(v.Reconnect) > 0 || node(t, s, Health{}, "relay").OldAddress != "198.51.100.7" {
 		t.Fatalf("cut off %q", v.CutOff)
 	}
+	if was := node(t, s, Health{}, "relay").Settings[0].Was; was != "" {
+		t.Errorf("%s is shown as replaced and as kept", was)
+	}
 	publish(t, &s)
+	do(t, &s, Do(SetAddress("relay", "192.0.2.100")))
+	wantLines(t, s, "· relay address 192.0.2.100 and 198.51.100.7")
+	do(t, &s, (*Space).Undo)
 	do(t, &s, Do(DropOldAddress("relay")))
 	wantLines(t, s, "− relay address 198.51.100.7")
 	if v := s.View(Health{}); len(v.CutOff) > 0 {
@@ -481,6 +509,18 @@ func TestADeviceOnlyJoinsThroughAPublishedServer(t *testing.T) {
 	do(t, &s, func(s *Space) error { return s.Approve(id, now) })
 }
 
+func TestWhatWasTakenOutComesBackWhole(t *testing.T) {
+	s := example.Small(now)
+	do(t, &s, Do(Remove("relay")), func(s *Space) error { return s.TakeBack("node:relay") })
+	wantLines(t, s)
+
+	pair := Between("nas", "relay")
+	do(t, &s, Do(RaiseTransport(pair, "udp")))
+	publish(t, &s)
+	do(t, &s, Do(Unlink(pair)), func(s *Space) error { return s.Pull(Physical, "nas", "relay") })
+	wantLines(t, s)
+}
+
 func TestAnEarlierMap(t *testing.T) {
 	s := example.Small(now)
 	do(t, &s, func(s *Space) error { return s.Restore(10) })
@@ -548,6 +588,12 @@ func TestTrouble(t *testing.T) {
 	}
 	if l := link(silent("nas"), "nas~relay"); l.Trouble != Off {
 		t.Errorf("%+v", l)
+	}
+
+	both := silent("nas")
+	both.Silent["relay"] = now
+	if l := link(both, "nas~relay"); l.Trouble != Off {
+		t.Errorf("a switched off device has no broken links: %+v", l)
 	}
 
 	h := Health{Down: map[Pair]time.Time{Between("nas", "relay-home"): now}}

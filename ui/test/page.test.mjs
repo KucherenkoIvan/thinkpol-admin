@@ -230,6 +230,7 @@ describe('the page', { concurrency: 3 }, () => {
     await o.publish()
     await o.map(13)
     await o.changes(0)
+    await o.gone(o.panel)
   })
 
   scenario('trouble: the alarm leads to it, and a machine that was away takes the map later', async (o) => {
@@ -247,7 +248,7 @@ describe('the page', { concurrency: 3 }, () => {
     await o.list()
     await o.publish()
     await o.button('Map 13 on 4 of 5').waitFor()
-    await o.panel.getByText('offline').waitFor()
+    await o.window('Maps').getByText('offline').waitFor()
     await o.button('all well').click()
     await o.map(13)
   })
@@ -292,6 +293,7 @@ describe('the page', { concurrency: 3 }, () => {
     await page.keyboard.press('Escape')
     await page.mouse.up()
     await o.gone(page.locator('.pulled'))
-    await o.card('tablet').getByText('no link').waitFor()
+    await o.undo() // the tablet, as there is no link to undo first
+    await o.gone(o.card('tablet'))
   })
 })

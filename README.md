@@ -1,6 +1,8 @@
 # tpol-admin
 
-The web app in which the owner of a thinkpol network edits it on a canvas. One program that runs on the owner's computer and opens in their browser. So far it is a frame: it shows a built-in demo network and remembers where its machines were put.
+The web app in which the owner of a thinkpol network edits it on a canvas. One program that runs on the owner's computer and opens in their browser.
+
+So far the network is a built-in example: its machines, their health and what happens to them are played by the program, nothing real is touched. The line *Example* above the canvas makes things happen there, or loads a network of 28 machines.
 
 ```sh
 make build
@@ -13,6 +15,22 @@ bin/tpol-admin serve
 |---|---|
 | `-dir <folder>` | where the database lives, the current folder by default |
 | `-no-open` | only print the link |
+
+## On the canvas
+
+- **Network** shows what is connected to what, **Overlay** where traffic goes. Pull a line from a card's square to another card: in Network it links a machine to a server, in Overlay it sends a device's traffic out through a server or lets two devices talk.
+- Press a card or a link for its settings and its health. Right-click a card to rename or remove it.
+- A new device joins by a link: send it, compare the code, press Approve. That puts out a map with only this device added.
+- Everything else waits as a list of changes under **Publish**, with who has to reconnect and who would be cut off. Each line can be taken back. An earlier map can be restored from the list of maps.
+- Undo and Redo work until a map is published. The draft and its history survive a restart.
+
+| Key | |
+|---|---|
+| Cmd or Ctrl+Z, with Shift | undo, redo |
+| 1, 2 | Network, Overlay |
+| Tab, arrows, Enter | go through the cards and links, move a card, open it |
+| Delete | remove what is selected |
+| Escape | let go of a line, close the windows |
 
 ## Maps by hand
 
@@ -44,7 +62,7 @@ The secrets live in memory and end with the process. The database file is readab
 
 Go, Node and `golangci-lint` (`make tools`).
 
-`make dev` runs the app with the page from Vite, reloading as you edit. Requests still go through the Go server and its session. `make help` lists the rest. Go work needs no build of the page.
+`make dev` runs the app with the page from Vite, reloading as you edit. Requests still go through the Go server and its session. `make test-page` does what an owner would, in the installed Chrome against the real program. `make help` lists the rest. Go work needs no build of the page.
 
 ## Layout
 
@@ -54,11 +72,15 @@ internal/
   shared/infra/storage/      embedded database and migrations
   shared/infra/web/          session, headers, the page
   devmap/                    the map builder: spec, keys, link secrets
-  features/network/          domain, ports, use-cases, adapters (demo, sqlite, rest)
+  features/network/          domain, ports, use-cases, adapters (example, sqlite, rest)
 ui/                          the page: React, TypeScript, Vite, React Flow
 ```
 
-The page has one live stream, `GET /api/drawing`: the whole drawing at once, and again after every change. It is closed while the tab is hidden. Its types, `ui/src/api.gen.ts`, are written from the Go ones by `make types`, and a test fails when they differ.
+The rules are in `features/network/domain`: a network is one value, an edit makes the next one or refuses with a reason. The page draws what it is given and asks.
+
+All colours, fonts, borders and line widths are variables in `ui/src/look.css`.
+
+The page has one live stream, `GET /api/view`: everything it draws at once, and again after every change. It is closed while the tab is hidden. Its types, `ui/src/api.gen.ts`, are written from the Go ones by `make types`, and a test fails when they differ.
 
 ## License
 

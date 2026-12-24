@@ -14,7 +14,7 @@ A single-binary web app on [go-kernel](https://github.com/KucherenkoIvan/go-kern
    - Queries go through Reader ports and read-models — never through repositories.
 4. **Business rules live in the domain.** Expected failures are `ddd.DomainError` values; `httpapi.WithErrorStatus` in `main.go` maps those that aren't 400s.
 5. **Schema changes are migrations** in `internal/shared/infra/storage/migrations/` — numbered, up-only, never edited after commit.
-6. **There is no CI — you are the CI.** `make lint`, `make test` and `make build` must pass before every commit. Tests use real components; no sleeps, no polling.
+6. **There is no CI — you are the CI.** `make lint`, `make test` and `make build` must pass before every commit, and `make test-page` too when the page or what it asks for changed. Tests use real components; no sleeps, no polling.
 7. **npm**: install scripts stay off, versions exact and at least 7 days old (`ui/.npmrc`), `npm ci` only. A new package needs a reason.
 
 ## Conventions

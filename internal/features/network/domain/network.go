@@ -233,14 +233,6 @@ func (n *Network) setExit(device, server NodeID) {
 	}
 }
 
-// dropUnusedChains keeps two networks that do the same equal.
-func (n *Network) dropUnusedChains() {
-	n.Chains = slices.DeleteFunc(n.Chains, func(c Chain) bool {
-		return !slices.ContainsFunc(n.Nodes, func(o Node) bool { return o.Chain == c.Name }) &&
-			!slices.ContainsFunc(n.Rules, func(r Rule) bool { return r.Chain == c.Name })
-	})
-}
-
 // remove takes the node out with everything that needs it.
 func (n *Network) remove(id NodeID) {
 	n.Nodes = slices.DeleteFunc(n.Nodes, func(o Node) bool { return o.ID == id })

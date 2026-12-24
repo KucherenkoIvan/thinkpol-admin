@@ -16,7 +16,6 @@ func (n Network) with(edit Edit) (Network, error) {
 	if err := edit(&next); err != nil {
 		return n, err
 	}
-	next.dropUnusedChains()
 	return next, nil
 }
 
