@@ -76,8 +76,8 @@ func project(s *devmap.Spec, ids ids) domain.Network {
 		}
 	}
 	for _, r := range s.Rules {
-		if devmap.IsSite(r) {
-			n.Rules = append(n.Rules, domain.Rule{Site: r.Match.Value, Server: exits[r.Action.Chain]})
+		if site := devmap.SiteOf(r); site != "" {
+			n.Rules = append(n.Rules, domain.Rule{Site: site, Server: exits[r.Action.Chain]})
 		}
 	}
 	return n

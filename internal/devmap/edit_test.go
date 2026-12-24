@@ -68,6 +68,42 @@ func diff(was, now string) string {
 	return strings.Join(out, "\n")
 }
 
+func TestWhereANewSiteGoes(t *testing.T) {
+	const site = "domain-suffix:shop.example -> chain:nl"
+	for name, test := range map[string]struct{ rules, want []string }{
+		"in front of what covers it": {
+			[]string{"domain-suffix:example -> direct", "domain-suffix:example.com -> chain:nl"},
+			[]string{site, "domain-suffix:example -> direct", "domain-suffix:example.com -> chain:nl"},
+		},
+		"in front of the same name past the space": {
+			[]string{"domain-suffix:shop.example -> direct"},
+			[]string{site, "domain-suffix:shop.example -> direct"},
+		},
+		"behind names under it": {
+			[]string{"domain-suffix:ads.shop.example -> block", "domain:www.shop.example -> direct", "domain-suffix:example -> direct"},
+			[]string{"domain-suffix:ads.shop.example -> block", "domain:www.shop.example -> direct", site, "domain-suffix:example -> direct"},
+		},
+	} {
+		spec := strings.Replace(editSpec, "  - domain-suffix:example.com -> chain:nl # work\n", "  - "+strings.Join(test.rules, "\n  - ")+"\n", 1)
+		s, err := newFixture(t, "spec.yaml", []byte(spec), map[string]string{"ADDR": "192.0.2.10"}).spec.SetSite("shop.example", "server-3")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, r := range s.Rules {
+			if r.Match.Kind != netmap.MatchGeoIP && r.Match.Kind != netmap.MatchDefault {
+				got = append(got, r.String())
+			}
+		}
+		if !slices.Equal(got, test.want) {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	if _, err := editFixture(t).SetSite("cidr:203.0.113.0/24", "server-3"); err == nil {
+		t.Error("a rule of another kind was put somewhere")
+	}
+}
+
 func ap(s string) netip.AddrPort { return netip.MustParseAddrPort(s) }
 
 func TestAnEditChangesOnlyItsLines(t *testing.T) {

@@ -190,6 +190,36 @@ func TestAnEditChangesItsLinesOnly(t *testing.T) {
 // links to relay, whose exit they have no use for.
 var sparse = regexp.MustCompile(`(?m)^  - (\[\w+, [\w-]+, \w+\]|domain-suffix.*)\n`).ReplaceAllString(example.Spec, "")
 
+// kinds has rules that the canvas shows as the spec writes them.
+var kinds = strings.Replace(example.Spec, "rules:\n", "rules:\n  - cidr:203.0.113.0/24 -> chain:far\n  - domain:www.example.net -> chain:home\n", 1)
+
+func TestARuleOfAnotherKind(t *testing.T) {
+	o := newOwner(t, kinds)
+	home, relay := o.id("relay-home"), o.id("relay")
+	want := []domain.Rule{{Site: "cidr:203.0.113.0/24", Server: relay}, {Site: "domain:www.example.net", Server: home}, {Site: "example.com", Server: relay}, {Site: "example.org", Server: relay}}
+	if got := o.get().Draft.Rules; !slices.Equal(got, want) {
+		t.Errorf("%+v", got)
+	}
+	// all of example.net but that one name: the first match wins
+	o.do(domain.Do(domain.AddSite(relay, "example.net")))
+	if !strings.Contains(o.text(), "  - domain:www.example.net -> chain:home\n  - domain-suffix:example.com -> chain:far\n  - domain-suffix:example.org -> chain:far\n  - domain-suffix:example.net -> chain:far\n") {
+		t.Errorf("%s", o.text())
+	}
+	o.do((*domain.Space).Undo, domain.Do(domain.RemoveSite(relay, "cidr:203.0.113.0/24")))
+	if o.text() != strings.Replace(kinds, "  - cidr:203.0.113.0/24 -> chain:far\n", "", 1) {
+		t.Errorf("%s", o.text())
+	}
+	o.wantLines("· example.com, example.org through relay")
+	o.do(domain.Do(domain.Remove(relay)))
+	if strings.Contains(o.text(), "chain:far") || !strings.Contains(o.text(), "domain:www.example.net -> chain:home") || o.get().Ahead.Problem != "" {
+		t.Errorf("%s\n%s", o.get().Ahead.Problem, o.text())
+	}
+	o.do((*domain.Space).TakeAllBack)
+	if o.text() != kinds {
+		t.Errorf("%s", o.text())
+	}
+}
+
 func TestALinkStaysInTheMapWithoutItsExit(t *testing.T) {
 	o := newOwner(t, sparse)
 	nas, desktop, home, relay := o.id("nas"), o.id("desktop"), o.id("relay-home"), o.id("relay")
@@ -282,7 +312,7 @@ func TestRandomEdits(t *testing.T) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			t.Parallel()
 			r := rand.New(rand.NewPCG(seed, 7))
-			spec := []string{example.Spec, sparse}[seed%2]
+			spec := []string{example.Spec, sparse, kinds}[seed%3]
 			o := newOwner(t, spec)
 			texts, done := []string{o.text()}, 0
 			for range 40 {
@@ -296,6 +326,7 @@ func TestRandomEdits(t *testing.T) {
 					"port":      domain.Do(domain.SetPort(a, fmt.Sprint(1000+r.IntN(9)))),
 					"site":      domain.Do(domain.AddSite(a, fmt.Sprintf("s%d.example.net", r.IntN(4)))),
 					"no site":   domain.Do(domain.RemoveSite(a, "s1.example.net")),
+					"no rule":   domain.Do(domain.RemoveSite(a, "domain:www.example.net")),
 					"rename":    domain.Do(domain.Rename(a, fmt.Sprintf("m%d", r.IntN(9)))),
 					"transport": domain.Do(domain.SwitchTransport(domain.Between(a, b), "udp")),
 					"raise":     domain.Do(domain.RaiseTransport(domain.Between(a, b), "udp")),
