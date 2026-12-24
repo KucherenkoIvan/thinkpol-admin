@@ -86,7 +86,9 @@ type Transport struct {
 	Off  bool // these come last
 }
 
-// Rule sends a site, and all under it, through a server for every device.
+// Rule sends a site, and all under it, through a server for every device. What the
+// spec says in another way is a site too, e.g. cidr:192.0.2.0/24: it can go, but
+// isn't added here.
 type Rule struct {
 	Site   string
 	Server NodeID
