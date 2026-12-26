@@ -186,6 +186,39 @@ func TestAnEditChangesItsLinesOnly(t *testing.T) {
 	}
 }
 
+// The canvas shows no endpoint without an address, and its edits leave it there.
+func TestEditsKeepAnEndpointWithoutAnAddress(t *testing.T) {
+	const spec = `nodes:
+  - {name: laptop, kind: device}
+  - {name: nas, kind: device}
+  - name: relay
+    kind: server
+    endpoints:
+      - {transport: pigeon, settings: loft-7}
+      - udp://198.51.100.7:443
+    ingress: true
+  - name: relay-home
+    kind: server
+    endpoints: [udp://192.0.2.10:443]
+    ingress: true
+paths:
+  - [laptop, relay]
+  - [nas, relay-home]
+`
+	o := newOwner(t, spec)
+	o.wantLines()
+	o.do(domain.Do(domain.SetAddress(o.id("relay"), "203.0.113.1")))
+	moved := strings.Replace(spec, "198.51.100.7", "203.0.113.1", 1)
+	if o.text() != moved {
+		t.Errorf("a new address:\n%s", o.text())
+	}
+	nas, relay := o.id("nas"), o.id("relay")
+	o.do(func(s *domain.Space) error { return s.Pull(domain.Physical, nas, relay) })
+	if want := moved + "  - [nas, relay]\n"; o.text() != want {
+		t.Errorf("a new link:\n%s", o.text())
+	}
+}
+
 // sparse is the example without talks and sites: its map leaves out the devices'
 // links to relay, whose exit they have no use for.
 var sparse = regexp.MustCompile(`(?m)^  - (\[\w+, [\w-]+, \w+\]|domain-suffix.*)\n`).ReplaceAllString(example.Spec, "")

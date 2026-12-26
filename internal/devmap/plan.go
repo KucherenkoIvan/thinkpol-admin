@@ -36,6 +36,14 @@ var transports = map[string]struct {
 	}, linksettings.CheckRealityInbound},
 }
 
+// secretSize of a transport not known here is udp's.
+func secretSize(transport string) int {
+	if t, ok := transports[transport]; ok {
+		return t.secretSize
+	}
+	return linksettings.MinSecretSize
+}
+
 func transportNames() []string { return slices.Sorted(maps.Keys(transports)) }
 
 // Link is a pair of neighbours on paths: From dials To.
@@ -250,7 +258,7 @@ func (p *planner) writeSections() error {
 			AllowIngress: n.Ingress, AllowRelay: n.Relay, AllowEgress: n.Egress,
 		}
 		for _, l := range n.Listeners {
-			nl := netmap.Listener{Transport: l.Transport, Address: l.AddrPort}
+			nl := netmap.Listener{Transport: l.Transport, Address: l.AddrPort, Settings: []byte(l.Settings)}
 			if l.Transport == linksettings.Reality {
 				keys := p.realityKeys[i]
 				pb := &transportv1.RealityListenSettings{
@@ -310,9 +318,9 @@ func (p *planner) makeRealityKeys() error {
 	return nil
 }
 
-func (p *planner) endpointSettings(to int, tr string, key *ecdh.PrivateKey) ([]byte, error) {
-	if tr != linksettings.Reality {
-		return nil, nil
+func (p *planner) endpointSettings(to int, e Address, key *ecdh.PrivateKey) ([]byte, error) {
+	if e.Transport != linksettings.Reality {
+		return []byte(e.Settings), nil
 	}
 	if key == nil { // only in a file changed by hand
 		return nil, p.fail(p.s.Nodes[to], "%s holds no previous reality key for it, but previous secrets of its links", SecretsFile)
@@ -393,7 +401,7 @@ func (p *planner) addLinkSecrets() error {
 			sec, ok := made[e.Transport]
 			if !ok {
 				var err error
-				if sec, err = p.secrets.get(p.ids[l.From], p.ids[l.To], e.Transport, transports[e.Transport].secretSize); err != nil {
+				if sec, err = p.secrets.get(p.ids[l.From], p.ids[l.To], e.Transport, secretSize(e.Transport)); err != nil {
 					return err
 				}
 				made[e.Transport] = sec
@@ -406,13 +414,13 @@ func (p *planner) addLinkSecrets() error {
 				p.sections[l.To].Inbound = append(p.sections[l.To].Inbound, in)
 			}
 			keys := p.realityKeys[l.To]
-			settings, err := p.endpointSettings(l.To, e.Transport, keys.current)
+			settings, err := p.endpointSettings(l.To, e, keys.current)
 			if err != nil {
 				return err
 			}
 			ep := netmap.Endpoint{Transport: e.Transport, Address: e.AddrPort, Credential: sec.Secret, Settings: settings, LinkMTU: mtu}
 			if sec.Previous != nil {
-				if settings, err = p.endpointSettings(l.To, e.Transport, keys.previous); err != nil {
+				if settings, err = p.endpointSettings(l.To, e, keys.previous); err != nil {
 					return err
 				}
 				ep.Previous = &netmap.PreviousCredential{Credential: sec.Previous, Settings: settings, Until: p.secrets.previousUntil()}
@@ -697,11 +705,16 @@ func assign(s *Spec, network netip.Prefix, fixed func(Node) netip.Addr, last fun
 	return out, nil
 }
 
-// checkWithTransports checks what Plan made the way a node's engine will.
+// checkWithTransports checks what Plan made the way a node's engine will, but for
+// transports not known here.
 func checkWithTransports(sec netmap.Section) error {
 	for _, l := range sec.Links {
 		for _, e := range l.Endpoints {
-			check := transports[e.Transport].checkDial
+			t, ok := transports[e.Transport]
+			if !ok {
+				continue
+			}
+			check := t.checkDial
 			if err := check(e.Address.String(), e.Credential, e.Settings); err != nil {
 				return err
 			}
@@ -713,8 +726,10 @@ func checkWithTransports(sec netmap.Section) error {
 		}
 	}
 	for _, in := range sec.Inbound {
-		if err := transports[in.Transport].checkInbound(in.Credential, in.Settings); err != nil {
-			return err
+		if t, ok := transports[in.Transport]; ok {
+			if err := t.checkInbound(in.Credential, in.Settings); err != nil {
+				return err
+			}
 		}
 	}
 	for _, pl := range sec.Places {

@@ -108,7 +108,7 @@ func ap(s string) netip.AddrPort { return netip.MustParseAddrPort(s) }
 
 func TestAnEditChangesOnlyItsLines(t *testing.T) {
 	type result = func(s *Spec) (*Spec, error)
-	moved := []Address{{"udp", ap("192.0.2.11:4500")}, {"reality", ap("192.0.2.11:443")}}
+	moved := []Address{{Transport: "udp", AddrPort: ap("192.0.2.11:4500")}, {Transport: "reality", AddrPort: ap("192.0.2.11:443")}}
 	for name, test := range map[string]struct {
 		edit result
 		want string

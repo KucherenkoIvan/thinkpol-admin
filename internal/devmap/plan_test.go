@@ -608,6 +608,41 @@ func TestInspectMarksRefusedLinks(t *testing.T) {
 // A link's network MTU in the map is the smaller link_mtu of its two
 // ends, on the dialer's endpoints and the listener's inbound link alike;
 // a link of nodes that set none leaves it 0, the transport's default.
+// A transport the builder doesn't know goes into the map where the spec lists it,
+// without an address, its settings as they are written.
+func TestATransportTheBuilderDoesntKnow(t *testing.T) {
+	spec := `nodes:
+  - name: s
+    kind: server
+    endpoints:
+      - udp://192.0.2.1:4500
+      - {transport: pigeon, settings: "loft=${LOFT}"}
+      - udp://192.0.2.2:4500
+    ingress: true
+  - {name: a, kind: device}
+paths:
+  - [a, s]
+`
+	for listen, listens := range map[string]string{"": "loft=7", "    listen: [udp://0.0.0.0:4500, {transport: pigeon, settings: perch}]\n": "perch"} {
+		f := newFixture(t, "spec.yaml", []byte(strings.Replace(spec, "    ingress", listen+"    ingress", 1)), map[string]string{"LOFT": "7"})
+		_, secs, _ := f.sections(t, 1)
+		eps := secs["a"].Links[0].Endpoints
+		if len(eps) != 3 || eps[1].Transport != "pigeon" || eps[1].Address.IsValid() || string(eps[1].Settings) != "loft=7" || len(eps[1].Credential) != 32 {
+			t.Errorf("endpoints %+v", eps)
+		}
+		s := secs["s"]
+		ls := s.Node.Listeners
+		if l := ls[len(ls)-1]; len(ls) != 2 || l.Transport != "pigeon" || l.Address.IsValid() || string(l.Settings) != listens {
+			t.Errorf("listeners %+v, want the pigeon's with %q", ls, listens)
+		}
+		if !slices.ContainsFunc(s.Inbound, func(in netmap.InboundLink) bool {
+			return in.Transport == "pigeon" && bytes.Equal(in.Credential, eps[1].Credential)
+		}) {
+			t.Errorf("inbound %+v, want the pigeon's credential", s.Inbound)
+		}
+	}
+}
+
 func TestLinksTakeTheSmallerLinkMTUOfTheirEnds(t *testing.T) {
 	spec := `nodes:
   - name: s

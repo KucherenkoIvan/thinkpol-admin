@@ -25,6 +25,7 @@
 //	      - udp://192.0.2.1:4500
 //	      - udp://[2001:db8::1]:4500
 //	      - reality://192.0.2.1:443
+//	      - {transport: pigeon, settings: loft-7}   # one the builder doesn't know: no address
 //	    listen:                 # optional, derived from endpoints
 //	      - udp://0.0.0.0:4500
 //	    reality:                # with reality endpoints: what they imitate
@@ -68,7 +69,11 @@
 //     space.key.
 //   - Listeners: without listen, one per transport, port and address family
 //     of the node's endpoints, bound to every address of the family
-//     (0.0.0.0 or ::). Only servers have endpoints and listeners.
+//     (0.0.0.0 or ::); one without an address is the endpoint, settings
+//     included. Only servers have endpoints and listeners.
+//   - Transports that the builder doesn't know: any name without an address,
+//     its settings' text passed on unread. The nodes that use it need
+//     a build that has it, and skip the endpoint without.
 //   - Peers: the two ends of a path are WireGuard peers. Each gets its
 //     neighbour on the path as a candidate first hop; several paths between
 //     the same ends add first hops in the order the paths are written,

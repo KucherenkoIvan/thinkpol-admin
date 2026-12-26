@@ -185,8 +185,8 @@ func (p *Published) ServerID(name string) (string, error) {
 	if i < 0 {
 		return "", fmt.Errorf("the space's last map has no server %s", name)
 	}
-	if n := p.Spec.Nodes[i]; !n.Ingress || len(n.Endpoints) == 0 {
-		return "", fmt.Errorf("devices can't connect to %s: a link needs a server with ingress: true and endpoints", name)
+	if n := p.Spec.Nodes[i]; !n.Ingress || !slices.ContainsFunc(n.Endpoints, Address.hasAddress) {
+		return "", fmt.Errorf("devices can't connect to %s: a link needs a server with ingress: true and endpoints with an address", name)
 	}
 	return p.keys.Nodes[name].ID.String(), nil
 }
@@ -199,7 +199,10 @@ func (p *Published) AddPlace(name, server string) (join.Link, error) {
 	}
 	n := p.Spec.Nodes[p.Spec.node(server)]
 	// The disguised transport, if the server has it.
-	at := max(0, slices.IndexFunc(n.Endpoints, func(a Address) bool { return a.Transport == linksettings.Reality }))
+	at := slices.IndexFunc(n.Endpoints, func(a Address) bool { return a.Transport == linksettings.Reality })
+	if at < 0 {
+		at = slices.IndexFunc(n.Endpoints, Address.hasAddress)
+	}
 	e := netmap.Endpoint{Transport: n.Endpoints[at].Transport, Address: n.Endpoints[at].AddrPort}
 	e.Credential = make([]byte, transports[e.Transport].secretSize)
 	_, _ = rand.Read(e.Credential)
