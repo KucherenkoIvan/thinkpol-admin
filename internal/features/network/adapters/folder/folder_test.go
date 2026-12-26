@@ -186,8 +186,9 @@ func TestAnEditChangesItsLinesOnly(t *testing.T) {
 	}
 }
 
-// The canvas shows no endpoint without an address, and its edits leave it there.
-func TestEditsKeepAnEndpointWithoutAnAddress(t *testing.T) {
+// The canvas shows no transport that the builder doesn't know, and its edits leave
+// it there.
+func TestEditsKeepAnUnknownTransport(t *testing.T) {
 	const spec = `nodes:
   - {name: laptop, kind: device}
   - {name: nas, kind: device}
@@ -196,6 +197,7 @@ func TestEditsKeepAnEndpointWithoutAnAddress(t *testing.T) {
     endpoints:
       - {transport: pigeon, settings: loft-7}
       - udp://198.51.100.7:443
+      - {transport: dove, address: "198.51.100.8:4600"}
     ingress: true
   - name: relay-home
     kind: server

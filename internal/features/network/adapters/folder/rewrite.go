@@ -77,8 +77,8 @@ func order(n domain.Network, p domain.Pair) (names []string, linked bool) {
 	return nil, false
 }
 
-// wanted is order in want. A new link there doesn't name the transports without an
-// address, which the canvas doesn't show: they keep their place in is, or come last.
+// wanted is order in want. A new link there doesn't name the transports that the
+// builder doesn't know, which the canvas doesn't show: they keep their place in is, or come last.
 func wanted(is, want domain.Network, p domain.Pair) []string {
 	now, _ := order(is, p)
 	should, _ := order(want, p)

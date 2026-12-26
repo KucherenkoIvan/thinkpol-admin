@@ -98,6 +98,8 @@ func TestAMapThatCutsNodesOff(t *testing.T) {
 		{"a transport without an address: one more endpoint", pigeonSpec, []string{"endpoints: [", "endpoints: [udp://192.0.2.1:4500, "}, nil, ""},
 		{"an address changes beside a transport without one", strings.Replace(pigeonSpec, "endpoints: [", "endpoints: [udp://192.0.2.1:4500, ", 1), []string{"192.0.2.1", "192.0.2.9"}, []string{"a"}, "address"},
 		{"the same, listed after it", strings.Replace(pigeonSpec, "loft-7}", "loft-7}, udp://192.0.2.1:4500", 1), []string{"192.0.2.1", "192.0.2.9"}, []string{"a"}, "address"},
+		{"an unknown transport: another address", strings.Replace(pigeonSpec, "settings", "address: '192.0.2.1:4600', settings", 1), []string{"192.0.2.1", "192.0.2.9"}, []string{"a"}, "address"},
+		{"an unknown transport with an address: other settings", strings.Replace(pigeonSpec, "settings", "address: '192.0.2.1:4600', settings", 1), []string{"loft-7", "loft-8"}, []string{"a"}, "settings"},
 		{"a transport of a link goes", pairSpec, []string{"paths:", "links: [{between: [s, a], transports: [udp]}]\npaths:"}, nil, ""},
 		{"a link turns to the other transport", pairSpec + "links: [{between: [a, s], transports: [udp]}]\n", []string{"[udp]", "[reality]"}, []string{"a"}, "transport"},
 		{"a device with an exit loses its only path", strings.Replace(realityOnlySpec, "ingress: true", "ingress: true\n    egress: true", 1) + "rules: [default -> chain:x]\nchains: [{name: x, exit: s}]\n", []string{"  - [b, s]\n", ""}, []string{"b"}, "path"},

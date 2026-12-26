@@ -115,8 +115,9 @@ type Reality struct {
 	Pos         Pos
 }
 
-// Address is written transport://ip:port, or {transport: name, settings: text}
-// for a transport this package doesn't know, which has no address here.
+// Address is written transport://ip:port, or {transport: name, address: ip:port,
+// settings: text} for a transport this package doesn't know, which may have no
+// address.
 type Address struct {
 	Transport string
 	AddrPort  netip.AddrPort
@@ -127,7 +128,8 @@ type Address struct {
 // String leaves the settings out: they may hold a secret.
 func (a Address) String() string { return a.Transport + "://" + netmap.AddrPortString(a.AddrPort) }
 
-func (a Address) hasAddress() bool { return a.AddrPort.IsValid() }
+// Known reports whether this package knows the transport.
+func (a Address) Known() bool { return linksettings.NeedsAddress(a.Transport) }
 
 // Path's ends are WireGuard peers of each other; the nodes in between relay.
 type Path struct {
@@ -289,7 +291,7 @@ type rawNode struct {
 // rawAddress is a scalar, or a mapping with a transport.
 type rawAddress struct {
 	scalar
-	Transport, Settings scalar
+	Transport, Address, Settings scalar
 }
 
 func (a *rawAddress) UnmarshalYAML(node ast.Node) error {
@@ -298,12 +300,13 @@ func (a *rawAddress) UnmarshalYAML(node ast.Node) error {
 	}
 	var f struct {
 		Transport scalar `yaml:"transport"`
+		Address   scalar `yaml:"address"`
 		Settings  scalar `yaml:"settings"`
 	}
 	err := yaml.NodeToValue(node, &f, yaml.Strict())
-	a.pos, a.Transport, a.Settings = posOf(node), f.Transport, f.Settings
+	a.pos, a.Transport, a.Address, a.Settings = posOf(node), f.Transport, f.Address, f.Settings
 	if err == nil && !f.Transport.set() {
-		err = &Error{Pos: a.pos, Msg: "transport is missing: write transport://ip:port, or {transport: name, settings: text} for one without an address"}
+		err = &Error{Pos: a.pos, Msg: "transport is missing: write transport://ip:port, or {transport: name, address: ip:port, settings: text} for one that tpol-admin doesn't know"}
 	}
 	return err
 }
@@ -909,9 +912,9 @@ func listenersFor(endpoints []Address) []Address {
 		if is6(e) {
 			every = netip.IPv6Unspecified()
 		}
-		l := Address{Transport: e.Transport, AddrPort: netip.AddrPortFrom(every, e.AddrPort.Port())}
-		if !e.hasAddress() {
-			l = e
+		l := e
+		if e.AddrPort.IsValid() {
+			l.AddrPort = netip.AddrPortFrom(every, e.AddrPort.Port())
 		}
 		if !slices.Contains(ls, l) {
 			ls = append(ls, l)
@@ -929,7 +932,7 @@ func (c *checker) addresses(label, what string, raw []rawAddress, dial bool) []A
 		}
 		a, err := Address{}, error(nil)
 		if v.Transport.set() {
-			if a, ok = c.withoutAddress(label, what, v); !ok {
+			if a, err, ok = c.unknownTransport(v); !ok {
 				continue
 			}
 		} else {
@@ -950,14 +953,19 @@ func (c *checker) addresses(label, what string, raw []rawAddress, dial bool) []A
 	return out
 }
 
-func (c *checker) withoutAddress(label, what string, v rawAddress) (Address, bool) {
-	name, ok := c.value(v.Transport)
-	settings, sok := c.value(v.Settings)
-	if ok && linksettings.NeedsAddress(name) {
-		c.errorf(v.pos, "%s: %s needs an address: write %s://ip:port", label, what, name)
-		return Address{}, false
+func (c *checker) unknownTransport(v rawAddress) (a Address, err error, ok bool) {
+	var oks [3]bool
+	var address string
+	a.Transport, oks[0] = c.value(v.Transport)
+	address, oks[1] = c.value(v.Address)
+	a.Settings, oks[2] = c.value(v.Settings)
+	switch {
+	case a.Known():
+		err = fmt.Errorf("of %s: write %s://ip:port", a.Transport, a.Transport)
+	case v.Address.set():
+		a.AddrPort, err = parseAddrPort(address, address)
 	}
-	return Address{Transport: name, Settings: settings}, ok && sok
+	return a, err, !slices.Contains(oks[:], false)
 }
 
 func parseAddress(text string) (Address, error) {
@@ -966,20 +974,26 @@ func parseAddress(text string) (Address, error) {
 		return Address{}, fmt.Errorf("%q: write transport://ip:port, e.g. udp://192.0.2.1:4500 or udp://[2001:db8::1]:4500", text)
 	}
 	if _, ok := transports[name]; !ok {
-		return Address{}, fmt.Errorf("%q: unknown transport %q (known: %s; one without an address is written {transport: name, settings: text})", text, name, strings.Join(transportNames(), ", "))
+		return Address{}, fmt.Errorf("%q: unknown transport %q (known: %s; another is written {transport: name, address: ip:port, settings: text})", text, name, strings.Join(transportNames(), ", "))
 	}
+	ap, err := parseAddrPort(text, rest)
+	return Address{Transport: name, AddrPort: ap}, err
+}
+
+// parseAddrPort's text is what the spec has, for the error.
+func parseAddrPort(text, rest string) (netip.AddrPort, error) {
 	ap, err := netip.ParseAddrPort(rest)
 	switch {
 	case err != nil:
-		return Address{}, fmt.Errorf("%q: %q is not an IP literal with a port (no host names: nodes never resolve names)", text, rest)
+		return ap, fmt.Errorf("%q: %q is not an IP literal with a port (no host names: nodes never resolve names)", text, rest)
 	case ap.Addr().Zone() != "":
-		return Address{}, fmt.Errorf("%q: no zones in map addresses", text)
+		return ap, fmt.Errorf("%q: no zones in map addresses", text)
 	case ap.Addr().Is4In6():
-		return Address{}, fmt.Errorf("%q: write an IPv4 address as IPv4, not IPv4-mapped IPv6", text)
+		return ap, fmt.Errorf("%q: write an IPv4 address as IPv4, not IPv4-mapped IPv6", text)
 	case ap.Port() == 0:
-		return Address{}, fmt.Errorf("%q: port 0", text)
+		return ap, fmt.Errorf("%q: port 0", text)
 	}
-	return Address{Transport: name, AddrPort: ap}, nil
+	return ap, nil
 }
 
 // paths writes out a path with lists as one path per combination, the first

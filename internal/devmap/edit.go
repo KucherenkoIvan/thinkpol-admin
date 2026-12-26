@@ -234,12 +234,12 @@ func (s *Spec) CopyNode(from *Spec, name string) (*Spec, error) {
 	return with.edit(func(t *specText) { t.insert(len(s.Nodes), lines, "nodes") })
 }
 
-// SetEndpoints sets those with an address; the others stay where they are.
+// SetEndpoints sets those of the transports known here; the others stay where they are.
 func (s *Spec) SetEndpoints(server string, now []Address) (*Spec, error) {
 	node := s.node(server)
 	was := s.Nodes[node].Endpoints
 	for i, a := range was {
-		if !a.hasAddress() {
+		if !a.Known() {
 			now = slices.Insert(slices.Clone(now), min(i, len(now)), a)
 		}
 	}

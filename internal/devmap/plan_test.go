@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"maps"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -606,7 +607,7 @@ func TestInspectMarksRefusedLinks(t *testing.T) {
 }
 
 // A transport the builder doesn't know goes into the map where the spec lists it,
-// without an address, its settings as they are written.
+// with an address or without, its settings as they are written.
 func TestATransportTheBuilderDoesntKnow(t *testing.T) {
 	spec := `nodes:
   - name: s
@@ -614,22 +615,28 @@ func TestATransportTheBuilderDoesntKnow(t *testing.T) {
     endpoints:
       - udp://192.0.2.1:4500
       - {transport: pigeon, settings: "loft=${LOFT}"}
-      - udp://192.0.2.2:4500
+      - {transport: dove, address: "192.0.2.2:4600", settings: cote}
     ingress: true
   - {name: a, kind: device}
 paths:
   - [a, s]
 `
-	for listen, listens := range map[string]string{"": "loft=7", "    listen: [udp://0.0.0.0:4500, {transport: pigeon, settings: perch}]\n": "perch"} {
+	for listen, listens := range map[string]string{"": "loft=7", "    listen: [udp://0.0.0.0:4500, {transport: pigeon, settings: perch}, {transport: dove, address: '0.0.0.0:4600', settings: cote}]\n": "perch"} {
 		f := newFixture(t, "spec.yaml", []byte(strings.Replace(spec, "    ingress", listen+"    ingress", 1)), map[string]string{"LOFT": "7"})
 		_, secs, _ := f.sections(t, 1)
 		eps := secs["a"].Links[0].Endpoints
 		if len(eps) != 3 || eps[1].Transport != "pigeon" || eps[1].Address.IsValid() || string(eps[1].Settings) != "loft=7" || len(eps[1].Credential) != 32 {
 			t.Errorf("endpoints %+v", eps)
 		}
+		if e := eps[len(eps)-1]; e.Transport != "dove" || e.Address != netip.MustParseAddrPort("192.0.2.2:4600") || string(e.Settings) != "cote" {
+			t.Errorf("endpoint %+v, want the dove's", e)
+		}
 		s := secs["s"]
 		ls := s.Node.Listeners
-		if l := ls[len(ls)-1]; len(ls) != 2 || l.Transport != "pigeon" || l.Address.IsValid() || string(l.Settings) != listens {
+		if l := ls[len(ls)-1]; l.Transport != "dove" || l.Address != netip.MustParseAddrPort("0.0.0.0:4600") || string(l.Settings) != "cote" {
+			t.Errorf("listener %+v, want the dove's", l)
+		}
+		if l := ls[1]; len(ls) != 3 || l.Transport != "pigeon" || l.Address.IsValid() || string(l.Settings) != listens {
 			t.Errorf("listeners %+v, want the pigeon's with %q", ls, listens)
 		}
 		if !slices.ContainsFunc(s.Inbound, func(in netmap.InboundLink) bool {
