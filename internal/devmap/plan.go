@@ -198,10 +198,10 @@ func (s *Spec) chainsOf(n Node) []Chain {
 	if n.TunnelOff {
 		return nil
 	}
-	rules, presets := s.rulesOf(n)
+	rules, _ := s.rulesOf(n)
 	exits := s.exitsOf(n)
 	for i, ch := range s.Chains {
-		if ch.Name == presets.Chain || slices.Contains(exits, ch.Name) || slices.Contains(n.Chains, i) ||
+		if slices.Contains(exits, ch.Name) || slices.Contains(n.Chains, i) ||
 			slices.ContainsFunc(rules, func(r netmap.Rule) bool { return r.Action == netmap.ToChain(ch.Name) }) {
 			out = append(out, ch)
 		}
