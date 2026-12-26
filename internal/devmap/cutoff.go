@@ -78,12 +78,13 @@ func addressTexts(all []Address) []string {
 
 const withoutAddress = "settings of "
 
+func withAddress(endpoint string) bool { return !strings.Contains(endpoint, withoutAddress) }
+
 // stay are the endpoints of was that now has too. Not every node may have a
 // transport that this package doesn't know: it doesn't stand in for others.
 func stay(was, now []string) []string {
 	same := slices.DeleteFunc(slices.Clone(was), func(e string) bool { return !slices.Contains(now, e) })
-	known := func(e string) bool { return !strings.Contains(e, withoutAddress) }
-	if slices.ContainsFunc(was, known) && !slices.ContainsFunc(same, known) {
+	if slices.ContainsFunc(was, withAddress) && !slices.ContainsFunc(same, withAddress) {
 		return nil
 	}
 	return same
@@ -153,7 +154,7 @@ func (m *mapShape) breaks(next *mapShape, path []string) *change {
 			return &change{fmt.Sprintf("no transport between %s and %s stays on", m.Nodes[from].Name, was.Name),
 				"keep one that works now on, switch it off in the next map"}
 		}
-		if len(same) == 0 && strings.Contains(m.tried(from, to)[0], withoutAddress) {
+		if len(same) == 0 && !slices.ContainsFunc(m.tried(from, to), withAddress) {
 			return &change{was.Name + "'s only transport gets other settings", "add an endpoint of another transport, change the settings in the next map"}
 		}
 		if len(same) == 0 {
