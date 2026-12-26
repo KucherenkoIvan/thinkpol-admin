@@ -605,9 +605,6 @@ func TestInspectMarksRefusedLinks(t *testing.T) {
 	}
 }
 
-// A link's network MTU in the map is the smaller link_mtu of its two
-// ends, on the dialer's endpoints and the listener's inbound link alike;
-// a link of nodes that set none leaves it 0, the transport's default.
 // A transport the builder doesn't know goes into the map where the spec lists it,
 // without an address, its settings as they are written.
 func TestATransportTheBuilderDoesntKnow(t *testing.T) {
@@ -643,6 +640,9 @@ paths:
 	}
 }
 
+// A link's network MTU in the map is the smaller link_mtu of its two
+// ends, on the dialer's endpoints and the listener's inbound link alike;
+// a link of nodes that set none leaves it 0, the transport's default.
 func TestLinksTakeTheSmallerLinkMTUOfTheirEnds(t *testing.T) {
 	spec := `nodes:
   - name: s

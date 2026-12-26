@@ -67,9 +67,26 @@ func (p *planner) shape() *mapShape {
 func addressTexts(all []Address) []string {
 	var out []string
 	for _, a := range all {
-		out = append(out, a.String())
+		text := a.String()
+		if !a.hasAddress() { // its settings may say where it is
+			text += withoutAddress + fingerprint([]byte(a.Settings))
+		}
+		out = append(out, text)
 	}
 	return out
+}
+
+const withoutAddress = "settings of "
+
+// stay are the endpoints of was that now has too. Not every node may have a
+// transport that this package doesn't know: it doesn't stand in for others.
+func stay(was, now []string) []string {
+	same := slices.DeleteFunc(slices.Clone(was), func(e string) bool { return !slices.Contains(now, e) })
+	known := func(e string) bool { return !strings.Contains(e, withoutAddress) }
+	if slices.ContainsFunc(was, known) && !slices.ContainsFunc(same, known) {
+		return nil
+	}
+	return same
 }
 
 // tried are the endpoints that from dials to at.
@@ -131,13 +148,13 @@ func (m *mapShape) breaks(next *mapShape, path []string) *change {
 			return &change{fmt.Sprintf("%s dials %s now, not the other way round", was.Name, m.Nodes[from].Name),
 				fmt.Sprintf("keep %s before %s in the spec", m.Nodes[from].Name, was.Name)}
 		}
-		both := func(a, b []string) []string {
-			return slices.DeleteFunc(slices.Clone(a), func(e string) bool { return !slices.Contains(b, e) })
-		}
-		same := both(m.tried(from, to), next.tried(from, to))
-		if len(same) == 0 && len(both(was.Endpoints, now.Endpoints)) > 0 {
+		same := stay(m.tried(from, to), next.tried(from, to))
+		if len(same) == 0 && len(stay(was.Endpoints, now.Endpoints)) > 0 {
 			return &change{fmt.Sprintf("no transport between %s and %s stays on", m.Nodes[from].Name, was.Name),
 				"keep one that works now on, switch it off in the next map"}
+		}
+		if len(same) == 0 && strings.Contains(m.tried(from, to)[0], withoutAddress) {
+			return &change{was.Name + "'s only transport gets other settings", "add an endpoint of another transport, change the settings in the next map"}
 		}
 		if len(same) == 0 {
 			return &change{was.Name + "'s address changes", "keep the old address too, remove it in the next map"}
