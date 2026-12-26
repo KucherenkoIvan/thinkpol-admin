@@ -206,6 +206,7 @@ chains:
   - nl: exit 982fe5e68ec4fe9d (server-3)
   - spare: exit 9690eaa1b21dbf34 (server-4)
 presets: domestic "ru", chain "nl"
+exits to pick from: nl
 
 # section of device-b
 node: dee5d04bbfaf082a (device-b)
@@ -236,12 +237,19 @@ peers:
     first hops:
       - f2b29856eb44337c (server-2)
       - a1e2d7676663f3d4 (server-1)
+  - id: 9690eaa1b21dbf34 (server-4)
+    name: server-4
+    wireguard key: addeed7dccf8815fad33732ff5b9cbd8c8b6ba554d87b20259db0c47a425da49
+    addresses: 100.64.0.6, fd12:3456:789a::6
+    first hops:
+      - f2b29856eb44337c (server-2)
+      - a1e2d7676663f3d4 (server-1)
 links:
   - peer: a1e2d7676663f3d4 (server-1)
     endpoints:
       - reality://192.0.2.1:443, credential 8 bytes, sha256 fe039e89…, settings 59 bytes
-      - udp://192.0.2.1:4500, credential 32 bytes, sha256 c9fe3f0b…
-      - udp://[2001:db8::1]:4500, credential 32 bytes, sha256 c9fe3f0b…
+      - udp://192.0.2.1:4500, credential 32 bytes, sha256 c9fe3f0b…, fallback only
+      - udp://[2001:db8::1]:4500, credential 32 bytes, sha256 c9fe3f0b…, fallback only
   - peer: f2b29856eb44337c (server-2)
     endpoints:
       - udp://198.51.100.2:4500, credential 32 bytes, sha256 04709c46…
@@ -255,7 +263,9 @@ rules:
   - default -> chain:nl
 chains:
   - nl: exit 982fe5e68ec4fe9d (server-3)
+  - spare: exit 9690eaa1b21dbf34 (server-4)
 presets: domestic "ru", chain "nl"
+exits to pick from: nl, spare
 
 # section of server-4
 node: 9690eaa1b21dbf34 (server-4)
@@ -274,6 +284,12 @@ peers:
     first hops:
       - a1e2d7676663f3d4 (server-1)
       - f2b29856eb44337c (server-2)
+  - id: dee5d04bbfaf082a (device-b)
+    wireguard key: 20bf2a89ead6d7ce167a7eb754edc1afd184db7bc550650f412fdc8bf22db846
+    addresses: 100.64.0.5, fd12:3456:789a::5
+    first hops:
+      - f2b29856eb44337c (server-2)
+      - a1e2d7676663f3d4 (server-1)
 links: none
 inbound:
   - peer: a1e2d7676663f3d4 (server-1), server

@@ -300,12 +300,16 @@ func plain(s *devmap.Spec) map[string]any {
 		for _, ch := range n.Chains {
 			chains[s.Chains[ch].Name] = true
 		}
+		var exits []string
+		for _, ch := range n.Exits {
+			exits = append(exits, s.Chains[ch].Name)
+		}
 		if n.Reality != nil {
 			reality := *n.Reality
 			reality.Pos, n.Reality = devmap.Pos{}, &reality
 		}
-		n.Pos, n.Lists, n.Chains = devmap.Pos{}, nil, nil
-		all["node "+n.Name] = []any{n, lists, chains}
+		n.Pos, n.Lists, n.Chains, n.Exits = devmap.Pos{}, nil, nil, nil
+		all["node "+n.Name] = []any{n, lists, chains, exits}
 	}
 	return all
 }

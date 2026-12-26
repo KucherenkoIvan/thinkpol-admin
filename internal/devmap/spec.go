@@ -54,6 +54,8 @@ type Spec struct {
 type Order struct {
 	Between    [2]int
 	Transports []string
+	// Fallback come after Transports; a device's member can't put them first.
+	Fallback []string
 }
 
 type Chain struct {
@@ -90,6 +92,9 @@ type Node struct {
 	// Chains are indexes into Spec.Chains: those a device gets besides the
 	// ones the space's rules and presets use.
 	Chains []int
+	// Exits are indexes into Spec.Chains: those that a device's member may pick
+	// besides its usual exit.
+	Exits []int
 	// OverlayOff: no other device has a path to this one. TunnelOff: it gets no
 	// rules, chains and presets.
 	OverlayOff, TunnelOff bool
@@ -221,6 +226,7 @@ type rawOrder struct {
 	pos        Pos
 	Between    []scalar `yaml:"between"`
 	Transports []scalar `yaml:"transports"`
+	Fallback   []scalar `yaml:"fallback"`
 }
 
 func (o *rawOrder) UnmarshalYAML(node ast.Node) error {
@@ -285,6 +291,7 @@ type rawNode struct {
 	Overlay   scalar       `yaml:"overlay"`
 	Tunnel    scalar       `yaml:"tunnel"`
 	Exit      scalar       `yaml:"exit"`
+	Exits     []scalar     `yaml:"exits"`
 	LinkMTU   scalar       `yaml:"link_mtu"`
 }
 
@@ -533,6 +540,11 @@ func (c *checker) rules(s *Spec, raw *rawSpec, byName, listByName map[string]int
 			c.errorf(rn.Chains[0].pos, "%s: a server has no chains setting: it is a device's", n.Name)
 			continue
 		}
+		if len(rn.Exits) > 0 && n.Kind == netmap.NodeServer {
+			c.errorf(rn.Exits[0].pos, "%s: a server has no exits setting: it is a device's", n.Name)
+			continue
+		}
+		n.Exits = c.nodeRefs(n.Name, "chain", rn.Exits, chains)
 		n.Chains = c.nodeRefs(n.Name, "chain", rn.Chains, chains)
 		if v := rn.Exit; v.set() {
 			switch name, ok := c.value(v); {
@@ -1052,15 +1064,20 @@ func (c *checker) orders(s *Spec, raw []rawOrder, byName map[string]int) {
 		}
 		seen[links[i]] = true
 		dialed, o := s.Nodes[links[i].To], Order{Between: [2]int(nodes)}
-		for _, v := range ro.Transports {
-			switch name, ok := c.value(v); {
-			case !ok:
-			case !slices.Contains(dialed.transports(), name):
-				c.errorf(v.pos, "links: %s has no %s endpoint", dialed.Name, name)
-			case slices.Contains(o.Transports, name):
-				c.errorf(v.pos, "links: %s is there twice", name)
-			default:
-				o.Transports = append(o.Transports, name)
+		for _, list := range []struct {
+			raw []scalar
+			to  *[]string
+		}{{ro.Transports, &o.Transports}, {ro.Fallback, &o.Fallback}} {
+			for _, v := range list.raw {
+				switch name, ok := c.value(v); {
+				case !ok:
+				case !slices.Contains(dialed.transports(), name):
+					c.errorf(v.pos, "links: %s has no %s endpoint", dialed.Name, name)
+				case slices.Contains(o.all(), name):
+					c.errorf(v.pos, "links: %s is there twice", name)
+				default:
+					*list.to = append(*list.to, name)
+				}
 			}
 		}
 		if len(ro.Transports) == 0 {
@@ -1081,12 +1098,22 @@ func (n Node) transports() []string {
 	return all
 }
 
-// TransportsOf are those a link tries, in this order.
-func (s *Spec) TransportsOf(l Link) []string {
+func (o Order) all() []string { return slices.Concat(o.Transports, o.Fallback) }
+
+// orderOf is empty for a link that tries all of the endpoints' transports.
+func (s *Spec) orderOf(l Link) Order {
 	for _, o := range s.Orders {
 		if o.Between == [2]int{l.From, l.To} || o.Between == [2]int{l.To, l.From} {
-			return o.Transports
+			return o
 		}
+	}
+	return Order{}
+}
+
+// TransportsOf are those a link tries, in this order.
+func (s *Spec) TransportsOf(l Link) []string {
+	if o := s.orderOf(l); len(o.Transports) > 0 {
+		return o.all()
 	}
 	return s.Nodes[l.To].transports()
 }

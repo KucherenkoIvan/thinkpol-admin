@@ -159,9 +159,11 @@ func (s *Spec) Remove(name string) (*Spec, error) {
 			if goes(n.Exit) {
 				t.remove("nodes", i, "exit")
 			}
-			for j, ch := range slices.Backward(n.Chains) {
-				if goes(s.Chains[ch].Name) {
-					t.remove("nodes", i, "chains", j)
+			for field, chains := range map[string][]int{"chains": n.Chains, "exits": n.Exits} {
+				for j, ch := range slices.Backward(chains) {
+					if goes(s.Chains[ch].Name) {
+						t.remove("nodes", i, field, j)
+					}
 				}
 			}
 		}
@@ -403,7 +405,8 @@ func (s *Spec) alone(node int) bool {
 // can be changed without cutting the device off, and thinkpol answers only about
 // servers that this machine has a path to. A path that the live map leaves out
 // already stays so. names are the live spec's for the nodes here. A chain that a
-// device has no path to the exit of any more goes: no map could be built.
+// device has no path to the exit of any more goes, also from those its member may
+// pick: no map could be built.
 func (s *Spec) KeepLinks(live *Spec, names map[string]string) (*Spec, error) {
 	bare := *s
 	bare.Nodes = slices.Clone(s.Nodes)
@@ -434,10 +437,18 @@ func (s *Spec) KeepLinks(live *Spec, names map[string]string) (*Spec, error) {
 				keep = append(keep, ch.Name)
 			}
 		}
+		var err error
+		for j, c := range slices.Backward(n.Exits) {
+			if n.TunnelOff || s.pathTo(i, s.Chains[c].Exit) {
+				continue
+			}
+			if out, err = out.edit(func(t *specText) { t.remove("nodes", i, "exits", j) }); err != nil {
+				return nil, err
+			}
+		}
 		if slices.Equal(keep, now) {
 			continue
 		}
-		var err error
 		if out, err = out.edit(func(t *specText) {
 			if now != nil {
 				t.remove("nodes", i, "chains")
@@ -540,7 +551,8 @@ func (s *Spec) SetTalk(device, other string, on bool) (*Spec, error) {
 	return out.Reach(device, other)
 }
 
-// SetTransports takes those that a link tries, in this order.
+// SetTransports takes those that a link tries, in this order. A fallback stays one
+// unless it now comes before one that isn't, and what is new behind it becomes one.
 func (s *Spec) SetTransports(node, other string, order []string) (*Spec, error) {
 	between := []int{s.node(node), s.node(other)}
 	at := slices.IndexFunc(s.Orders, func(o Order) bool {
@@ -551,16 +563,30 @@ func (s *Spec) SetTransports(node, other string, order []string) (*Spec, error) 
 		return nil, err
 	}
 	link := links[slices.IndexFunc(links, func(l Link) bool { return slices.Contains(between, l.From) && slices.Contains(between, l.To) })]
+	was, regular := s.orderOf(link), 0
+	for i, name := range order {
+		if slices.Contains(was.Transports, name) {
+			regular = i + 1
+		}
+	}
+	for regular < len(order) && (regular == 0 || !slices.Contains(was.Fallback, order[regular])) {
+		regular++
+	}
+	list := func(names []string) string { return "[" + strings.Join(names, ", ") + "]" }
 	return s.edit(func(t *specText) {
-		text := "[" + strings.Join(order, ", ") + "]"
-		switch usual := slices.Equal(order, s.Nodes[link.To].transports()); {
+		switch usual := regular == len(order) && slices.Equal(order, s.Nodes[link.To].transports()); {
 		case usual && at >= 0:
 			t.remove("links", at)
 		case usual:
 		case at >= 0:
-			t.set(text, "links", at, "transports")
+			t.set(list(order[:regular]), "links", at, "transports")
+			if regular < len(order) {
+				t.set(list(order[regular:]), "links", at, "fallback")
+			} else if len(was.Fallback) > 0 {
+				t.remove("links", at, "fallback")
+			}
 		default:
-			t.insert(len(s.Orders), []string{"between: " + s.pathText(between), "transports: " + text}, "links")
+			t.insert(len(s.Orders), []string{"between: " + s.pathText(between), "transports: " + list(order)}, "links")
 		}
 	})
 }

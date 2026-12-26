@@ -2,6 +2,7 @@ package devmap
 
 import (
 	"net/netip"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -236,6 +237,64 @@ func TestEditsOfWhatEditsWrote(t *testing.T) {
 	}
 }
 
+// An edit leaves no exit to pick that went, and a fallback stays one until it is put
+// before a transport that isn't.
+func TestEditsKeepExitsAndFallbacks(t *testing.T) {
+	const more = `
+links:
+  - {between: [laptop, server-1], transports: [udp], fallback: [reality, pigeon]}`
+	spec := strings.NewReplacer(`'reality://${ADDR}:443'] # both`, `'reality://${ADDR}:443', {transport: pigeon}, {transport: dove}]`,
+		"    lists: [ru]\n", "    lists: [ru]\n    exits: [near, nl]\n",
+		"  - {name: nl, exit: server-3}\n", "  - {name: nl, exit: server-3}\n  - {name: near, exit: server-1}\n").Replace(editSpec) + more
+	parse := func(text string) *Spec {
+		t.Helper()
+		return newFixture(t, "spec.yaml", []byte(text), map[string]string{"ADDR": "192.0.2.10"}).spec
+	}
+	exits := func(s *Spec) (names []string) {
+		for _, i := range s.Nodes[s.node("laptop")].Exits {
+			names = append(names, s.Chains[i].Name)
+		}
+		return names
+	}
+	s := parse(spec)
+	out, err := s.Remove("server-3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := exits(out); !slices.Equal(got, []string{"near"}) {
+		t.Errorf("with server-3 gone the laptop offers %v", got)
+	}
+
+	for _, c := range []struct{ order, regular, fallback []string }{
+		{[]string{"udp", "pigeon", "reality"}, []string{"udp"}, []string{"pigeon", "reality"}},
+		{[]string{"udp", "reality"}, []string{"udp"}, []string{"reality"}},
+		{[]string{"udp"}, []string{"udp"}, nil},
+		{[]string{"reality", "udp", "pigeon"}, []string{"reality", "udp"}, []string{"pigeon"}},
+		{[]string{"reality", "pigeon"}, []string{"reality"}, []string{"pigeon"}},
+		{[]string{"udp", "reality", "pigeon", "dove"}, []string{"udp"}, []string{"reality", "pigeon", "dove"}},
+		{[]string{"udp", "dove", "reality"}, []string{"udp", "dove"}, []string{"reality"}},
+	} {
+		out, err := s.SetTransports("laptop", "server-1", c.order)
+		if err != nil {
+			t.Errorf("%v: %v", c.order, err)
+			continue
+		}
+		if o := out.Orders[0]; !slices.Equal(o.Transports, c.regular) || !slices.Equal(o.Fallback, c.fallback) {
+			t.Errorf("%v: %v, then %v; want %v, then %v", c.order, o.Transports, o.Fallback, c.regular, c.fallback)
+		}
+	}
+	// In the endpoints' order again, but for a fallback it still says something.
+	if s, err = s.SetTransports("laptop", "server-1", []string{"udp", "reality", "pigeon", "dove"}); err != nil || len(s.Orders) != 1 {
+		t.Errorf("%v: %v", err, s.Orders)
+	}
+	if s, err = s.SetTransports("laptop", "server-1", []string{"udp"}); err == nil {
+		s, err = s.SetTransports("laptop", "server-1", []string{"udp", "reality", "pigeon", "dove"})
+	}
+	if err != nil || len(s.Orders) != 0 {
+		t.Errorf("%v: %v", err, s.Orders)
+	}
+}
+
 func TestAnExitOfItsOwn(t *testing.T) {
 	s, err := editFixture(t).SetExit("phone", "server-1")
 	if err != nil {
@@ -288,7 +347,7 @@ func TestADeviceWithoutAPathSendsNothingOutside(t *testing.T) {
 	}
 	_, sections, _ := newFixture(t, "spec.yaml", []byte(s.Source), s.Vars).sections(t, 1)
 	phone := sections["phone"]
-	if len(phone.Rules) != len(s.Rules) || phone.Rules[len(phone.Rules)-1].String() != "default -> block" || len(phone.Chains) > 0 || phone.Presets != (netmap.RulePresets{}) {
+	if len(phone.Rules) != len(s.Rules) || phone.Rules[len(phone.Rules)-1].String() != "default -> block" || len(phone.Chains) > 0 || !reflect.DeepEqual(phone.Presets, netmap.RulePresets{}) {
 		t.Errorf("%v, %+v", phone.Rules, phone.Presets)
 	}
 }

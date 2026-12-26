@@ -330,7 +330,7 @@ func TestPlanNeedsEveryNodesKeys(t *testing.T) {
 
 func TestReferenceIsTheFormat(t *testing.T) {
 	// Every field the parser knows appears in the reference spec.
-	for _, field := range []string{"space:", "ipv4:", "ipv6:", "lists:", "file:", "nodes:", "name:", "kind:", "endpoints:", "listen:", "reality:", "target:", "server_names:", "ingress:", "relay:", "egress:", "paths:", "rules:", "chains: [", "chains:", "exit:", "presets:", "domestic:", "chain:"} {
+	for _, field := range []string{"space:", "ipv4:", "ipv6:", "lists:", "file:", "nodes:", "name:", "kind:", "endpoints:", "listen:", "reality:", "target:", "server_names:", "ingress:", "relay:", "egress:", "paths:", "rules:", "chains: [", "chains:", "exit:", "exits:", "links:", "between:", "transports:", "fallback:", "presets:", "domestic:", "chain:"} {
 		if !bytes.Contains([]byte(Reference), []byte("\n"+field)) && !bytes.Contains([]byte(Reference), []byte(" "+field)) {
 			t.Errorf("reference spec lacks %s", field)
 		}
@@ -830,6 +830,48 @@ func TestADeviceGetsOnlyItsChains(t *testing.T) {
 	}
 	if p := secs["middle"].Peers; len(p) != 0 {
 		t.Errorf("the middle relay has WireGuard peers: %v", p)
+	}
+}
+
+// A member may pick what the device's exits name, after its usual exit, and no
+// other chain it has; without a usual exit there is nothing to pick.
+func TestTheExitsADeviceOffers(t *testing.T) {
+	for name, c := range map[string]struct {
+		device, presets string
+		exits, chains   []string
+	}{
+		"named":              {"exits: [us, de]", "chain: nl", []string{"nl", "us", "de"}, []string{"nl", "de", "us"}},
+		"none named":         {"chains: [us]", "chain: nl", []string{"nl"}, []string{"nl", "de", "us"}},
+		"the usual one too":  {"exits: [us, nl]", "chain: nl", []string{"nl", "us"}, []string{"nl", "de", "us"}},
+		"an exit of its own": {"exit: us, exits: [nl]", "chain: nl", []string{"us", "nl"}, []string{"nl", "de", "us"}},
+		"no usual one":       {"exits: [us]", "", nil, []string{"de"}},
+		"tunnel off":         {"tunnel: false, exits: [us]", "chain: nl", nil, nil},
+	} {
+		spec := strings.NewReplacer("{name: a, kind: device}", "{name: a, kind: device, "+c.device+"}", "\n  chain: nl", "\n  "+c.presets).Replace(chainsSpec)
+		_, secs, _ := newFixture(t, "spec.yaml", []byte(spec), nil).sections(t, 1)
+		if a := secs["a"]; !slices.Equal(a.Presets.Exits, c.exits) || !slices.Equal(chainNames(a), c.chains) {
+			t.Errorf("%s: exits %v of chains %v, want %v of %v", name, a.Presets.Exits, chainNames(a), c.exits, c.chains)
+		}
+	}
+}
+
+// Both ends try a fallback last, and the dialer's map says what it is.
+func TestAFallbackComesLast(t *testing.T) {
+	_, sections, _ := newFixture(t, "spec.yaml", []byte(editSpec+`
+links:
+  - {between: [server-1, laptop], transports: [reality], fallback: [udp]}
+`), map[string]string{"ADDR": "192.0.2.10"}).sections(t, 1)
+	tried := func(device string) (out []string) {
+		for _, e := range sections[device].Links[0].Endpoints {
+			out = append(out, fmt.Sprint(e.Transport, " ", e.FallbackOnly))
+		}
+		return out
+	}
+	if got := tried("laptop"); !slices.Equal(got, []string{"reality false", "udp true"}) {
+		t.Errorf("laptop tries %v", got)
+	}
+	if got := tried("phone"); !slices.Equal(got, []string{"udp false", "reality false"}) {
+		t.Errorf("phone tries %v", got)
 	}
 }
 
