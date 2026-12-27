@@ -106,7 +106,9 @@ type Node struct {
 	// terms (the largest IPv6 packet it carries: an IPv4 path MTU plus
 	// 20); 0 when not written. Only datagram transports (udp) budget on it.
 	LinkMTU int
-	Pos     Pos
+	// Defaults have only what a node that runs closed off can use, if this one does.
+	Defaults netmap.Defaults
+	Pos      Pos
 }
 
 // RunsClosedOff goes by what the space has the node do: whether it really runs closed
@@ -310,6 +312,7 @@ type rawNode struct {
 	Exit      scalar       `yaml:"exit"`
 	Exits     []scalar     `yaml:"exits"`
 	LinkMTU   scalar       `yaml:"link_mtu"`
+	Defaults  rawDefaults  `yaml:"defaults"`
 }
 
 // rawAddress is a scalar, or a mapping with a transport.
@@ -701,6 +704,7 @@ func (c *checker) node(s *Spec, rn rawNode, ipv4s, ipv6s map[netip.Addr]string) 
 	n.LinkMTU = c.linkMTU(label, rn.LinkMTU)
 	c.nodeAddresses(&n, label, rn)
 	n.Reality = c.nodeReality(n, label, rn)
+	n.Defaults = c.nodeDefaults(n, label, rn.Defaults)
 	return n
 }
 

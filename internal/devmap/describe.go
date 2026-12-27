@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
@@ -36,6 +38,7 @@ func DescribeSection(w io.Writer, s netmap.Section, names Names) error {
 	if s.SpaceName != "" || n.Name != "" {
 		p.line(0, "overlay name: %s.%s", n.Name, netmap.Zones(s.SpaceName)[0])
 	}
+	p.defaults(n.Defaults)
 	p.list(0, "listeners", len(n.Listeners), func(i int) {
 		l := n.Listeners[i]
 		p.line(1, "- %s://%s%s", l.Transport, netmap.AddrPortString(l.Address), settings(l.Settings))
@@ -175,6 +178,36 @@ func (p *printer) list(indent int, name string, n int, item func(int)) {
 	p.line(indent, "%s:", name)
 	for i := range n {
 		item(i)
+	}
+}
+
+// defaults prints those there are, by their keys in config.json.
+func (p *printer) defaults(d netmap.Defaults) {
+	for _, o := range []struct {
+		key string
+		on  *bool
+	}{{"kill_switch", d.KillSwitch}, {"allow_local_network", d.AllowLocalNetwork}, {"connect_on_boot", d.ConnectOnBoot}} {
+		if o.on != nil {
+			p.line(0, "default %s: %s", o.key, onOff(*o.on))
+		}
+	}
+	if d.SplitTunnel != "" {
+		p.line(0, "default split_tunnel: %s", d.SplitTunnel)
+	}
+	if len(d.DNSUpstreams) > 0 {
+		p.line(0, "default dns.upstream: %v", d.DNSUpstreams)
+	}
+	if d.RedialInterval != nil {
+		p.line(0, "default link_redial_interval_ms: %d", d.RedialInterval.Milliseconds())
+	}
+	for _, name := range slices.Sorted(maps.Keys(d.Links)) {
+		l := d.Links[name]
+		if l.WakeupLimit != nil {
+			p.line(0, "default transports.%s.wakeup_limit_seconds: %d", name, int(l.WakeupLimit.Seconds()))
+		}
+		if l.IdleCheck != nil {
+			p.line(0, "default transports.%s.idle_check: %v to %v", name, l.IdleCheck.Min, l.IdleCheck.Max)
+		}
 	}
 }
 
