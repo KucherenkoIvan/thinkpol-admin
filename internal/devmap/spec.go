@@ -56,6 +56,7 @@ type Order struct {
 	Transports []string
 	// Fallback come after Transports; a device's member can't put them first.
 	Fallback []string
+	Pos      Pos
 }
 
 type Chain struct {
@@ -954,6 +955,8 @@ func (c *checker) addresses(label, what string, raw []rawAddress, dial bool) []A
 		switch {
 		case err != nil:
 			c.errorf(v.pos, "%s: %s %v", label, what, err)
+		case a.Transport == linksettings.Direct:
+			c.errorf(v.pos, "%s: direct has no %s: it is one of the transports in links", label, what)
 		case dial && a.AddrPort.Addr().IsUnspecified():
 			c.errorf(v.pos, "%s: endpoint %v has no address to dial (listen: binds every address)", label, a)
 		case slices.ContainsFunc(out, same):
@@ -986,7 +989,7 @@ func parseAddress(text string) (Address, error) {
 		return Address{}, fmt.Errorf("%q: write transport://ip:port, e.g. udp://192.0.2.1:4500 or udp://[2001:db8::1]:4500", text)
 	}
 	if _, ok := transports[name]; !ok {
-		return Address{}, fmt.Errorf("%q: unknown transport %q (known: %s; another is written {transport: name, address: ip:port, settings: text})", text, name, strings.Join(transportNames(), ", "))
+		return Address{}, fmt.Errorf("%q: unknown transport %q (known: reality, udp; another is written {transport: name, address: ip:port, settings: text})", text, name)
 	}
 	ap, err := parseAddrPort(text, rest)
 	return Address{Transport: name, AddrPort: ap}, err
@@ -1063,7 +1066,7 @@ func (c *checker) orders(s *Spec, raw []rawOrder, byName map[string]int) {
 			c.errorf(ro.pos, "links: %s and %s are there twice", s.Nodes[nodes[0]].Name, s.Nodes[nodes[1]].Name)
 		}
 		seen[links[i]] = true
-		dialed, o := s.Nodes[links[i].To], Order{Between: [2]int(nodes)}
+		dialed, o := s.Nodes[links[i].To], Order{Between: [2]int(nodes), Pos: ro.pos}
 		for _, list := range []struct {
 			raw []scalar
 			to  *[]string
@@ -1071,7 +1074,9 @@ func (c *checker) orders(s *Spec, raw []rawOrder, byName map[string]int) {
 			for _, v := range list.raw {
 				switch name, ok := c.value(v); {
 				case !ok:
-				case !slices.Contains(dialed.transports(), name):
+				case name == linksettings.Direct && s.Nodes[links[i].From].Kind != netmap.NodeDevice:
+					c.errorf(v.pos, "links: direct is only between a device and a server so far")
+				case name != linksettings.Direct && !slices.Contains(dialed.transports(), name):
 					c.errorf(v.pos, "links: %s has no %s endpoint", dialed.Name, name)
 				case slices.Contains(o.all(), name):
 					c.errorf(v.pos, "links: %s is there twice", name)
@@ -1123,6 +1128,9 @@ func (s *Spec) endpointsOf(l Link) []Address {
 	order, out := s.TransportsOf(l), slices.Clone(s.Nodes[l.To].Endpoints)
 	if slices.Equal(order, s.Nodes[l.To].transports()) {
 		return out
+	}
+	if slices.Contains(order, linksettings.Direct) {
+		out = append(out, Address{Transport: linksettings.Direct})
 	}
 	out = slices.DeleteFunc(out, func(a Address) bool { return !slices.Contains(order, a.Transport) })
 	slices.SortStableFunc(out, func(a, b Address) int { return slices.Index(order, a.Transport) - slices.Index(order, b.Transport) })

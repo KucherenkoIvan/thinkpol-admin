@@ -51,6 +51,9 @@ paths:
   - [a, s]
 `
 
+// homeWithUDP's home can be dialed, and is only by a.
+var homeWithUDP = strings.NewReplacer("{name: home, kind: server,", `{name: home, kind: server, endpoints: ["udp://192.0.2.2:4500"],`, "  - [a, relay, home]\n", "  - [a, relay]\n", "[direct]", "[direct, udp]").Replace(homeSpec)
+
 // refused are the names in the error's list, in order; nil if err is nil.
 func refused(t *testing.T, err error) []string {
 	t.Helper()
@@ -102,6 +105,9 @@ func TestAMapThatCutsNodesOff(t *testing.T) {
 		{"an unknown transport with an address: other settings", strings.Replace(pigeonSpec, "settings", "address: '192.0.2.1:4600', settings", 1), []string{"loft-7", "loft-8"}, []string{"a"}, "settings"},
 		{"a transport of a link goes", pairSpec, []string{"paths:", "links: [{between: [s, a], transports: [udp]}]\npaths:"}, nil, ""},
 		{"a link turns to the other transport", pairSpec + "links: [{between: [a, s], transports: [udp]}]\n", []string{"[udp]", "[reality]"}, []string{"a"}, "transport"},
+		{"a direct way is added", pairSpec, []string{"paths:", "links: [{between: [s, a], transports: [direct, udp]}]\npaths:"}, nil, ""},
+		{"only the direct way of a link stays", homeWithUDP, []string{"[direct, udp]", "[direct]", "  - [a, home]\n", "  - [a, home]\n  - [a, relay, home]\n"}, []string{"home"}, "a"},
+		{"a direct way goes", homeSpec, []string{"  - [a, home]\n", "", "links:\n  - {between: [a, home], transports: [direct]}\n", ""}, nil, ""},
 		{"a device with an exit loses its only path", strings.Replace(realityOnlySpec, "ingress: true", "ingress: true\n    egress: true", 1) + "rules: [default -> chain:x]\nchains: [{name: x, exit: s}]\n", []string{"  - [b, s]\n", ""}, []string{"b"}, "path"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
