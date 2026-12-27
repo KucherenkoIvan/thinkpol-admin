@@ -99,11 +99,11 @@ func (s *Space) NameInMap(server NodeID) (string, error) {
 	return live.Name, nil
 }
 
-// WithWaiting is a copy with the devices of a draft that wait to join.
+// WithWaiting is a copy with the nodes of a draft that aren't in the space yet.
 func (n Network) WithWaiting(draft Network) Network {
 	n = n.Clone()
 	for _, o := range draft.Nodes {
-		if o.Invite != nil && n.Node(o.ID) == nil {
+		if !o.InSpace() && n.Node(o.ID) == nil {
 			n.copyNode(draft, o.ID)
 		}
 	}

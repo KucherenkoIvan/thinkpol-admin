@@ -22,7 +22,7 @@ func NewQueries(canvas ports.CanvasReader, machines ports.Machines) *Queries {
 func (q *Queries) View(ctx context.Context) (View, error) {
 	canvas, err := q.canvas.Canvas(ctx, ddd.NoTransaction)
 	if err != nil {
-		return View{}, meant(err)
+		return View{}, ports.Meant(err)
 	}
 	health, err := q.machines.Health(ctx)
 	if err != nil {
@@ -34,7 +34,7 @@ func (q *Queries) View(ctx context.Context) (View, error) {
 func (q *Queries) Pulls(ctx context.Context, layer domain.Layer, from domain.NodeID) ([]Pull, error) {
 	canvas, err := q.canvas.Canvas(ctx, ddd.NoTransaction)
 	if err != nil {
-		return nil, meant(err)
+		return nil, ports.Meant(err)
 	}
 	return NewPulls(canvas, layer, from, time.Now())
 }

@@ -22,6 +22,7 @@ const (
 	ExitChange      What = "exit"
 	TalkChange      What = "talk"
 	SitesChange     What = "sites"
+	SwitchesChange  What = "switches"
 	SpecChange      What = "spec" // in what the canvas doesn't show
 )
 
@@ -34,10 +35,10 @@ func edit(change func(n *Network)) Edit {
 	}
 }
 
-// Changes leaves out the devices that wait to join.
+// Changes leaves out the nodes that aren't in the space yet.
 func Changes(old, now Network) []Change {
 	var all []Change
-	skip := func(id NodeID) bool { o := now.Node(id); return o != nil && o.Invite != nil }
+	skip := func(id NodeID) bool { o := now.Node(id); return o != nil && !o.InSpace() }
 	name := func(id NodeID) string {
 		if o := now.Node(id); o != nil {
 			return o.Name
@@ -65,6 +66,17 @@ func Changes(old, now Network) []Change {
 		}
 		endpoints := restore(func(node *Node) { node.Endpoints = was.Endpoints })
 		before := len(all)
+		if o.Granted() != was.Granted() {
+			add(SwitchesChange, on, restore(func(node *Node) {
+				node.Switches, node.ClosedOff = was.Switches, was.ClosedOff
+				if o.Ingress != was.Ingress {
+					node.Endpoints, node.Camouflage, node.Target = was.Endpoints, was.Camouflage, was.Target
+				}
+			}))
+			if o.Ingress != was.Ingress {
+				continue // its endpoints came or went with it
+			}
+		}
 		if a, b := o.Addresses(), was.Addresses(); len(a) > 0 && len(b) > 0 && !slices.Equal(a, b) {
 			add(AddressChange, on, endpoints)
 		}

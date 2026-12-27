@@ -21,14 +21,14 @@ var now = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 // small has five machines, as maps 1 and 2; nas joined with the second.
 func small() *Space {
 	server := func(id, addr string) Node {
-		n := Node{ID: NodeID(id), Name: id, ClosedOff: true, Icon: "server", Ingress: true, Egress: true, Camouflage: "www.example.net"}
+		n := Node{ID: NodeID(id), Name: id, ClosedOff: true, Icon: "server", Switches: Switches{Ingress: true, Egress: true}, Camouflage: "www.example.net"}
 		for _, transport := range []string{"reality", "udp"} {
 			n.Endpoints = append(n.Endpoints, Endpoint{Transport: transport, Addr: netip.MustParseAddr(addr), Port: 443})
 		}
 		return n
 	}
 	device := func(id string) Node {
-		return Node{ID: NodeID(id), Name: id, Tunnel: true, Icon: "laptop", ExitNode: "relay-home"}
+		return Node{ID: NodeID(id), Name: id, Switches: Switches{Tunnel: true}, Icon: "laptop", ExitNode: "relay-home"}
 	}
 	n := Network{
 		Nodes: []Node{device("laptop"), device("desktop"), device("nas"), server("relay-home", "192.0.2.10"), server("relay", "198.51.100.7")},
@@ -757,7 +757,7 @@ func TestPositions(t *testing.T) {
 	// Below the last card there is room for one that the spec brings, as far as it is.
 	do(t, s, func(s *Space) error { return s.Move("nas", Position{Y: 1_000_000}) })
 	s = with(t, s, func(f *Folder) {
-		f.Shown.Nodes = append(f.Shown.Nodes, Node{ID: "camera", Name: "camera", Tunnel: true})
+		f.Shown.Nodes = append(f.Shown.Nodes, Node{ID: "camera", Name: "camera", Switches: Switches{Tunnel: true}})
 	})
 	if n := node(t, s, Health{}, "camera"); n.Y <= 1_000_000 {
 		t.Errorf("the camera is at %v, %v", n.X, n.Y)

@@ -35,13 +35,18 @@ func (s *Space) Arrange(positions map[NodeID]Position) {
 
 // Add puts a new device on the canvas. It isn't in the space until it joins.
 func (s *Space) Add(at Position) (NodeID, error) {
-	s.state.Added++
-	id := NodeID(fmt.Sprintf("n%d", s.state.Added))
+	id := s.nextID()
 	if err := s.put(id, at); err != nil {
 		return "", err
 	}
-	node := Node{ID: id, Tunnel: true, Icon: "laptop", Name: s.freeName("laptop"), Invite: &Invite{}}
+	node := Node{ID: id, Switches: Switches{Tunnel: true}, Icon: "laptop", Name: s.freeName("laptop"), Invite: &Invite{}}
 	return id, s.Edit(edit(func(n *Network) { n.Nodes = append(n.Nodes, node) }))
+}
+
+// nextID is a node's until it is in the space.
+func (s *Space) nextID() NodeID {
+	s.state.Added++
+	return NodeID(fmt.Sprintf("n%d", s.state.Added))
 }
 
 func (s *Space) freeName(base string) string {

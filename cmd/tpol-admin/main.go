@@ -31,10 +31,11 @@ import (
 )
 
 type config struct {
-	dir    string
-	socket string
-	noOpen bool
-	devUI  string
+	dir       string
+	socket    string
+	noOpen    bool
+	devUI     string
+	sshConfig string
 }
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -43,6 +44,7 @@ func runServe(fs *flag.FlagSet, args []string, stdout, stderr io.Writer) error {
 	var cfg config
 	fs.BoolVar(&cfg.noOpen, "no-open", false, "only print the link, don't open the browser")
 	fs.StringVar(&cfg.devUI, "dev-ui", "", "development: take the page from the Vite server at this URL")
+	fs.StringVar(&cfg.sshConfig, "ssh-config", "", "settings for ssh, by which machines are set up, instead of your own")
 	socket := socketFlag(fs)
 	if err := parseArgsRange(fs, args, 0, 1); err != nil {
 		return err
@@ -76,7 +78,7 @@ func serve(ctx context.Context, cfg config, out io.Writer) error {
 		return err
 	}
 	pub := events.NewChannelPublisher()
-	networkFeature, err := network.New(cfg.dir, db, pub, localapiv1.NewLocalServiceClient(thinkpol))
+	networkFeature, err := network.New(cfg.dir, cfg.sshConfig, db, pub, localapiv1.NewLocalServiceClient(thinkpol))
 	if err != nil {
 		_ = db.Close()
 		return err

@@ -23,13 +23,22 @@ func Arrange(s *domain.Space) error {
 
 // Add puts a new device at a position, or without one below the others.
 func Add(at *domain.Position, added *domain.NodeID) domain.Action {
+	return add(at, false, (*domain.Space).Add, added)
+}
+
+// AddMachine puts one to set up on the canvas, as Add does a device.
+func AddMachine(at *domain.Position, added *domain.NodeID) domain.Action {
+	return add(at, true, (*domain.Space).AddMachine, added)
+}
+
+func add(at *domain.Position, closedOff bool, put func(*domain.Space, domain.Position) (domain.NodeID, error), added *domain.NodeID) domain.Action {
 	return func(s *domain.Space) (err error) {
 		if at == nil {
 			state := s.Snapshot()
-			free := free(state.Positions, state.Draft.Nodes, false)
+			free := free(state.Positions, state.Draft.Nodes, closedOff)
 			at = &free
 		}
-		*added, err = s.Add(*at)
+		*added, err = put(s, *at)
 		return err
 	}
 }

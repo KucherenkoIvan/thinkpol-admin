@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/edit"
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/setup"
 )
 
 var write = flag.Bool("write", false, "write the page's types instead of comparing them (make types)")
@@ -18,7 +19,7 @@ func TestPageTypes(t *testing.T) {
 	const file = "../../../../../ui/src/api.gen.ts"
 	want := "// Written by `make types` from the Go types. Don't edit.\n"
 	for _, v := range []any{
-		edit.View{}, edit.Alarm{}, edit.NodeView{}, edit.Setting{}, edit.LinkView{}, edit.TransportView{},
+		View{}, setup.MachineView{}, setup.SwitchView{}, setup.CheckView{}, setup.StepView{}, edit.Alarm{}, edit.NodeView{}, edit.Setting{}, edit.LinkView{}, edit.TransportView{},
 		edit.TalkView{}, edit.Route{}, edit.ExitNode{}, edit.Change{}, edit.Word{}, edit.MapSummary{}, edit.Pull{},
 		edit.Samples{}, ActionRequest{}, PlaceRequest{}, ActionResponse{},
 	} {
@@ -41,9 +42,8 @@ func TestPageTypes(t *testing.T) {
 func typescript(t *testing.T, s reflect.Type) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "\nexport type %s = {\n", s.Name())
-	for i := range s.NumField() {
-		f := s.Field(i)
-		if !f.IsExported() {
+	for _, f := range reflect.VisibleFields(s) {
+		if !f.IsExported() || f.Anonymous {
 			continue
 		}
 		fmt.Fprintf(&b, "  %s: %s\n", f.Tag.Get("json"), fieldType(t, f.Type))

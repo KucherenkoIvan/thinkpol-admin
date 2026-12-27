@@ -220,6 +220,13 @@ func (t *specText) remove(place ...any) {
 	t.splice(first, next, "")
 }
 
+// drop takes a mapping's field out if it is there.
+func (t *specText) drop(field string, place ...any) {
+	if _, n, _ := t.find(place...); n != nil && indexOf(n, field) >= 0 {
+		t.remove(append(slices.Clone(place), field)...)
+	}
+}
+
 // put sets a mapping's field to a single value or to flow YAML, and adds it
 // behind the others if it is missing.
 func (t *specText) put(field, text string, place ...any) {

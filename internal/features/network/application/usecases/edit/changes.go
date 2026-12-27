@@ -90,6 +90,17 @@ func (c comparison) words(change domain.Change) (sign string, texts []string) {
 			sign = "+"
 		}
 		return sign, []string{c.names(pair, " ↔ ")}
+	case domain.SwitchesChange:
+		on, off := now.Granted(), was.Granted()
+		for _, name := range on.Names() {
+			on, off = on.With(name, !off.Has(name)), off.With(name, false)
+		}
+		if sign = "+"; on == (domain.Switches{}) {
+			sign, on = "−", off
+		} else if off != (domain.Switches{}) {
+			sign, on = "·", now.Granted()
+		}
+		return sign, []string{now.Name, names(on)}
 	case domain.SitesChange:
 		sites := "no sites"
 		if all := c.now.SitesThrough(id); len(all) > 0 {
@@ -98,6 +109,14 @@ func (c comparison) words(change domain.Change) (sign string, texts []string) {
 		return "·", []string{sites, "through", c.name(id)}
 	}
 	return "·", []string{"spec.yaml", "other settings"}
+}
+
+func names(switches domain.Switches) string {
+	var words []string
+	for _, name := range switches.Names() {
+		words = append(words, string(name))
+	}
+	return strings.Join(words, ", ")
 }
 
 // address tells a new address from an old one kept beside it.

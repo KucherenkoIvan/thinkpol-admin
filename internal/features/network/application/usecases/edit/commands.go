@@ -55,7 +55,7 @@ func (c *Commands) act(ctx context.Context, act domain.Action) error {
 func (c *Commands) read(ctx context.Context) (*domain.Space, error) {
 	space, err := c.spaces.Get(ctx, ddd.NoTransaction)
 	if err != nil {
-		return nil, meant(err)
+		return nil, ports.Meant(err)
 	}
 	if changed := space.CheckSeen(); changed != nil {
 		if err := c.refresh(ctx); err != nil {
@@ -70,7 +70,7 @@ func (c *Commands) change(ctx context.Context, act domain.Action) error {
 	return c.txManager.WithinTx(ctx, func(tx ddd.Transaction) error {
 		space, err := c.spaces.Get(ctx, tx)
 		if err != nil {
-			return meant(err)
+			return ports.Meant(err)
 		}
 		state := space.Snapshot()
 		if all := filled(state.Positions, state.Draft, space.Live()); len(all) > len(state.Positions) {
@@ -80,7 +80,7 @@ func (c *Commands) change(ctx context.Context, act domain.Action) error {
 			return err
 		}
 		if err := c.spaces.Save(ctx, tx, space); err != nil {
-			return meant(err)
+			return ports.Meant(err)
 		}
 		return c.events.Publish(ctx, tx, space.PopEvents()...)
 	})
@@ -104,10 +104,10 @@ func (c *Commands) Publish(ctx context.Context, anyway bool) error {
 	}
 	if !space.Unsent(health, time.Now()) {
 		if err := c.builder.Build(ctx, space, anyway); err != nil {
-			return meant(err)
+			return ports.Meant(err)
 		}
 	}
-	return errors.Join(meant(c.machines.Send(ctx)), c.change(ctx, (*domain.Space).Published))
+	return errors.Join(ports.Meant(c.machines.Send(ctx)), c.change(ctx, (*domain.Space).Published))
 }
 
 // Pull draws a line, and makes an invite where one links a device that waits.
@@ -138,7 +138,7 @@ func (c *Commands) invite(ctx context.Context, space *domain.Space, device, serv
 	}
 	invite, err := c.builder.Invite(ctx, device.Name, via)
 	if invite == nil {
-		return meant(err)
+		return ports.Meant(err)
 	}
 	return errors.Join(c.sent(err), c.change(ctx, func(s *domain.Space) error { return s.Invited(device.ID, server.ID, *invite) }))
 }
@@ -168,7 +168,7 @@ func (c *Commands) sent(err error) error {
 	if err == nil {
 		c.machines.Sent()
 	}
-	return meant(err)
+	return ports.Meant(err)
 }
 
 func (c *Commands) onWaiting(ctx context.Context, id domain.NodeID, do func(space *domain.Space, device, server domain.Node) error) error {

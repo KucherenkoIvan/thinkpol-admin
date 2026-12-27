@@ -22,8 +22,8 @@ type Network struct {
 	Talks []Pair // devices that may talk to each other
 	// Default is the exit node of a device that has none of its own.
 	Default NodeID
-	// Source is the spec that says all this, but for the devices that wait to
-	// join. Empty after an edit, until it is written.
+	// Source is the spec that says all this, but for the nodes that aren't in the
+	// space yet. Empty after an edit, until it is written.
 	Source string
 }
 
@@ -37,11 +37,9 @@ type Node struct {
 	ClosedOff bool
 
 	Endpoints  []Endpoint
-	Camouflage string // the site its reality endpoints imitate
-	// Those of the five switches that a rule here asks for: Ingress lets devices in,
-	// Egress lets traffic out to the internet, and with Tunnel the node's own traffic
-	// goes by the space's rules.
-	Ingress, Egress, Tunnel bool
+	Camouflage string         // the site its reality endpoints imitate
+	Target     netip.AddrPort // where that site is
+	Switches
 	// OwnListen: where it listens is written apart from its endpoints.
 	OwnListen bool
 
@@ -50,7 +48,12 @@ type Node struct {
 	ExitNode NodeID `json:"Exit"` // as it is stored
 	// Invite is by what a new device joins; nil once it is in the space.
 	Invite *Invite
+	// Bare is a machine that has to be set up over SSH first.
+	Bare bool
 }
+
+// InSpace is not so for a node that only the canvas has yet.
+func (n Node) InSpace() bool { return n.Invite == nil && !n.Bare }
 
 // Invite is a link for one machine; empty until the device is linked to a server.
 type Invite struct {
@@ -161,12 +164,12 @@ func (n Network) Clone() (c Network) {
 	return c
 }
 
-// Joined is the network without the devices that wait to join.
+// Joined is the network without the nodes that aren't in the space yet.
 func (n Network) Joined() Network {
-	waiting := func(id NodeID) bool { o := n.Node(id); return o != nil && o.Invite != nil }
+	waiting := func(id NodeID) bool { o := n.Node(id); return o != nil && !o.InSpace() }
 	c := n.Clone()
 	c.Links = slices.DeleteFunc(c.Links, func(l Link) bool { return waiting(l.A) || waiting(l.B) })
-	c.Nodes = slices.DeleteFunc(c.Nodes, func(o Node) bool { return o.Invite != nil })
+	c.Nodes = slices.DeleteFunc(c.Nodes, func(o Node) bool { return !o.InSpace() })
 	return c
 }
 

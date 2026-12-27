@@ -35,7 +35,7 @@ func project(s *devmap.Spec, ids ids) domain.Network {
 	for i, o := range s.Nodes {
 		node := domain.Node{
 			ID: id(i), Name: o.Name, ClosedOff: o.RunsClosedOff(), Icon: icon(o), IPv4: o.IPv4,
-			Ingress: o.Ingress, Egress: o.Egress, Tunnel: o.Tunnel,
+			Switches: domain.Switches(o.Switches),
 		}
 		// The canvas shows only transports the builder knows; SetEndpoints keeps the others.
 		o.Endpoints, o.Listeners = known(o.Endpoints), known(o.Listeners)
@@ -49,7 +49,7 @@ func project(s *devmap.Spec, ids ids) domain.Network {
 			node.ExitNode = exits[s.ExitOf(o)]
 		}
 		if o.Reality != nil && len(o.Reality.ServerNames) > 0 {
-			node.Camouflage = o.Reality.ServerNames[0]
+			node.Camouflage, node.Target = o.Reality.ServerNames[0], o.Reality.Target
 		}
 		n.Nodes = append(n.Nodes, node)
 	}

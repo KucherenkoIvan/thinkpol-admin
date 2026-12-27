@@ -3,23 +3,33 @@
 package rest
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/KucherenkoIvan/go-kernel/httpapi"
 	"github.com/gin-gonic/gin"
 
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/edit"
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/setup"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
 )
 
 type Handlers struct {
-	act     *edit.Commands
-	queries *edit.Queries
-	changes *Changes
+	act      *edit.Commands
+	queries  *edit.Queries
+	setups   *setup.Commands
+	machines *setup.Queries
+	changes  *Changes
 }
 
-func NewHandlers(act *edit.Commands, queries *edit.Queries, changes *Changes) *Handlers {
-	return &Handlers{act: act, queries: queries, changes: changes}
+func NewHandlers(act *edit.Commands, queries *edit.Queries, setups *setup.Commands, machines *setup.Queries, changes *Changes) *Handlers {
+	return &Handlers{act: act, queries: queries, setups: setups, machines: machines, changes: changes}
+}
+
+// View is what the page draws.
+type View struct {
+	edit.View
+	Machines []setup.MachineView `json:"machines"`
 }
 
 func (h *Handlers) RegisterRoutes(r gin.IRouter) {
@@ -27,6 +37,7 @@ func (h *Handlers) RegisterRoutes(r gin.IRouter) {
 	r.POST("/actions", h.Act)
 	r.GET("/pulls/:layer/:from", h.Pulls)
 	r.GET("/samples/:link", h.Samples)
+	r.GET("/addresses", h.Addresses)
 }
 
 // StreamView sends the view at once and again after every change.
@@ -34,7 +45,7 @@ func (h *Handlers) StreamView(c *gin.Context) {
 	changed, unsubscribe := h.changes.subscribe() // before the first read, so no change falls between
 	defer unsubscribe()
 	for {
-		view, err := h.queries.View(c.Request.Context())
+		view, err := h.view(c.Request.Context())
 		if err != nil {
 			httpapi.Fail(c, err)
 			return
@@ -49,6 +60,15 @@ func (h *Handlers) StreamView(c *gin.Context) {
 			return
 		}
 	}
+}
+
+func (h *Handlers) view(ctx context.Context) (View, error) {
+	view, err := h.queries.View(ctx)
+	if err != nil {
+		return View{}, err
+	}
+	machines, err := h.machines.Machines(ctx)
+	return View{view, machines}, err
 }
 
 func (h *Handlers) Act(c *gin.Context) {
@@ -83,3 +103,6 @@ func (h *Handlers) Samples(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, samples)
 }
+
+// Addresses are the names of machines that the admin's own ssh knows.
+func (h *Handlers) Addresses(c *gin.Context) { c.JSON(http.StatusOK, h.machines.Addresses()) }

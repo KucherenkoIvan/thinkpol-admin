@@ -88,12 +88,28 @@ func Remove(id NodeID) Edit {
 	})
 }
 
+func parseAddress(text string) (netip.Addr, error) {
+	addr, err := netip.ParseAddr(strings.TrimSpace(text))
+	if err != nil || addr.Zone() != "" || addr.Is4In6() || addr.IsUnspecified() {
+		return netip.Addr{}, Refuse("an address is an IP address")
+	}
+	return addr, nil
+}
+
+func parsePort(text string) (uint16, error) {
+	port, err := strconv.ParseUint(strings.TrimSpace(text), 10, 16)
+	if err != nil || port == 0 {
+		return 0, Refuse("a port is 1 to 65535")
+	}
+	return uint16(port), nil
+}
+
 // SetAddress leaves an older address beside it alone.
 func SetAddress(id NodeID, text string) Edit {
 	return onServer(id, func(_ *Network, server *Node) error {
-		addr, err := netip.ParseAddr(text)
-		if err != nil || addr.Zone() != "" || addr.Is4In6() || addr.IsUnspecified() {
-			return Refuse("an address is an IP address")
+		addr, err := parseAddress(text)
+		if err != nil {
+			return err
 		}
 		was := server.Endpoints[0].Addr
 		server.moveEndpoints(func(e *Endpoint) {
@@ -116,17 +132,17 @@ func DropOldAddress(id NodeID) Edit {
 
 func SetPort(id NodeID, text string) Edit {
 	return onServer(id, func(_ *Network, server *Node) error {
-		port, err := strconv.ParseUint(text, 10, 16)
-		if err != nil || port == 0 {
-			return Refuse("a port is 1 to 65535")
+		port, err := parsePort(text)
+		if err != nil {
+			return err
 		}
-		if server.OwnListen && uint16(port) != server.Port() {
+		if server.OwnListen && port != server.Port() {
 			return Refuse("its listen is set in the spec")
 		}
 		was := server.Port()
 		server.moveEndpoints(func(e *Endpoint) {
 			if e.Port == was {
-				e.Port = uint16(port)
+				e.Port = port
 			}
 		})
 		return nil

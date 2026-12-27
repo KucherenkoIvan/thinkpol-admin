@@ -27,6 +27,8 @@ func Pull(n, live Network, layer Layer, from, to NodeID) (Edit, error) {
 	first, second := n.Ends(pair)
 	a, b := n.Node(first), n.Node(second)
 	switch {
+	case a.Bare, b.Bare:
+		return nil, Refuse("set it up first")
 	case layer == Physical && !b.ClosedOff:
 		return nil, Refuse("only to a server")
 	case layer == Physical && n.Link(pair) != nil:
