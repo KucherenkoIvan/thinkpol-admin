@@ -64,7 +64,7 @@ rules:
   - geoip:ru -> direct
   - default -> chain:nl
 chains:
-  - {name: nl, exit: server-3}
+  - {name: nl, exit_node: server-3}
 `
 
 // space is a folder with its map built and sent, and the installed thinkpol, the
@@ -192,7 +192,7 @@ func (s *space) WatchServers(req *localapiv1.WatchServersRequest, stream localap
 		changed := s.changed
 		r := &localapiv1.WatchServersResponse{Server: req.GetServers()[0], MapVersion: s.version}
 		for place, sealed := range s.waiting {
-			r.Waiting = append(r.Waiting, &localapiv1.WaitingRequest{Place: place, Sealed: sealed})
+			r.Waiting = append(r.Waiting, &localapiv1.WaitingJoinRequest{Place: place, Sealed: sealed})
 		}
 		s.mu.Unlock()
 		if err := stream.Send(r); err != nil {
@@ -258,8 +258,8 @@ func (s *space) links() links.Space {
 	return links.Space{KeysDir: "keys", Map: "map.bin", Spec: "spec.yaml", Thinkpol: localapiv1.NewLocalServiceClient(conn)}
 }
 
-// machine opens a link as a joining machine does, and returns its keys and code.
-func (s *space) machine(text, server string, overlay, tunnel bool) (keyfile.NodeKeys, string) {
+// machine opens a link as a joining machine does, and returns its keys and join code.
+func (s *space) machine(text, server string, lan, tunnel bool) (keyfile.NodeKeys, string) {
 	s.t.Helper()
 	link, err := join.ParseLink(strings.TrimSpace(text))
 	if err != nil {
@@ -268,7 +268,7 @@ func (s *space) machine(text, server string, overlay, tunnel bool) (keyfile.Node
 	k := keyfile.NewNodeKeys()
 	sealed, err := join.Request{
 		WireGuardKey: k.WireGuard.Public(), MapKey: k.Map.Public(), Host: "olyas-mac", System: "macOS 15", Version: "0.5.0", Name: "book",
-		Overlay: overlay, Tunnel: tunnel,
+		LAN: lan, Tunnel: tunnel,
 	}.Seal(link.Admin)
 	if err != nil {
 		s.t.Fatal(err)
@@ -355,7 +355,7 @@ func TestALinkFromMadeToApproved(t *testing.T) {
 
 	k, code := s.machine(text, "server-1", true, true)
 	out := s.cli("link", "list")
-	for _, want := range []string{code, "olyas-mac", "macOS 15", "0.5.0", `"book"`, "overlay on, tunnel on"} {
+	for _, want := range []string{code, "olyas-mac", "macOS 15", "0.5.0", `"book"`, "lan on, tunnel on"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("list doesn't show %s:\n%s", want, out)
 		}
@@ -365,7 +365,7 @@ func TestALinkFromMadeToApproved(t *testing.T) {
 		other = "111 111"
 	}
 	draft, folder := s.read("spec.yaml"), s.read("map.bin")
-	s.refused("another code", "link", "approve", "olya", other)
+	s.refused("another join code", "link", "approve", "olya", other)
 	if s.read("spec.yaml") != draft || s.read("map.bin") != folder {
 		t.Error("a refused approval changed the folder")
 	}
@@ -453,14 +453,14 @@ func TestTheSwitchesOfAMachine(t *testing.T) {
 	}
 
 	k, code := s.machine(s.cli("link", "new", "tv", "-via", "server-1"), "server-1", true, true)
-	s.cli("link", "approve", "tv", code, "-overlay", "false")
+	s.cli("link", "approve", "tv", code, "-lan", "false")
 	tv := s.open(k)
 	if got := names(tv); !slices.Equal(got, []string{"server-1", "server-3"}) || len(tv.Rules) == 0 {
-		t.Errorf("overlay off: peers %v, rules %v", got, tv.Rules)
+		t.Errorf("lan off: peers %v, rules %v", got, tv.Rules)
 	}
 
 	k, code = s.machine(s.cli("link", "new", "nas", "-via", "server-1"), "server-1", true, false)
-	s.refused("nothing to connect to", "link", "approve", "nas", code, "-overlay=false")
+	s.refused("nothing to connect to", "link", "approve", "nas", code, "-lan=false")
 	s.cli("link", "approve", "nas", code)
 	nas := s.open(k)
 	if got := names(nas); !slices.Equal(got, []string{"laptop", "phone", "server-1", "tablet"}) || len(nas.Rules)+len(nas.Chains) > 0 {
@@ -522,7 +522,7 @@ func TestLinksAreRefused(t *testing.T) {
 		{"no server server-9", "olya", "-via", "server-9"},
 		{"devices can't connect", "olya", "-via", "server-3"},
 		{"devices can't connect", "olya", "-via", "laptop"},
-		{"a machine phone already", "phone", "-via", "server-1"},
+		{"a node phone already", "phone", "-via", "server-1"},
 		{"node name", "Olya!", "-via", "server-1"},
 	} {
 		s.refused(r[0], append([]string{"link", "new"}, r[1:]...)...)
@@ -537,7 +537,7 @@ func TestLinksAreRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, code := s.machine(s.cli("link", "new", "olya", "-via", "server-2"), "server-2", true, true)
-	s.refused("a machine phone already", "link", "approve", "olya", code, "-name", "phone")
+	s.refused("a node phone already", "link", "approve", "olya", code, "-name", "phone")
 	s.cli("link", "new", "oleg", "-via", "server-1")
 	s.refused("an open link already", "link", "approve", "olya", code, "-name", "oleg")
 	spec := s.read("spec.yaml")

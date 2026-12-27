@@ -31,7 +31,7 @@ func project(s *devmap.Spec, ids ids) domain.Network {
 	id := func(node int) domain.NodeID { return ids[s.Nodes[node].Name] }
 	exits := map[string]domain.NodeID{}
 	for _, ch := range s.Chains {
-		exits[ch.Name] = id(ch.Exit)
+		exits[ch.Name] = id(ch.ExitNode)
 	}
 	n.Default = exits[s.DefaultChain()]
 	for i, o := range s.Nodes {
@@ -49,7 +49,7 @@ func project(s *devmap.Spec, ids ids) domain.Network {
 			node.OwnListen = slices.ContainsFunc(o.Listeners, func(a devmap.Address) bool { return !a.AddrPort.Addr().IsUnspecified() }) ||
 				len(o.Listeners) > 0 && len(o.Endpoints) > 0 && o.Listeners[0].AddrPort.Port() != node.Endpoints[0].Port
 		} else {
-			node.Exit = exits[s.ExitOf(o)]
+			node.ExitNode = exits[s.ExitOf(o)]
 		}
 		if o.Reality != nil && len(o.Reality.ServerNames) > 0 {
 			node.Camouflage = o.Reality.ServerNames[0]

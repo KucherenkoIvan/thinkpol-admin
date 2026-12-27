@@ -33,7 +33,7 @@ peers:
 links:
   - peer: f2b29856eb44337c (server-2)
     endpoints:
-      - udp://198.51.100.2:4500, credential 32 bytes, sha256 c58a710a…, by the exit interface
+      - udp://198.51.100.2:4500, credential 32 bytes, sha256 c58a710a…, by the egress interface
   - peer: 982fe5e68ec4fe9d (server-3)
     endpoints:
       - udp://203.0.113.3:4500, credential 32 bytes, sha256 0a7fe246…
@@ -213,8 +213,8 @@ rules:
   - domain-suffix:example.ru -> direct
   - default -> chain:nl
 chains:
-  - nl: exit 982fe5e68ec4fe9d (server-3)
-  - spare: exit 9690eaa1b21dbf34 (server-4)
+  - nl: exit node 982fe5e68ec4fe9d (server-3)
+  - spare: exit node 9690eaa1b21dbf34 (server-4)
 presets: domestic "ru", chain "nl"
 exits to pick from: nl
 help from outside the space:
@@ -278,8 +278,8 @@ rules:
   - domain-suffix:example.ru -> direct
   - default -> chain:nl
 chains:
-  - nl: exit 982fe5e68ec4fe9d (server-3)
-  - spare: exit 9690eaa1b21dbf34 (server-4)
+  - nl: exit node 982fe5e68ec4fe9d (server-3)
+  - spare: exit node 9690eaa1b21dbf34 (server-4)
 presets: domestic "ru", chain "nl"
 exits to pick from: nl, spare
 help from outside the space:

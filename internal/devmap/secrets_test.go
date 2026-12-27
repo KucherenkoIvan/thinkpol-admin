@@ -478,7 +478,7 @@ func TestAnApprovedMachinesSecretIsKept(t *testing.T) {
 	p, pl := b.withPlace(now)
 	link := string(pl.Credential)
 	k := keyfile.NewNodeKeys()
-	pub, _, err := p.Approve(pl, Device{Name: "c", Server: "s", Overlay: true}, k.WireGuard.Public(), k.Map.Public())
+	pub, _, err := p.Approve(pl, Device{Name: "c", Server: "s", LAN: true}, k.WireGuard.Public(), k.Map.Public())
 	if err != nil {
 		t.Fatal(err)
 	}

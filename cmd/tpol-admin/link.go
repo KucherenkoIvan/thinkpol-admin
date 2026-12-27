@@ -121,11 +121,11 @@ func describeLink(l links.Link, now time.Time) string {
 	b.WriteString("\n")
 	if l.Code != "" {
 		r := l.Request
-		fmt.Fprintf(&b, "  code     %s\n  machine  %s, %s, thinkpol %s\n", l.Code, r.Host, r.System, r.Version)
+		fmt.Fprintf(&b, "  join code  %s\n  machine    %s, %s, thinkpol %s\n", l.Code, r.Host, r.System, r.Version)
 		if r.Name != "" {
-			fmt.Fprintf(&b, "  name     asks to be called %q\n", r.Name)
+			fmt.Fprintf(&b, "  name       asks to be called %q\n", r.Name)
 		}
-		fmt.Fprintf(&b, "  asks for overlay %s, tunnel %s\n", onOff(r.Overlay), onOff(r.Tunnel))
+		fmt.Fprintf(&b, "  asks for   lan %s, tunnel %s\n", onOff(r.LAN), onOff(r.Tunnel))
 	}
 	return b.String()
 }
@@ -147,10 +147,10 @@ func runLinkApprove(fs *flag.FlagSet, args []string, stdout, stderr io.Writer) e
 			return err
 		}
 	}
-	fs.Func("overlay", "true or false: paths between it and every other device (default: as it asks)", setTo(&a.Overlay))
+	fs.Func("lan", "true or false: paths between it and every other device (default: as it asks)", setTo(&a.LAN))
 	fs.Func("tunnel", "true or false: the space's rules and default exit (default: as it asks)", setTo(&a.Tunnel))
 	spec := fs.String("spec", "spec.yaml", "the space's spec, which gets the machine too")
-	s, done, err := dialSpace(fs, args, 2, 3) // the code may be two words
+	s, done, err := dialSpace(fs, args, 2, 3) // the join code may be two words
 	if err != nil {
 		return err
 	}
@@ -163,7 +163,7 @@ func runLinkApprove(fs *flag.FlagSet, args []string, stdout, stderr io.Writer) e
 	}
 	spread(ctx, s, approval.Change, stderr)
 	d := approval.Device
-	msg := fmt.Sprintf("%s is in the space and in %s: overlay %s, tunnel %s\n", d.Name, *spec, onOff(d.Overlay), onOff(d.Tunnel))
+	msg := fmt.Sprintf("%s is in the space and in %s: lan %s, tunnel %s\n", d.Name, *spec, onOff(d.LAN), onOff(d.Tunnel))
 	if len(approval.Unreachable) > 0 {
 		msg += fmt.Sprintf("no way from %s to: %s\n", d.Server, strings.Join(approval.Unreachable, ", "))
 	}
@@ -212,6 +212,6 @@ func runMapSend(fs *flag.FlagSet, args []string, stdout, _ io.Writer) error {
 	if err := links.WaitHere(ctx, api, version); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(stdout, "map version %d is sent; every machine takes it by itself\n", version)
+	_, err = fmt.Fprintf(stdout, "map version %d is sent; every node takes it by itself\n", version)
 	return err
 }

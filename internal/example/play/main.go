@@ -88,7 +88,7 @@ func follow(words <-chan string, ended chan error, thinkpol *example.Thinkpol, s
 				if err != nil {
 					code = err.Error()
 				}
-				fmt.Println("code", code)
+				fmt.Println("join code", code)
 			case word == "spec": // somebody else writes it
 				if err := os.WriteFile(spec, []byte(strings.ReplaceAll(example.Spec, "# rented until May", about)), 0o600); err != nil {
 					return false, err

@@ -174,7 +174,7 @@ func (m *mapShape) breaks(next *mapShape, path []string) *change {
 	}
 	if !next.hasPath(path) {
 		return &change{fmt.Sprintf("%s and %s have no path to each other any more", m.Nodes[path[0]].Name, m.Nodes[path[len(path)-1]].Name),
-			"keep the path, and a chain that uses it if it leads to an exit, beside what replaces it, remove it in the next map"}
+			"keep the path, and a chain that uses it if it leads to an exit node, beside what replaces it, remove it in the next map"}
 	}
 	return nil
 }

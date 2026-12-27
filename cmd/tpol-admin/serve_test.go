@@ -109,7 +109,7 @@ type browser struct {
 	opened *http.Response // the link's answer
 }
 
-// open visits the link as the owner's browser does.
+// open visits the link as the admin's browser does.
 func open(t *testing.T, link *url.URL) *browser {
 	t.Helper()
 	jar, _ := cookiejar.New(nil)
@@ -269,7 +269,7 @@ func TestOnlyTheOwnersBrowserGetsIn(t *testing.T) {
 			t.Errorf("%s %s with the cookie but not the key: %d", r.method, r.path, code)
 		}
 	}
-	if v := owner.tab()(); placeOf(t, v, h.ids["laptop"]) == (domain.Position{X: 1, Y: 2}) || v.Machines != 5 {
+	if v := owner.tab()(); placeOf(t, v, h.ids["laptop"]) == (domain.Position{X: 1, Y: 2}) || v.NodeCount != 5 {
 		t.Error("a refused request changed something")
 	}
 	sameOrigin := func(r *http.Request) { r.Header.Set("Origin", owner.origin) }
@@ -325,7 +325,7 @@ func TestAChangeReachesOtherTabsAndOutlivesTheApp(t *testing.T) {
 	link, stop := start(t, h.cfg)
 	b := open(t, link)
 	first, second := b.tab(), b.tab()
-	if v := first(); v.Machines != 5 || len(v.Links) != 7 || len(v.Changes) != 0 {
+	if v := first(); v.NodeCount != 5 || len(v.Links) != 7 || len(v.Changes) != 0 {
 		t.Fatalf("%+v", v)
 	}
 	want := domain.Position{X: -12.5}
@@ -350,7 +350,7 @@ func TestAChangeReachesOtherTabsAndOutlivesTheApp(t *testing.T) {
 		`{"do":"move","on":"toaster","place":{"x":1,"y":1}}`:          {http.StatusNotFound, "not_found"},
 		`{"do":"move","on":"<nas>"}`:                                  {http.StatusBadRequest, "unknown_action"},
 		`{"do":"move","on":"<nas>","place":{"x":1000001}}`:            {http.StatusBadRequest, "too far"},
-		`{"do":"rename","on":"<nas>","to":"relay"}`:                   {http.StatusBadRequest, "there would be two machines named relay"},
+		`{"do":"rename","on":"<nas>","to":"relay"}`:                   {http.StatusBadRequest, "there would be two nodes named relay"},
 		`{"do":"pull","layer":"network","on":"<nas>","to":"<relay>"}`: {http.StatusBadRequest, "already linked"},
 		`{"do":"pull","layer":"network","on":"<nas>","to":"n1"}`:      {http.StatusBadRequest, "only to a server"},
 		`{"do":"restore","on":"last"}`:                                {http.StatusNotFound, "not_found"},
@@ -424,7 +424,7 @@ func TestPublish(t *testing.T) {
 		t.Errorf("laptop's rules in the map that went out: %v, %v", s.Rules, err)
 	}
 
-	// whose only server moves is cut off, and the owner has the last word
+	// whose only server moves is cut off, and the admin has the last word
 	h.ids["pair"] = domain.NodeID(domain.Between(h.ids["nas"], h.ids["relay-home"]).String())
 	b.ok(h.say(`{"do":"unlink","on":"<pair>"}`))
 	b.ok(`{"do":"publish"}`)
@@ -523,7 +523,7 @@ func TestSomebodyElseWritesTheSpec(t *testing.T) {
 		}
 	}
 	// their text has the old name, whose public file went with the rename
-	write(strings.Replace(example.Spec, "exit: relay}", "exit: relay-home}", 1))
+	write(strings.Replace(example.Spec, "exit_node: relay}", "exit_node: relay-home}", 1))
 	v := until(t, next, func(v edit.View) bool {
 		return !v.CanUndo && len(v.Changes) > 0 && v.Changes[0].ID != "name:"+string(h.ids["nas"])
 	})
@@ -597,8 +597,8 @@ func TestADeviceJoinsOnTheCanvas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	until(t, next, func(v edit.View) bool { return device(v, "n1").Code == code })
-	if code, body := b.act(`{"do":"approve","on":"n1","to":"000 000"}`); code != http.StatusBadRequest || !strings.Contains(body, "shows another code") {
+	until(t, next, func(v edit.View) bool { return device(v, "n1").JoinCode == code })
+	if code, body := b.act(`{"do":"approve","on":"n1","to":"000 000"}`); code != http.StatusBadRequest || !strings.Contains(body, "shows another join code") {
 		t.Error(body)
 	}
 	b.ok(h.say(`{"do":"rename","on":"<relay-home>","to":"home"}`))
@@ -607,12 +607,12 @@ func TestADeviceJoinsOnTheCanvas(t *testing.T) {
 	}
 	b.ok(`{"do":"undo"}`)
 	b.ok(`{"do":"approve","on":"n1","to":"` + code + `"}`)
-	v := until(t, next, func(v edit.View) bool { return v.Machines == 6 })
+	v := until(t, next, func(v edit.View) bool { return v.NodeCount == 6 })
 	if len(v.Changes) != 1 || len(v.Nodes) != 6 || device(v, "n1").ID != "" {
 		t.Errorf("%+v", v)
 	}
 	i := slices.IndexFunc(v.Nodes, func(n edit.NodeView) bool { return n.Name == "tablet" })
-	if n := v.Nodes[i]; n.X != 70 || n.Exit != h.ids["relay"] || n.State != edit.Live {
+	if n := v.Nodes[i]; n.X != 70 || n.ExitNode != h.ids["relay"] || n.State != edit.Live {
 		t.Errorf("%+v", n)
 	}
 

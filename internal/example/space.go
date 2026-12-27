@@ -1,5 +1,5 @@
 // Package example is a space to try the app on and to test it with: a folder with
-// five machines, whose map is built and out, and a stand-in for the thinkpol
+// five nodes, whose map is built and out, and a stand-in for the thinkpol
 // installed on one of them. Nothing outside the folder is touched.
 package example
 
@@ -61,8 +61,8 @@ rules:
   - default -> chain:home
 
 chains:
-  - {name: home, exit: relay-home}
-  - {name: far, exit: relay}
+  - {name: home, exit_node: relay-home}
+  - {name: far, exit_node: relay}
 `
 
 // New makes the folder and builds its map.

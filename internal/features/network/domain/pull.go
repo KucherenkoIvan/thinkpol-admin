@@ -43,7 +43,7 @@ func Pull(n, live Network, layer Layer, from, to NodeID) (Edit, error) {
 		return edit(func(n *Network) { n.Links = append(n.Links, link) }), nil
 	case a.Kind == Server:
 		return nil, Refuse("chains: later")
-	case b.Kind == Server && n.ExitFor(first) == second:
+	case b.Kind == Server && n.ExitNodeFor(first) == second:
 		return nil, Refuse("already goes there")
 	case b.Kind == Server:
 		return SetExit(first, second), n.letsOut(second)

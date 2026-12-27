@@ -23,12 +23,12 @@ func (n Network) with(edit Edit) (Network, error) {
 	return next, nil
 }
 
-// checkNames refuses two machines of one name: devices find each other by it.
+// checkNames refuses two nodes of one name: devices find each other by it.
 func (n Network) checkNames() error {
 	seen := map[string]bool{}
 	for _, o := range n.Nodes {
 		if seen[o.Name] {
-			return Refuse("there would be two machines named " + o.Name)
+			return Refuse("there would be two nodes named " + o.Name)
 		}
 		seen[o.Name] = true
 	}
@@ -197,7 +197,7 @@ func SetExit(device, server NodeID) Edit {
 				return err
 			}
 		}
-		d.Exit = server
+		d.ExitNode = server
 		return nil
 	})
 }

@@ -19,7 +19,7 @@ func TestPageTypes(t *testing.T) {
 	want := "// Written by `make types` from the Go types. Don't edit.\n"
 	for _, v := range []any{
 		edit.View{}, edit.Alarm{}, edit.NodeView{}, edit.Setting{}, edit.LinkView{}, edit.TransportView{},
-		edit.TalkView{}, edit.Route{}, edit.Exit{}, edit.Change{}, edit.Word{}, edit.MapSummary{}, edit.Pull{},
+		edit.TalkView{}, edit.Route{}, edit.ExitNode{}, edit.Change{}, edit.Word{}, edit.MapSummary{}, edit.Pull{},
 		edit.Samples{}, ActionRequest{}, PlaceRequest{}, ActionResponse{},
 	} {
 		want += typescript(t, reflect.TypeOf(v))

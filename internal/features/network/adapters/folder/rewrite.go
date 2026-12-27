@@ -213,8 +213,8 @@ func (s *source) setLinks(want domain.Network, _ []source) error {
 
 func (s *source) setRoutes(want domain.Network, _ []source) error {
 	for _, o := range want.Nodes {
-		if now := s.network().Node(o.ID); now.Exit != o.Exit {
-			if err := s.take(s.SetExit(o.Name, s.name(o.Exit))); err != nil {
+		if now := s.network().Node(o.ID); now.ExitNode != o.ExitNode {
+			if err := s.take(s.SetExit(o.Name, s.name(o.ExitNode))); err != nil {
 				return err
 			}
 		}
@@ -262,9 +262,9 @@ func (s *source) setWays(want domain.Network, was []domain.Pair, before domain.N
 		alone := !slices.ContainsFunc(was, func(p domain.Pair) bool { return p.A == d.ID || p.B == d.ID })
 		old := before.Node(d.ID)
 		for _, server := range is.Nodes {
-			goes := d.Exit == server.ID ||
+			goes := d.ExitNode == server.ID ||
 				!d.Outside && slices.ContainsFunc(is.Rules, func(r domain.Rule) bool { return r.Server == server.ID })
-			if goes && (alone || old == nil || d.Exit != old.Exit || slices.Contains(was, domain.Between(d.ID, server.ID))) {
+			if goes && (alone || old == nil || d.ExitNode != old.ExitNode || slices.Contains(was, domain.Between(d.ID, server.ID))) {
 				_ = s.take(s.Reach(d.Name, server.Name))
 			}
 		}
@@ -280,7 +280,7 @@ func (s *source) check(want domain.Network) error {
 		n.Nodes = slices.Clone(n.Nodes)
 		for i := range n.Nodes {
 			o := &n.Nodes[i]
-			*o = domain.Node{ID: o.ID, Name: o.Name, Kind: o.Kind, Endpoints: o.Endpoints, Exit: o.Exit}
+			*o = domain.Node{ID: o.ID, Name: o.Name, Kind: o.Kind, Endpoints: o.Endpoints, ExitNode: o.ExitNode}
 		}
 	}
 	otherLink := func(l domain.Link) bool {

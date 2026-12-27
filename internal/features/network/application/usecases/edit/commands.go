@@ -1,5 +1,5 @@
 // Package edit holds the use-cases of the canvas: seeing the space, acting on
-// it, and what goes out from it to the machines.
+// it, and what goes out from it to the nodes.
 package edit
 
 import (
@@ -87,7 +87,7 @@ func (c *Commands) change(ctx context.Context, act domain.Action) error {
 }
 
 // Publish makes a map of the draft and sends it, or sends the last one if that
-// is still to be done. Anyway is the owner's word on who is cut off.
+// is still to be done. Anyway is the admin's word on who is cut off.
 func (c *Commands) Publish(ctx context.Context, anyway bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -143,13 +143,13 @@ func (c *Commands) invite(ctx context.Context, space *domain.Space, device, serv
 	return errors.Join(c.sent(err), c.change(ctx, func(s *domain.Space) error { return s.Invited(device.ID, server.ID, *invite) }))
 }
 
-// Approve lets the machine in that shows the code.
+// Approve lets the machine in that shows the join code.
 func (c *Commands) Approve(ctx context.Context, id domain.NodeID, code string) error {
 	return c.onWaiting(ctx, id, func(space *domain.Space, device, server domain.Node) error {
 		_, err := space.NameInMap(server.ID)
 		exit := ""
-		if err == nil && device.Exit != "" {
-			exit, err = space.NameInMap(device.Exit)
+		if err == nil && device.ExitNode != "" {
+			exit, err = space.NameInMap(device.ExitNode)
 		}
 		if err != nil {
 			return err

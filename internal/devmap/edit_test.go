@@ -47,7 +47,7 @@ rules:
   - domain-suffix:example.com -> chain:nl # work
   - default -> chain:nl
 chains:
-  - {name: nl, exit: server-3}
+  - {name: nl, exit_node: server-3}
 # the end`
 
 func editFixture(t *testing.T) *Spec {
@@ -142,7 +142,7 @@ func TestAnEditChangesOnlyItsLines(t *testing.T) {
 -- [phone, {fastest: [server-1, server-2]}, server-3]
 -- domain-suffix:example.com -> chain:nl # work
 -- default -> chain:nl
--- {name: nl, exit: server-3}
+-- {name: nl, exit_node: server-3}
 +- default -> direct`},
 		"a relay in lists goes": {func(s *Spec) (*Spec, error) { return s.Remove("server-2") }, `
 -- {name: server-2, kind: server, endpoints: ["udp://[2001:db8::2]:4500"], relay: true, ingress: true}
@@ -153,7 +153,7 @@ func TestAnEditChangesOnlyItsLines(t *testing.T) {
 		"another exit": {func(s *Spec) (*Spec, error) { return s.SetExit("phone", "server-1") }, `
 +  exit: server-1
 +- name: server-1
-+  exit: server-1`},
++  exit_node: server-1`},
 		"the exit it has":  {func(s *Spec) (*Spec, error) { return s.SetExit("phone", "server-3") }, ""},
 		"no exit":          {func(s *Spec) (*Spec, error) { return s.SetExit("phone", "") }, "+  tunnel: false"},
 		"a site":           {func(s *Spec) (*Spec, error) { return s.SetSite("example.org", "server-3") }, "+- domain-suffix:example.org -> chain:nl"},
@@ -230,7 +230,7 @@ func TestEditsOfWhatEditsWrote(t *testing.T) {
 +- [phone, server-1, laptop]
 +- [phone, server-2, laptop]
 +- name: server-1
-+  exit: server-1
++  exit_node: server-1
 +links:`
 	if got := diff(editSpec, s.Source); got != want {
 		t.Error(got)
@@ -245,7 +245,7 @@ links:
   - {between: [laptop, server-1], transports: [udp], fallback: [reality, pigeon]}`
 	spec := strings.NewReplacer(`'reality://${ADDR}:443'] # both`, `'reality://${ADDR}:443', {transport: pigeon}, {transport: dove}]`,
 		"    lists: [ru]\n", "    lists: [ru]\n    exits: [near, nl]\n",
-		"  - {name: nl, exit: server-3}\n", "  - {name: nl, exit: server-3}\n  - {name: near, exit: server-1}\n").Replace(editSpec) + more
+		"  - {name: nl, exit_node: server-3}\n", "  - {name: nl, exit_node: server-3}\n  - {name: near, exit_node: server-1}\n").Replace(editSpec) + more
 	parse := func(text string) *Spec {
 		t.Helper()
 		return newFixture(t, "spec.yaml", []byte(text), map[string]string{"ADDR": "192.0.2.10"}).spec
@@ -298,13 +298,13 @@ links:
 // The endpoints' own order needs no entry in links, but the way out does.
 func TestAnEditKeepsTheWayOut(t *testing.T) {
 	spec := strings.Replace(twoServers, "address: '192.0.2.2:443'", "address: '192.0.2.2:80'", 1) +
-		"  - {between: [a, b], transports: [reality], fallback: [udp], by_exit_interface: [reality]}\n"
+		"  - {between: [a, b], transports: [reality], fallback: [udp], by_egress_interface: [reality]}\n"
 	s := newFixture(t, "spec.yaml", []byte(spec), nil).spec
 	out, err := s.SetTransports("a", "b", []string{"udp", "reality", "pigeon"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out.Orders) != 1 || !slices.Equal(out.Orders[0].ByExitInterface, []string{"reality"}) {
+	if len(out.Orders) != 1 || !slices.Equal(out.Orders[0].ByEgressInterface, []string{"reality"}) {
 		t.Errorf("links after the edit: %+v", out.Orders)
 	}
 }

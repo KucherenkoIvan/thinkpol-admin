@@ -25,8 +25,8 @@ func commands() []command {
 		{"map inspect", "[-keys dir] [-node-key file] <map.bin>", "verify a map and print its header, and a node's section", runMapInspect},
 		{"map spec", "", "print the map spec format, annotated", runMapSpec},
 		{"link new", "<name> -via <server>", "make a link for one machine to join the space with, and print it", runLinkNew},
-		{"link list", "", "print the links, and who asks to join with which code", runLinkList},
-		{"link approve", "<name> <code> [-name new] [-overlay=false] [-tunnel=false] [-spec file]", "let the machine that shows this code into the space", runLinkApprove},
+		{"link list", "", "print the links, and who asks to join, with which join code", runLinkList},
+		{"link approve", "<name> <join code> [-name new] [-lan=false] [-tunnel=false] [-spec file]", "let the machine that shows this join code into the space", runLinkApprove},
 		{"link decline", "<name>", "end a link; the machine that waits is told", runLinkDecline},
 		{"lists build", "[-format v2fly|dbip] [-only ru,by] [-out dir] <source>", "build GeoIP list blobs (<out>/<name>.geoip) from a local v2fly geoip.dat or DB-IP Lite CSV; prints the source's attribution", runListsBuild},
 	}

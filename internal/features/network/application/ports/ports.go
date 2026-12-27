@@ -41,7 +41,7 @@ type Builder interface {
 	Build(ctx context.Context, space *domain.Space, anyway bool) error
 	// Invite may return an invite with an error: then only its map wasn't sent.
 	Invite(ctx context.Context, device, server string) (*domain.Invite, error)
-	// Approve lets the machine that shows the code in, as the device is drawn. Exit is
+	// Approve lets the machine that shows the join code in, as the device is drawn. Exit is
 	// empty for a device that has none.
 	Approve(ctx context.Context, device domain.Node, exit, code string) error
 	Decline(ctx context.Context, invite string) error
@@ -58,7 +58,7 @@ type Machines interface {
 	Sent()
 }
 
-// Live is the last map as the machines know it.
+// Live is the last map as the nodes know it.
 type Live struct {
 	Space   string
 	Version uint64
@@ -69,7 +69,7 @@ type Live struct {
 type LiveMap interface {
 	Live() Live
 	MapFile() string
-	// Codes are those of the machines that ask to join, by the places they ask for:
+	// Codes are the join codes of the machines that ask to join, by the places they ask for:
 	// sealed is what they left at the servers.
 	Codes(sealed map[string][]byte) (map[string]string, error)
 }

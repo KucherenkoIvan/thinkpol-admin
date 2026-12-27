@@ -244,7 +244,7 @@ function Invite({ node, linked }: { node: NodeView; linked: boolean }) {
 function NodeOnOverlay({ view, node }: { view: View; node: NodeView }) {
   const { act, open } = useHands()
   const here = view.nodes.filter((n) => n.state !== 'gone')
-  const sites = view.exits.filter((e) => e.sites.length && e.state !== 'gone')
+  const sites = view.exitNodes.filter((e) => e.sites.length && e.state !== 'gone')
   return (
     <>
       <Section>
@@ -254,7 +254,7 @@ function NodeOnOverlay({ view, node }: { view: View; node: NodeView }) {
       {node.kind === 'server' ? (
         <Section title="Traffic out">
           {here
-            .filter((n) => n.exit === node.id)
+            .filter((n) => n.exitNode === node.id)
             .map((n) => (
               <div key={n.id} className="row">
                 <span>{n.name}</span>
@@ -279,7 +279,7 @@ function NodeOnOverlay({ view, node }: { view: View; node: NodeView }) {
           <Section title="Internet through">
             <label className="row">
               <span>everything else</span>
-              <select className="field" value={node.exit} onChange={(event) => act({ do: 'exit', on: node.id, to: event.target.value })}>
+              <select className="field" value={node.exitNode} onChange={(event) => act({ do: 'exit', on: node.id, to: event.target.value })}>
                 <option value="">none</option>
                 {here
                   .filter((n) => n.kind === 'server')
@@ -350,7 +350,7 @@ function LinkWindow({ view, window: { on } }: WindowProps) {
 
 function SitesWindow({ view, window: { on } }: WindowProps) {
   const { act } = useHands()
-  const sites = view.exits.find((e) => e.server === on && e.sites.length && e.state !== 'gone')?.sites ?? []
+  const sites = view.exitNodes.find((e) => e.server === on && e.sites.length && e.state !== 'gone')?.sites ?? []
   return (
     <Section>
       {sites.map((site) => (

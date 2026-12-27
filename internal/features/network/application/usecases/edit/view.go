@@ -15,19 +15,19 @@ import (
 // none.
 type View struct {
 	Name       string       `json:"name"`
-	Problem    string       `json:"problem"` // why nothing is known of the machines
+	Problem    string       `json:"problem"` // why nothing is known of the nodes
 	Version    int          `json:"version"` // of the last map
 	Publishing bool         `json:"publishing"`
-	Machines   int          `json:"machines"`
+	NodeCount  int          `json:"nodeCount"`
 	Online     int          `json:"online"` // of those that are known
-	Known      int          `json:"known"`  // machines whose map is known
+	Known      int          `json:"known"`  // nodes whose map is known
 	UpToDate   int          `json:"upToDate"`
 	Alarms     []Alarm      `json:"alarms"`
 	Nodes      []NodeView   `json:"nodes"`
 	Links      []LinkView   `json:"links"`
 	Talks      []TalkView   `json:"talks"`
 	Routes     []Route      `json:"routes"`
-	Exits      []Exit       `json:"exits"`
+	ExitNodes  []ExitNode   `json:"exitNodes"`
 	Changes    []Change     `json:"changes"`
 	Reconnect  []string     `json:"reconnect"`
 	CutOff     []string     `json:"cutOff"`
@@ -86,12 +86,12 @@ type NodeView struct {
 	IPv4       string        `json:"ipv4"`
 	Settings   []Setting     `json:"settings"`
 	OldAddress string        `json:"oldAddress"` // kept beside the new one
-	Exit       domain.NodeID `json:"exit"`
+	ExitNode   domain.NodeID `json:"exitNode"`
 	Waiting    bool          `json:"waiting"` // for its owner to join
 	Invite     string        `json:"invite"`
 	InviteURL  string        `json:"inviteUrl"`
 	Expires    int64         `json:"expires"`
-	Code       string        `json:"code"`
+	JoinCode   string        `json:"joinCode"`
 }
 
 // Setting has Was when the published value is another.
@@ -137,7 +137,7 @@ type Route struct {
 	State  State         `json:"state"`
 }
 
-type Exit struct {
+type ExitNode struct {
 	Server domain.NodeID `json:"server"`
 	// Sites is empty where everything else leaves.
 	Sites []string `json:"sites"`
@@ -207,13 +207,13 @@ func NewView(m domain.CanvasReadModel, health domain.Health, now time.Time) View
 	last := m.Maps[0]
 	d := drawing{CanvasReadModel: m, comparison: compare(last.Network, m.Draft), health: health}
 	v := View{
-		Name: m.Name, Problem: health.Problem, Version: last.Version, Publishing: last.OnItsWay(health, now), Machines: len(d.old.Nodes),
+		Name: m.Name, Problem: health.Problem, Version: last.Version, Publishing: last.OnItsWay(health, now), NodeCount: len(d.old.Nodes),
 		Alarms: d.alarms(), Nodes: []NodeView{}, Links: []LinkView{}, Talks: []TalkView{}, Routes: d.routes(),
 		Changes: d.changes(), Reconnect: []string{}, CutOff: []string{}, MovedAway: len(m.Ahead.CutOff) > 0 && len(d.now.MovedFrom(d.old)) > 0,
 		Unsent: last.Unsent(health, now), CantBuild: cmp.Or(m.Broken, m.Ahead.Problem),
 		Maps: []MapSummary{}, CanUndo: m.CanUndo, CanRedo: m.CanRedo,
 	}
-	v.Exits = d.exits(v.Routes)
+	v.ExitNodes = d.exitNodes(v.Routes)
 	if m.Ahead.Unseen {
 		v.Changes = append(v.Changes, d.line(domain.Change{What: domain.SpecChange}))
 	}
@@ -255,7 +255,7 @@ func NewView(m domain.CanvasReadModel, health domain.Health, now time.Time) View
 	return v
 }
 
-// number is the map that a machine with a builder's version runs, 0 for one the app
+// number is the map that a node with a builder's version runs, 0 for one the app
 // doesn't have.
 func (d drawing) number(build uint64) int {
 	for _, m := range d.Maps {
@@ -300,7 +300,7 @@ func (d drawing) node(n domain.Node) NodeView {
 	v := NodeView{
 		ID: n.ID, Name: n.Name, Kind: n.Kind, Icon: n.Icon, X: d.Positions[n.ID].X, Y: d.Positions[n.ID].Y,
 		State: state(was != nil, now != nil, true), Has: d.number(d.health.Builds[n.ID]),
-		Hostname: n.Name, Settings: []Setting{}, Exit: d.now.ExitFor(n.ID), Waiting: n.Invite != nil,
+		Hostname: n.Name, Settings: []Setting{}, ExitNode: d.now.ExitNodeFor(n.ID), Waiting: n.Invite != nil,
 	}
 	v.UpToDate = v.Has == d.Maps[0].Version
 	if d.Name != "" {
@@ -310,10 +310,10 @@ func (d drawing) node(n domain.Node) NodeView {
 		v.IPv4 = n.IPv4.String()
 	}
 	if v.Waiting && n.Invite.URL != "" && d.now.Linked(n.ID) { // without a link there is nothing to join
-		v.Invite, v.InviteURL, v.Expires, v.Code = "ready", n.Invite.URL, millis(n.Invite.Expires), d.health.Codes[string(n.Invite.Place)]
+		v.Invite, v.InviteURL, v.Expires, v.JoinCode = "ready", n.Invite.URL, millis(n.Invite.Expires), d.health.Codes[string(n.Invite.Place)]
 		if n.Invite.Over {
 			v.Invite = "expired"
-		} else if v.Code != "" {
+		} else if v.JoinCode != "" {
 			v.Invite = "opened"
 		}
 	}
@@ -367,25 +367,25 @@ func (d drawing) says(n domain.Node, v NodeView) (network, overlay string) {
 		return both("waiting")
 	case v.State == New: // somebody wrote it in the spec
 		return both("new")
-	case n.Kind == domain.Device && v.Exit == "":
+	case n.Kind == domain.Device && v.ExitNode == "":
 		return "", "direct"
 	case n.Kind == domain.Device:
-		return "", "via " + d.now.Node(v.Exit).Name
+		return "", "via " + d.now.Node(v.ExitNode).Name
 	}
 	mine, all := 0, 0
 	for _, o := range d.now.Nodes {
 		if o.Kind == domain.Device && !o.Outside {
 			all++
 		}
-		if o.Exit == n.ID {
+		if o.ExitNode == n.ID {
 			mine++
 		}
 	}
 	switch {
 	case mine > 0:
-		return "", "exit for " + strconv.Itoa(mine)
+		return "", "exit node for " + strconv.Itoa(mine)
 	case len(d.now.SitesThrough(n.ID)) > 0:
-		return "", "exit for " + strconv.Itoa(all)
+		return "", "exit node for " + strconv.Itoa(all)
 	}
 	return "", "no traffic out"
 }
@@ -423,7 +423,7 @@ func (d drawing) link(l domain.Link) LinkView {
 func (d drawing) routes() []Route {
 	routes := []Route{}
 	for _, n := range d.all.Nodes {
-		exit, was := d.now.ExitFor(n.ID), d.old.ExitFor(n.ID)
+		exit, was := d.now.ExitNodeFor(n.ID), d.old.ExitNodeFor(n.ID)
 		if shown := cmp.Or(exit, was); shown != "" {
 			routes = append(routes, Route{Device: n.ID, Server: shown, State: state(was == shown, exit == shown, true)})
 		}
@@ -443,18 +443,18 @@ func (d drawing) routes() []Route {
 	return routes
 }
 
-// exits are the ends of the routes, two at a server that has both kinds.
-func (d drawing) exits(routes []Route) []Exit {
-	exits := []Exit{}
+// exitNodes are the ends of the routes, two at a server that has both kinds.
+func (d drawing) exitNodes(routes []Route) []ExitNode {
+	exits := []ExitNode{}
 	for _, r := range routes {
-		same := func(o Exit) bool { return o.Server == r.Server && (len(o.Sites) > 0) == r.Sites }
+		same := func(o ExitNode) bool { return o.Server == r.Server && (len(o.Sites) > 0) == r.Sites }
 		if i := slices.IndexFunc(exits, same); i >= 0 {
 			if !r.Sites && r.State != exits[i].State {
 				exits[i].State = Live // some of it was there and stays
 			}
 			continue
 		}
-		e := Exit{Server: r.Server, Sites: []string{}, State: r.State}
+		e := ExitNode{Server: r.Server, Sites: []string{}, State: r.State}
 		if r.Sites {
 			now, was := d.now.SitesThrough(r.Server), d.old.SitesThrough(r.Server)
 			e.State = state(len(was) > 0, len(now) > 0, domain.SameSites(now, was))

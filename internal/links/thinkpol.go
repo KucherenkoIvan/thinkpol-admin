@@ -74,7 +74,7 @@ func (s Space) Wait(ctx context.Context, c Change) error {
 	return err
 }
 
-func (s Space) waiting(ctx context.Context, server string) ([]*localapiv1.WaitingRequest, error) {
+func (s Space) waiting(ctx context.Context, server string) ([]*localapiv1.WaitingJoinRequest, error) {
 	ctx, cancel := context.WithTimeout(ctx, answerTime)
 	defer cancel()
 	r, err := s.ask(ctx, server, func(*localapiv1.WatchServersResponse) bool { return true })

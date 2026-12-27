@@ -32,7 +32,7 @@ build: ui/node_modules ## the page and the binary with it, into bin/
 test: ## all tests
 	go test ./...
 
-test-page: build ## what the owner does on the page, in the installed Chrome
+test-page: build ## what the admin does on the page, in the installed Chrome
 	go build -o bin/play ./internal/example/play
 	node --test ui/test/page.test.mjs
 

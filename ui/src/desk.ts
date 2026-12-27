@@ -17,7 +17,7 @@ export type Desk = {
 
 // Hands never change, so that taking them renders nothing.
 export type Hands = {
-  // act tells the owner a refusal; its answer is false then, or what was added.
+  // act tells the admin a refusal; its answer is false then, or what was added.
   act: (action: Action) => Promise<string | false>
   change: (next: (desk: Desk) => Partial<Desk>) => void
   open: (kind: OpenWindow['kind'], on: string, tab?: Tab) => void

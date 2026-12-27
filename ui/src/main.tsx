@@ -63,7 +63,7 @@ function App() {
     change(({ panel }) => (panel === 'publish' ? { panel: done && view.upToDate < view.known ? 'maps' : '' } : {}))
   }, [view, change])
 
-  // A refusal is said where the owner pressed or typed, until they go on.
+  // A refusal is said where the admin pressed or typed, until they go on.
   useEffect(() => {
     const press = (event: PointerEvent) => {
       lastTouched.current = { x: event.clientX + 12, y: event.clientY + 16 }

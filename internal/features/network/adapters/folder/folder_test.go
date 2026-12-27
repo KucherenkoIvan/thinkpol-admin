@@ -196,8 +196,8 @@ func TestAnEditChangesItsLinesOnly(t *testing.T) {
 		want []swap
 	}{
 		"address": {domain.SetAddress(relay, "203.0.113.1"), []swap{{"reality://198.51.100.7:443", "reality://203.0.113.1:443"}, {"udp://198.51.100.7:443", "udp://203.0.113.1:443"}}},
-		"order": {domain.RaiseTransport(domain.Between(nas, home), "reality"), []swap{{"  - {name: far, exit: relay}\n",
-			"  - {name: far, exit: relay}\n\nlinks:\n  - between: [nas, relay-home]\n    transports: [reality, udp]\n"}}},
+		"order": {domain.RaiseTransport(domain.Between(nas, home), "reality"), []swap{{"  - {name: far, exit_node: relay}\n",
+			"  - {name: far, exit_node: relay}\n\nlinks:\n  - between: [nas, relay-home]\n    transports: [reality, udp]\n"}}},
 		"exit":    {domain.SetExit(nas, relay), []swap{{"{name: nas, kind: device}", "{name: nas, kind: device, exit: far, chains: [home]}"}}},
 		"no exit": {domain.SetExit(laptop, ""), []swap{{"    kind: device\n", "    kind: device\n    tunnel: false\n"}}},
 		"site":    {domain.AddSite(home, "example.net"), []swap{{"  - default", "  - domain-suffix:example.net -> chain:home\n  - default"}}},
@@ -291,7 +291,7 @@ var kinds = strings.Replace(example.Spec, "rules:\n", "rules:\n  - cidr:203.0.11
 var picks = strings.NewReplacer(
 	"{name: desktop, kind: device}", "{name: desktop, kind: device, exits: [far]}",
 	"\nrules:\n", "\nlinks:\n  - {between: [laptop, relay], transports: [reality], fallback: [udp]}\n  - {between: [desktop, relay], transports: [udp], fallback: [reality]}\n"+
-		"  - {between: [relay-home, relay], transports: [reality], fallback: [udp], by_exit_interface: [reality]}\nrules:\n",
+		"  - {between: [relay-home, relay], transports: [reality], fallback: [udp], by_egress_interface: [reality]}\nrules:\n",
 ).Replace(example.Spec)
 
 // What the canvas doesn't show of them stays through its edits, until it goes with
@@ -317,7 +317,7 @@ func TestEditsKeepWhatAMemberMayPick(t *testing.T) {
 	}
 	o.do((*domain.Space).Undo)
 	o.do(domain.Do(domain.RaiseTransport(domain.Between(home, relay), "udp")))
-	kept("raised between servers", "transports: [udp, reality], by_exit_interface: [reality]}")
+	kept("raised between servers", "transports: [udp, reality], by_egress_interface: [reality]}")
 	o.do((*domain.Space).Undo)
 	// Nothing else sends the desktop there, so its link was the only way.
 	o.do(domain.Do(domain.RemoveSite(relay, "example.com")), domain.Do(domain.RemoveSite(relay, "example.org")))
@@ -337,7 +337,7 @@ func TestEditsKeepWhatAMemberMayPick(t *testing.T) {
 		t.Errorf("%s", o.text())
 	}
 	// The canvas shows neither, so it says that the draft has more.
-	for _, edit := range []*strings.Replacer{strings.NewReplacer("exits: [far]", "exits: [home]"), strings.NewReplacer("[reality], fallback: [udp]", "[reality, udp]"), strings.NewReplacer(", by_exit_interface: [reality]", "")} {
+	for _, edit := range []*strings.Replacer{strings.NewReplacer("exits: [far]", "exits: [home]"), strings.NewReplacer("[reality], fallback: [udp]", "[reality, udp]"), strings.NewReplacer(", by_egress_interface: [reality]", "")} {
 		o.write(edit.Replace(picks))
 		if v := o.view(); !o.unseen() || v.CantBuild != "" {
 			t.Errorf("%q, %q", v.CantBuild, o.lines())
@@ -349,7 +349,7 @@ func TestARuleOfAnotherKind(t *testing.T) {
 	o := newOwner(t, kinds)
 	home, relay := o.id("relay-home"), o.id("relay")
 	sites := map[domain.NodeID][]string{}
-	for _, e := range o.view().Exits {
+	for _, e := range o.view().ExitNodes {
 		sites[e.Server] = append(sites[e.Server], e.Sites...)
 	}
 	if want := (map[domain.NodeID][]string{relay: {"cidr:203.0.113.0/24", "example.com", "example.org"}, home: {"domain:www.example.net"}}); !reflect.DeepEqual(sites, want) {
@@ -421,7 +421,7 @@ func TestADeviceWhoseExitGoesTakesTheSpaces(t *testing.T) {
 	spec = strings.Replace(spec, "  - [nas, relay-home]\n", "", 1)
 	o := newOwner(t, spec)
 	nas, home, relay := o.id("nas"), o.id("relay-home"), o.id("relay")
-	exit := func() domain.NodeID { return o.node(nas).Exit }
+	exit := func() domain.NodeID { return o.node(nas).ExitNode }
 	o.do(domain.Do(domain.Remove(relay)))
 	if exit() != home || strings.Contains(o.text(), "tunnel: false") || o.view().CantBuild != "" {
 		t.Errorf("%q, %s\n%s", exit(), o.view().CantBuild, o.text())
@@ -431,7 +431,7 @@ func TestADeviceWhoseExitGoesTakesTheSpaces(t *testing.T) {
 		t.Errorf("%q\n%s", exit(), o.text())
 	}
 	o.do(domain.Do(domain.Remove(home))) // the space's own
-	if desktop := o.node(o.id("desktop")); exit() != relay || desktop.Exit != "" {
+	if desktop := o.node(o.id("desktop")); exit() != relay || desktop.ExitNode != "" {
 		t.Errorf("%q, %+v", exit(), desktop)
 	}
 	o.do((*domain.Space).TakeAllBack)

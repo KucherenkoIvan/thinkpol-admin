@@ -327,7 +327,7 @@ func TestPlanNeedsEveryNodesKeys(t *testing.T) {
 
 func TestReferenceIsTheFormat(t *testing.T) {
 	// Every field the parser knows appears in the reference spec.
-	for _, field := range []string{"space:", "ipv4:", "ipv6:", "stun:", "nostr:", "lists:", "file:", "nodes:", "name:", "kind:", "endpoints:", "listen:", "reality:", "target:", "server_names:", "ingress:", "relay:", "egress:", "paths:", "rules:", "chains: [", "chains:", "exit:", "exits:", "links:", "between:", "transports:", "fallback:", "by_exit_interface:", "presets:", "domestic:", "chain:"} {
+	for _, field := range []string{"space:", "ipv4:", "ipv6:", "stun:", "nostr:", "lists:", "file:", "nodes:", "name:", "kind:", "endpoints:", "listen:", "reality:", "target:", "server_names:", "ingress:", "relay:", "egress:", "paths:", "rules:", "chains: [", "chains:", "exit:", "exits:", "links:", "between:", "transports:", "fallback:", "by_egress_interface:", "presets:", "domestic:", "chain:"} {
 		if !bytes.Contains([]byte(Reference), []byte("\n"+field)) && !bytes.Contains([]byte(Reference), []byte(" "+field)) {
 			t.Errorf("reference spec lacks %s", field)
 		}
@@ -491,10 +491,10 @@ paths:
 rules:
   - default -> chain:out
 chains:
-  - {name: out, exit: s}
+  - {name: out, exit_node: s}
 `
 	f := newFixture(t, "spec.yaml", []byte(spec), nil)
-	if _, _, err := Plan(f.spec, f.keys, 1, nil); err == nil || !strings.Contains(err.Error(), "b: no path to s, the exit of chain out") {
+	if _, _, err := Plan(f.spec, f.keys, 1, nil); err == nil || !strings.Contains(err.Error(), "b: no path to s, the exit node of chain out") {
 		t.Fatalf("err %v", err)
 	}
 }
@@ -518,7 +518,7 @@ rules:
   - geoip:ru -> direct
   - default -> chain:out
 chains:
-  - {name: out, exit: s}
+  - {name: out, exit_node: s}
 `
 	f := newFixture(t, "spec.yaml", []byte(spec), nil)
 	if _, _, err := Plan(f.spec, f.keys, 1, nil); err == nil || !strings.Contains(err.Error(), "b: rule geoip:ru -> direct needs the list") {
@@ -898,9 +898,9 @@ rules:
   - cidr:203.0.113.0/24 -> chain:de
   - default -> direct
 chains:
-  - {name: nl, exit: nl}
-  - {name: de, exit: de}
-  - {name: us, exit: us}
+  - {name: nl, exit_node: nl}
+  - {name: de, exit_node: de}
+  - {name: us, exit_node: us}
 presets:
   chain: nl
 `
@@ -993,19 +993,19 @@ links:
 	}
 }
 
-// A transport by the exit interface is marked in the map of the server that dials, and
+// A transport by the egress interface is marked in the map of the server that dials, and
 // only a map that has one needs a newer reader. One that the link has off stays off.
 func TestATransportByTheExitInterface(t *testing.T) {
 	spec := strings.NewReplacer("relay: true}", "relay: true, link_mtu: 1300}", "address: '192.0.2.2:443'", "address: '192.0.2.2:80'").Replace(twoServers)
 	for order, want := range map[string]string{
-		"transports: [reality, udp], by_exit_interface: [reality]":      "reality true, udp false",
-		"transports: [udp], by_exit_interface: [reality, udp]":          "udp true",
-		"transports: [udp], fallback: [reality], by_exit_interface: []": "udp false, reality false",
+		"transports: [reality, udp], by_egress_interface: [reality]":      "reality true, udp false",
+		"transports: [udp], by_egress_interface: [reality, udp]":          "udp true",
+		"transports: [udp], fallback: [reality], by_egress_interface: []": "udp false, reality false",
 	} {
 		_, sections, _ := newFixture(t, "spec.yaml", []byte(spec+"  - {between: [b, a], "+order+"}\n"), nil).sections(t, 1)
 		var got []string
 		for _, e := range sections["a"].Links[0].Endpoints {
-			got = append(got, fmt.Sprint(e.Transport, " ", e.ByExitInterface))
+			got = append(got, fmt.Sprint(e.Transport, " ", e.ByEgressInterface))
 		}
 		if got := strings.Join(got, ", "); got != want {
 			t.Errorf("%s: %s, want %s", order, got, want)

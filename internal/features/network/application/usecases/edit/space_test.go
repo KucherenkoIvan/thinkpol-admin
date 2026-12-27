@@ -28,7 +28,7 @@ func small() *Space {
 		return n
 	}
 	device := func(id string) Node {
-		return Node{ID: NodeID(id), Name: id, Kind: Device, Icon: "laptop", Exit: "relay-home"}
+		return Node{ID: NodeID(id), Name: id, Kind: Device, Icon: "laptop", ExitNode: "relay-home"}
 	}
 	n := Network{
 		Nodes: []Node{device("laptop"), device("desktop"), device("nas"), server("relay-home", "192.0.2.10"), server("relay", "198.51.100.7")},
@@ -129,7 +129,7 @@ func add(t *testing.T, s *Space) NodeID {
 	return id
 }
 
-// lines are the list of changes as the owner reads it.
+// lines are the list of changes as the admin reads it.
 func lines(s *Space) []string {
 	all := []string{}
 	for _, c := range view(s).Changes {
@@ -208,7 +208,7 @@ func TestEveryChangeIsListedAndCanBeTakenBack(t *testing.T) {
 func TestRefusals(t *testing.T) {
 	edits := map[string][]Edit{
 		"a name is lowercase letters, digits and dashes": {Rename("nas", ""), Rename("nas", "My NAS"), Rename("nas", "-a"), Rename("nas", strings.Repeat("a", 64))},
-		"there would be two machines named relay":        {Rename("nas", "relay")},
+		"there would be two nodes named relay":           {Rename("nas", "relay")},
 		"an address is an IP address":                    {SetAddress("relay", ""), SetAddress("relay", "example.com"), SetAddress("relay", "0.0.0.0"), SetAddress("relay", "fe80::1%en0"), SetAddress("relay", "::ffff:192.0.2.1")},
 		"a port is 1 to 65535":                           {SetPort("relay", "0"), SetPort("relay", "65536"), SetPort("relay", "-1"), SetPort("relay", "https")},
 		"a site is a name like example.com":              {AddSite("relay", "https://example.com"), AddSite("relay", "a b.com"), AddSite("relay", "")},
@@ -398,8 +398,8 @@ func whole(t *testing.T, n Network) {
 		ids[o.ID], names[o.Name] = o.Kind, true
 	}
 	for _, o := range n.Nodes {
-		if ids[o.Exit] != Server {
-			t.Fatalf("%s leaves from %s", o.Name, o.Exit)
+		if ids[o.ExitNode] != Server {
+			t.Fatalf("%s leaves from %s", o.Name, o.ExitNode)
 		}
 	}
 	sites := map[string]bool{}
@@ -423,24 +423,24 @@ func whole(t *testing.T, n Network) {
 
 func TestWhereTrafficLeaves(t *testing.T) {
 	s := small()
-	for id, want := range map[NodeID]string{"nas": "via relay-home", "relay-home": "exit for 3", "relay": "exit for 3"} {
+	for id, want := range map[NodeID]string{"nas": "via relay-home", "relay-home": "exit node for 3", "relay": "exit node for 3"} {
 		if got := node(t, s, Health{}, id).Overlay; got != want {
 			t.Errorf("%s: %q", id, got)
 		}
 	}
 	do(t, s, Do(SetExit("nas", "relay")), Do(SetExit("laptop", "")), Do(RemoveSite("relay", "example.org")))
-	for id, want := range map[NodeID]string{"nas": "via relay", "laptop": "direct", "relay-home": "exit for 1", "relay": "exit for 1"} {
+	for id, want := range map[NodeID]string{"nas": "via relay", "laptop": "direct", "relay-home": "exit node for 1", "relay": "exit node for 1"} {
 		if got := node(t, s, Health{}, id).Overlay; got != want {
 			t.Errorf("%s: %q", id, got)
 		}
 	}
 	v := view(s)
-	want := []edit.Exit{
+	want := []edit.ExitNode{
 		{Server: "relay-home", Sites: []string{}, State: edit.Live}, {Server: "relay", Sites: []string{}, State: edit.New},
 		{Server: "relay", Sites: []string{"example.com"}, State: edit.Changed},
 	}
-	if !reflect.DeepEqual(v.Exits, want) {
-		t.Errorf("%+v", v.Exits)
+	if !reflect.DeepEqual(v.ExitNodes, want) {
+		t.Errorf("%+v", v.ExitNodes)
 	}
 	for _, r := range v.Routes {
 		if r.Device == "laptop" && !r.Sites && r.State != edit.Gone || r.Device == "nas" && !r.Sites && r.State != edit.New {
@@ -489,13 +489,13 @@ func TestADeviceJoins(t *testing.T) {
 		t.Error(err)
 	}
 	h.Codes["abc"] = "123 456"
-	if n := node(t, s, h, id); n.Code != "123 456" || n.Invite != "opened" {
+	if n := node(t, s, h, id); n.JoinCode != "123 456" || n.Invite != "opened" {
 		t.Fatalf("%+v", n)
 	}
 	do(t, s, Do(SetExit(id, "relay")))
 	for _, back := range []Action{(*Space).TakeAllBack, func(s *Space) error { return s.Restore(1) }} {
 		do(t, s, back)
-		if n := node(t, s, h, id); !n.Waiting || n.Exit != "relay" || n.Invite != "opened" {
+		if n := node(t, s, h, id); !n.Waiting || n.ExitNode != "relay" || n.Invite != "opened" {
 			t.Errorf("%+v", n)
 		}
 	}
@@ -701,7 +701,7 @@ func TestWhatChangesTheSpaceIsAnEvent(t *testing.T) {
 func TestOnlyWhatThisMachineKnowsIsShown(t *testing.T) {
 	s := small()
 	v := edit.NewView(canvas(s), Health{Problem: "thinkpol is off"}, now)
-	if v.Machines != 5 || v.Known+v.Online+v.UpToDate+len(v.Alarms) != 0 || v.Problem == "" {
+	if v.NodeCount != 5 || v.Known+v.Online+v.UpToDate+len(v.Alarms) != 0 || v.Problem == "" {
 		t.Errorf("%+v", v)
 	}
 	mine, other := Between("laptop", "relay"), Between("laptop", "relay-home")

@@ -5,7 +5,7 @@ export type View = {
   problem: string
   version: number
   publishing: boolean
-  machines: number
+  nodeCount: number
   online: number
   known: number
   upToDate: number
@@ -14,7 +14,7 @@ export type View = {
   links: LinkView[]
   talks: TalkView[]
   routes: Route[]
-  exits: Exit[]
+  exitNodes: ExitNode[]
   changes: Change[]
   reconnect: string[]
   cutOff: string[]
@@ -50,12 +50,12 @@ export type NodeView = {
   ipv4: string
   settings: Setting[]
   oldAddress: string
-  exit: string
+  exitNode: string
   waiting: boolean
   invite: string
   inviteUrl: string
   expires: number
-  code: string
+  joinCode: string
 }
 
 export type Setting = {
@@ -98,7 +98,7 @@ export type Route = {
   state: string
 }
 
-export type Exit = {
+export type ExitNode = {
   server: string
   sites: string[]
   state: string

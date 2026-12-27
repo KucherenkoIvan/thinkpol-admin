@@ -65,7 +65,7 @@ func (h *Handlers) Act(c *gin.Context) {
 	c.JSON(http.StatusOK, ActionResponse{Added: string(added)})
 }
 
-// Pulls is asked as the owner begins to pull a line.
+// Pulls is asked as the admin begins to pull a line.
 func (h *Handlers) Pulls(c *gin.Context) {
 	pulls, err := h.queries.Pulls(c.Request.Context(), domain.Layer(c.Param("layer")), domain.NodeID(c.Param("from")))
 	if err != nil {

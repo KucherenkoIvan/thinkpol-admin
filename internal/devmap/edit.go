@@ -86,12 +86,12 @@ func (s *Spec) pathText(nodes []int, first ...string) string {
 func (s *Spec) chainTo(server string) string {
 	exit, name := s.node(server), server
 	for _, ch := range s.Chains {
-		if ch.Exit == exit && ch.Name == s.DefaultChain() {
+		if ch.ExitNode == exit && ch.Name == s.DefaultChain() {
 			return ch.Name
 		}
 	}
 	for _, ch := range s.Chains {
-		if ch.Exit == exit {
+		if ch.ExitNode == exit {
 			return ch.Name
 		}
 		if ch.Name == name {
@@ -104,7 +104,7 @@ func (s *Spec) chainTo(server string) string {
 func (s *Spec) addChain(t *specText, server string) {
 	name := s.chainTo(server)
 	if !slices.ContainsFunc(s.Chains, func(ch Chain) bool { return ch.Name == name }) {
-		t.insert(len(s.Chains), []string{"name: " + name, "exit: " + server}, "chains")
+		t.insert(len(s.Chains), []string{"name: " + name, "exit_node: " + server}, "chains")
 	}
 }
 
@@ -117,8 +117,8 @@ func (s *Spec) Rename(was, now string) (*Spec, error) {
 			t.replaceNames(was, now, "links", i, "between")
 		}
 		for i, ch := range s.Chains {
-			if ch.Exit == node {
-				t.set(now, "chains", i, "exit")
+			if ch.ExitNode == node {
+				t.set(now, "chains", i, "exit_node")
 			}
 		}
 	})
@@ -129,7 +129,7 @@ func (s *Spec) Rename(was, now string) (*Spec, error) {
 func (s *Spec) Remove(name string) (*Spec, error) {
 	node := s.node(name)
 	goes := func(chain string) bool {
-		return slices.ContainsFunc(s.Chains, func(ch Chain) bool { return ch.Name == chain && ch.Exit == node })
+		return slices.ContainsFunc(s.Chains, func(ch Chain) bool { return ch.Name == chain && ch.ExitNode == node })
 	}
 	for _, r := range s.Rules {
 		if goes(r.Action.Chain) && SiteOf(r) == "" && r.Match.Kind != netmap.MatchDefault {
@@ -168,7 +168,7 @@ func (s *Spec) Remove(name string) (*Spec, error) {
 			}
 		}
 		for i, ch := range slices.Backward(s.Chains) {
-			if ch.Exit == node {
+			if ch.ExitNode == node {
 				t.remove("chains", i)
 			}
 		}
@@ -400,12 +400,12 @@ func (s *Spec) alone(node int) bool {
 	return !slices.ContainsFunc(s.Paths, func(p Path) bool { return slices.Contains(p.Nodes, node) })
 }
 
-// KeepLinks has the devices keep their paths to linked servers whose exit they have
+// KeepLinks has the devices keep their paths to linked exit nodes they have
 // no use for, which the map leaves out otherwise (withNeededPaths): in it an exit
 // can be changed without cutting the device off, and thinkpol answers only about
 // servers that this machine has a path to. A path that the live map leaves out
 // already stays so. names are the live spec's for the nodes here. A chain that a
-// device has no path to the exit of any more goes, also from those its member may
+// device has no path to the exit node of any more goes, also from those its member may
 // pick: no map could be built.
 func (s *Spec) KeepLinks(live *Spec, names map[string]string) (*Spec, error) {
 	bare := *s
@@ -422,24 +422,24 @@ func (s *Spec) KeepLinks(live *Spec, names map[string]string) (*Spec, error) {
 		was := live.node(names[n.Name])
 		var keep, now, seen []string
 		for c, ch := range s.Chains {
-			exit := s.Nodes[ch.Exit].Name
+			exit := s.Nodes[ch.ExitNode].Name
 			has := slices.Contains(n.Chains, c)
 			if has {
 				now = append(now, ch.Name)
 			}
-			used := n.TunnelOff || slices.ContainsFunc(bare.chainsOf(bare.Nodes[i]), func(o Chain) bool { return o.Exit == ch.Exit })
-			dropped := !used && !slices.Contains(seen, exit) && s.linked(i, ch.Exit)
+			used := n.TunnelOff || slices.ContainsFunc(bare.chainsOf(bare.Nodes[i]), func(o Chain) bool { return o.ExitNode == ch.ExitNode })
+			dropped := !used && !slices.Contains(seen, exit) && s.linked(i, ch.ExitNode)
 			if there := live.node(names[exit]); dropped && was >= 0 && there >= 0 {
 				dropped = !live.pathTo(was, there) || liveMapped.pathTo(was, there)
 			}
 			seen = append(seen, exit)
-			if s.pathTo(i, ch.Exit) && (has || dropped) {
+			if s.pathTo(i, ch.ExitNode) && (has || dropped) {
 				keep = append(keep, ch.Name)
 			}
 		}
 		var err error
 		for j, c := range slices.Backward(n.Exits) {
-			if n.TunnelOff || s.pathTo(i, s.Chains[c].Exit) {
+			if n.TunnelOff || s.pathTo(i, s.Chains[c].ExitNode) {
 				continue
 			}
 			if out, err = out.edit(func(t *specText) { t.remove("nodes", i, "exits", j) }); err != nil {
@@ -540,8 +540,8 @@ func (s *Spec) SetTalk(device, other string, on bool) (*Spec, error) {
 	}
 	out, err := s.edit(func(t *specText) {
 		for _, i := range []int{a, b} {
-			if s.Nodes[i].OverlayOff {
-				t.remove("nodes", i, "overlay")
+			if s.Nodes[i].LANOff {
+				t.remove("nodes", i, "lan")
 			}
 		}
 	})
@@ -574,7 +574,7 @@ func (s *Spec) SetTransports(node, other string, order []string) (*Spec, error) 
 	}
 	list := func(names []string) string { return "[" + strings.Join(names, ", ") + "]" }
 	return s.edit(func(t *specText) {
-		switch usual := regular == len(order) && len(was.ByExitInterface) == 0 && slices.Equal(order, s.Nodes[link.To].transports()); {
+		switch usual := regular == len(order) && len(was.ByEgressInterface) == 0 && slices.Equal(order, s.Nodes[link.To].transports()); {
 		case usual && at >= 0:
 			t.remove("links", at)
 		case usual:

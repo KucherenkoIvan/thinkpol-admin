@@ -9,14 +9,14 @@ export function TopBar({ view, desk, connected }: { view: View; desk: Desk; conn
   const { change } = useHands()
   const toggle = (panel: Desk['panel']) =>
     change((now) => ({ panel: now.panel === panel ? '' : panel, windows: [], selected: '' }))
-  const { online, machines, upToDate, publishing, changes } = view
+  const { online, nodeCount, upToDate, publishing, changes } = view
   const wrong = connected ? view.problem : 'disconnected'
   return (
     <header className="top">
       <div>
         <h1>{view.name}</h1>
         <span role="status" className={cx(wrong && 'trouble')}>
-          {wrong || `${online === machines ? 'all ' : ''}${online} online`}
+          {wrong || `${online === nodeCount ? 'all ' : ''}${online} online`}
         </span>
       </div>
       <div className="layers" role="group" aria-label="Layer">
