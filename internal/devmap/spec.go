@@ -32,7 +32,7 @@ type Spec struct {
 	// Both are invalid when the spec leaves them to the space's own.
 	IPv4Network netip.Prefix
 	IPv6Network netip.Prefix
-	// SpaceName makes the zones of the overlay names devices resolve
+	// SpaceName makes the zones of the overlay names nodes resolve
 	// (netmap.Zones); empty: no names in the map.
 	SpaceName string
 	// STUN (host:port) and Nostr (wss://…) are servers outside the space that help its
@@ -41,7 +41,7 @@ type Spec struct {
 	outside     netmap.Outside // their addresses, once looked up
 	Nodes       []Node
 	Paths       []Path
-	// Rules and Presets go into every device's section, each with the chains
+	// Rules and Presets go into the section of every node with tunnel on, each with the chains
 	// it needs (chainsOf).
 	Rules   []netmap.Rule
 	Chains  []Chain
@@ -57,17 +57,17 @@ type Spec struct {
 type Order struct {
 	Between    [2]int
 	Transports []string
-	// Fallback come after Transports; a device's member can't put them first.
+	// Fallback come after Transports; a member can't put them first.
 	Fallback []string
 	Pos      Pos
-	// ByEgressInterface are those that the dialing server sends out by its
-	// server.egress.interface; one that is off keeps its place here.
+	// ByEgressInterface are those that the dialing node sends out by its
+	// egress.interface; one that is off keeps its place here.
 	ByEgressInterface []string
 }
 
 type Chain struct {
 	Name string
-	// ExitNode is an index into Spec.Nodes: a server with egress on.
+	// ExitNode is an index into Spec.Nodes: one with egress on.
 	ExitNode int
 	Pos      Pos
 }
@@ -83,28 +83,22 @@ type List struct {
 
 type Node struct {
 	Name string
-	Kind netmap.NodeKind
+	netmap.Switches
 	// IPv4 and IPv6 are invalid when Plan assigns them.
 	IPv4, IPv6 netip.Addr
 	Endpoints  []Address
 	// Listeners are as written, or derived from Endpoints.
 	Listeners []Address
-	// Reality is set exactly when the server has reality endpoints.
+	// Reality is set exactly when the node has reality endpoints.
 	Reality *Reality
-	// Ingress lets devices dial this server; Relay lets it sit inside a path;
-	// Egress lets internet traffic leave from it.
-	Ingress, Relay, Egress bool
 	// Lists are indexes into Spec.Lists.
 	Lists []int
-	// Chains are indexes into Spec.Chains: those a device gets besides the
-	// ones the space's rules and presets use.
+	// Chains are indexes into Spec.Chains: those the node gets besides the
+	// ones the space's rules and presets use, while its tunnel is on.
 	Chains []int
-	// Exits are indexes into Spec.Chains: those that a device's member may pick
-	// besides its usual exit.
+	// Exits are indexes into Spec.Chains: those that the member may pick
+	// besides the usual exit.
 	Exits []int
-	// LANOff: no other device has a path to this one. TunnelOff: it gets no
-	// rules, chains and presets.
-	LANOff, TunnelOff bool
 	// Exit is the chain that stands in for the default rule's and the presets';
 	// empty: theirs.
 	Exit string
@@ -115,11 +109,14 @@ type Node struct {
 	Pos     Pos
 }
 
-func (n Node) settings() *netmap.NodeSettings {
-	return &netmap.NodeSettings{Kind: n.Kind, AllowIngress: n.Ingress, AllowRelay: n.Relay, AllowEgress: n.Egress}
+// RunsClosedOff goes by what the space has the node do: whether it really runs closed
+// off, only its config.json says. A node with every switch off may be either, and is
+// taken for a member's machine whose member turned LAN and tunnel off.
+func (n Node) RunsClosedOff() bool {
+	return !n.LANOrTunnel() && (n.Ingress || n.Relay || n.Egress || len(n.Listeners) > 0)
 }
 
-// Reality is what a server's reality listeners imitate. Target is the
+// Reality is what a node's reality listeners imitate. Target is the
 // camouflage site; dialers ask for the first server name.
 type Reality struct {
 	Target      netip.AddrPort
@@ -151,7 +148,7 @@ type Path struct {
 	Nodes []int
 	Hops  []Pos
 	Pos   Pos
-	// Fastest: the first node, a device, picks the fastest second one.
+	// Fastest: the first node picks the fastest second one.
 	Fastest bool
 }
 
@@ -298,7 +295,6 @@ func (l *rawList) UnmarshalYAML(node ast.Node) error {
 type rawNode struct {
 	pos       Pos
 	Name      scalar       `yaml:"name"`
-	Kind      scalar       `yaml:"kind"`
 	IPv4      scalar       `yaml:"ipv4"`
 	IPv6      scalar       `yaml:"ipv6"`
 	Endpoints []rawAddress `yaml:"endpoints"`
@@ -559,22 +555,12 @@ func (c *checker) rules(s *Spec, raw *rawSpec, byName, listByName map[string]int
 	chains := c.chains(s, raw.Chains, byName)
 	for i, rn := range raw.Nodes {
 		n := &s.Nodes[i]
-		if len(rn.Chains) > 0 && n.Kind == netmap.NodeServer {
-			c.errorf(rn.Chains[0].pos, "%s: a server has no chains setting: it is a device's", n.Name)
-			continue
-		}
-		if len(rn.Exits) > 0 && n.Kind == netmap.NodeServer {
-			c.errorf(rn.Exits[0].pos, "%s: a server has no exits setting: it is a device's", n.Name)
-			continue
-		}
 		n.Exits = c.nodeRefs(n.Name, "chain", rn.Exits, chains)
 		n.Chains = c.nodeRefs(n.Name, "chain", rn.Chains, chains)
 		if v := rn.Exit; v.set() {
 			switch name, ok := c.value(v); {
 			case !ok:
-			case n.Kind == netmap.NodeServer:
-				c.errorf(v.pos, "%s: a server has no exit setting: it is a device's", n.Name)
-			case n.TunnelOff:
+			case !n.Tunnel:
 				c.errorf(v.pos, "%s: an exit with tunnel: false", n.Name)
 			case !hasKey(chains, name):
 				c.errorf(v.pos, "%s: unknown chain %q (declare it under chains)", n.Name, name)
@@ -630,14 +616,14 @@ func (c *checker) chains(s *Spec, raw []rawChain, byName map[string]int) map[str
 		i, known := byName[exit]
 		switch {
 		case !rc.ExitNode.set():
-			c.errorf(rc.pos, "chain %s: exit_node is missing (a server with egress: true)", name)
+			c.errorf(rc.pos, "chain %s: exit_node is missing (a node with egress: true)", name)
 			exitOK = false
 		case !exitOK:
 		case !known:
 			c.errorf(rc.ExitNode.pos, "chain %s: unknown node %q", name, exit)
 			exitOK = false
-		case !s.Nodes[i].settings().MayEndAChain():
-			c.errorf(rc.ExitNode.pos, "chain %s: %s is not a server with egress: true", name, exit)
+		case !s.Nodes[i].Egress:
+			c.errorf(rc.ExitNode.pos, "chain %s: %s has egress off", name, exit)
 			exitOK = false
 		}
 		if nameOK {
@@ -709,14 +695,9 @@ func (c *checker) node(s *Spec, rn rawNode, ipv4s, ipv6s map[netip.Addr]string) 
 	n := Node{Pos: rn.pos}
 	var label string
 	n.Name, label = c.nodeName(rn)
-	n.Kind = c.nodeKind(label, rn)
+	n.Switches = c.switches(label, rn)
 	n.IPv4 = c.nodeIPv4(s, label, rn.IPv4, ipv4s)
 	n.IPv6 = c.nodeIPv6(s, label, rn.IPv6, ipv6s)
-	n.Ingress = c.setting(label, "ingress", rn.Ingress, n.Kind)
-	n.Relay = c.setting(label, "relay", rn.Relay, n.Kind)
-	n.Egress = c.setting(label, "egress", rn.Egress, n.Kind)
-	n.LANOff = c.switchedOff(label, "lan", rn.LAN, n.Kind)
-	n.TunnelOff = c.switchedOff(label, "tunnel", rn.Tunnel, n.Kind)
 	n.LinkMTU = c.linkMTU(label, rn.LinkMTU)
 	c.nodeAddresses(&n, label, rn)
 	n.Reality = c.nodeReality(n, label, rn)
@@ -795,19 +776,26 @@ func (c *checker) nodeName(rn rawNode) (name, label string) {
 	return name, label
 }
 
-func (c *checker) nodeKind(label string, rn rawNode) netmap.NodeKind {
-	switch kind, ok := c.value(rn.Kind); {
-	case !rn.Kind.set():
-		c.errorf(rn.pos, "%s: kind is missing (server or device)", label)
-	case !ok:
-	case kind == "server":
-		return netmap.NodeServer
-	case kind == "device":
-		return netmap.NodeDevice
-	default:
-		c.errorf(rn.Kind.pos, "%s: kind %q is neither server nor device", label, kind)
+// switches refuses what no node can run yet. Unwritten, LAN and tunnel are on and the
+// others off, as on a member's machine.
+func (c *checker) switches(label string, rn rawNode) netmap.Switches {
+	n := netmap.Switches{
+		Ingress: c.trueOrFalse(label, "ingress", rn.Ingress, false),
+		Relay:   c.trueOrFalse(label, "relay", rn.Relay, false),
+		Egress:  c.trueOrFalse(label, "egress", rn.Egress, false),
+		LAN:     c.trueOrFalse(label, "lan", rn.LAN, true),
+		Tunnel:  c.trueOrFalse(label, "tunnel", rn.Tunnel, true),
 	}
-	return 0
+	for _, s := range []struct {
+		on   bool
+		what string
+		at   Pos
+	}{{n.Relay, "relay", rn.Relay.pos}, {n.Egress, "egress", rn.Egress.pos}} {
+		if s.on && n.LANOrTunnel() {
+			c.errorf(s.at, "%s: %s needs a node that runs closed off, so with lan: false and tunnel: false", label, s.what)
+		}
+	}
+	return n
 }
 
 func (c *checker) nodeIPv4(s *Spec, label string, v scalar, ipv4s map[netip.Addr]string) netip.Addr {
@@ -863,14 +851,14 @@ func (c *checker) nodeIPv6(s *Spec, label string, v scalar, ipv6s map[netip.Addr
 // nodeAddresses derives listeners not given from the endpoints; given ones must
 // cover every endpoint's transport and address family.
 func (c *checker) nodeAddresses(n *Node, label string, rn rawNode) {
-	if n.Kind == netmap.NodeDevice && (rn.Endpoints != nil || rn.Listen != nil) {
+	if n.LANOrTunnel() && (rn.Endpoints != nil || rn.Listen != nil) {
 		at := rn.pos
 		if len(rn.Endpoints) > 0 {
 			at = rn.Endpoints[0].pos
 		} else if len(rn.Listen) > 0 {
 			at = rn.Listen[0].pos
 		}
-		c.errorf(at, "%s: a device has no endpoints or listeners: it dials servers", label)
+		c.errorf(at, "%s: ingress by udp, reality or a plugin needs a node that runs closed off, so without endpoints and listen, or with lan: false and tunnel: false (p2p in links works beside those)", label)
 		return
 	}
 	n.Endpoints = c.addresses(label, "endpoint", rn.Endpoints, true)
@@ -908,36 +896,15 @@ func (c *checker) linkMTU(label string, v scalar) int {
 	return mtu
 }
 
-// setting is a server's, off unless written.
-func (c *checker) setting(label, what string, v scalar, kind netmap.NodeKind) bool {
-	text, ok := c.trueOrFalse(label, what, v)
-	if ok && kind == netmap.NodeDevice {
-		c.errorf(v.pos, "%s: a device has no %s setting: it is a server's", label, what)
-		return false
-	}
-	return text == "true"
-}
-
-// switchedOff is a device's, on unless written.
-func (c *checker) switchedOff(label, what string, v scalar, kind netmap.NodeKind) bool {
-	text, ok := c.trueOrFalse(label, what, v)
-	if ok && kind == netmap.NodeServer {
-		c.errorf(v.pos, "%s: a server has no %s setting: it is a device's", label, what)
-		return false
-	}
-	return text == "false"
-}
-
-func (c *checker) trueOrFalse(label, what string, v scalar) (string, bool) {
+func (c *checker) trueOrFalse(label, what string, v scalar, unwritten bool) bool {
 	if !v.set() {
-		return "", false
+		return unwritten
 	}
 	text, ok := c.value(v)
 	if ok && text != "true" && text != "false" {
 		c.errorf(v.pos, "%s: %s %q is neither true nor false", label, what, text)
-		ok = false
 	}
-	return text, ok
+	return text == "true"
 }
 
 func is6(a Address) bool { return a.AddrPort.Addr().Is6() }
@@ -1098,8 +1065,8 @@ func (c *checker) orders(s *Spec, raw []rawOrder, byName map[string]int) {
 			for _, v := range list.raw {
 				switch name, ok := c.value(v); {
 				case !ok:
-				case name == linksettings.P2P && s.Nodes[links[i].From].Kind != netmap.NodeDevice:
-					c.errorf(v.pos, "links: p2p is only for a link of a device")
+				case name == linksettings.P2P && s.Nodes[links[i].From].RunsClosedOff():
+					c.errorf(v.pos, "links: %s dials, and one that runs closed off doesn't by p2p", s.Nodes[links[i].From].Name)
 				case name != linksettings.P2P && !slices.Contains(dialed.transports(), name):
 					c.errorf(v.pos, "links: %s has no %s endpoint", dialed.Name, name)
 				case slices.Contains(o.all(), name):
@@ -1126,8 +1093,8 @@ func (c *checker) byEgressInterface(s *Spec, l Link, o *Order, raw []scalar) {
 		}
 		at := slices.IndexFunc(dialed.Endpoints, func(a Address) bool { return a.Transport == name })
 		switch {
-		case from.Kind != netmap.NodeServer:
-			c.errorf(v.pos, "links: %s dials, and only a server has an egress interface", from.Name)
+		case !from.RunsClosedOff():
+			c.errorf(v.pos, "links: %s dials, and only a node that runs closed off has an egress interface", from.Name)
 		case at < 0:
 			c.errorf(v.pos, "links: %s has no %s endpoint", dialed.Name, name)
 		case name != linksettings.UDP && name != linksettings.Reality:
@@ -1140,7 +1107,7 @@ func (c *checker) byEgressInterface(s *Spec, l Link, o *Order, raw []scalar) {
 			o.ByEgressInterface = append(o.ByEgressInterface, name)
 		}
 	}
-	// The server tells its packets by address, protocol and port alone, and which
+	// The node tells its packets by address, protocol and port alone, and which
 	// protocol another transport takes isn't known here.
 	for _, a := range dialed.Endpoints {
 		if !slices.Contains(o.ByEgressInterface, a.Transport) {
@@ -1241,35 +1208,34 @@ func (c *checker) pathHops(s *Spec, rp rawPath, byName map[string]int) ([][]memb
 	if !ok {
 		return nil, false
 	}
-	toServer := s.Nodes[hops[0][0].node].Kind == netmap.NodeDevice && s.Nodes[hops[len(hops)-1][0].node].Kind == netmap.NodeServer
+	first, last := s.Nodes[hops[0][0].node], s.Nodes[hops[len(hops)-1][0].node]
+	picks := !first.RunsClosedOff() && last.RunsClosedOff()
 	for k, h := range rp.hops {
-		if h.fastest && (k != 1 || !toServer) {
-			fail(h.pos, "fastest is for the hop right after a device, on a path from it to a server")
+		if h.fastest && (k != 1 || !picks) {
+			fail(h.pos, "fastest is for the hop right after a member's node, on a path from it to one that runs closed off")
 		}
 	}
 	for _, h := range hops[1 : len(hops)-1] {
 		for _, m := range h {
-			switch n := s.Nodes[m.node]; {
-			case n.Kind != netmap.NodeServer:
-				fail(m.pos, "%s is a device and can't relay: only servers sit inside a path", n.Name)
-			case !n.Relay:
+			if n := s.Nodes[m.node]; !n.Relay {
 				fail(m.pos, "%s has relay off, so no path goes through it (relay: true lets it forward)", n.Name)
 			}
 		}
 	}
-	if a, b := s.Nodes[hops[0][0].node], s.Nodes[hops[len(hops)-1][0].node]; a.Kind == netmap.NodeDevice && b.Kind == netmap.NodeDevice {
-		for _, n := range []Node{a, b} {
-			if n.LANOff {
-				fail(rp.pos, "%s has lan off, so no device has a path to it", n.Name)
+	if !first.RunsClosedOff() && !last.RunsClosedOff() {
+		for _, n := range []Node{first, last} {
+			if !n.LAN {
+				fail(rp.pos, "%s has lan off, so no other member's node has a path to it", n.Name)
 			}
 		}
 	}
-	// A device dials its neighbours on the path, and gets their addresses.
+	// An end of a path learns its neighbours' addresses.
 	for _, end := range [][2]int{{0, 1}, {len(hops) - 1, len(hops) - 2}} {
-		dev := s.Nodes[hops[end[0]][0].node]
+		dialer := s.Nodes[hops[end[0]][0].node]
 		for _, m := range hops[end[1]] {
-			if next := s.Nodes[m.node]; dev.Kind == netmap.NodeDevice && !netmap.MayLink(dev.settings(), next.settings()) {
-				fail(m.pos, "%s has ingress off, so %s can't connect to it (ingress: true lets devices in)", next.Name, dev.Name)
+			if next := s.Nodes[m.node]; !dialer.RunsClosedOff() && next.RunsClosedOff() && !next.Ingress ||
+				next.Hidden() && !netmap.MayLink(dialer.Switches, next.Switches) {
+				fail(m.pos, "%s has ingress off, so %s can't connect to it (ingress: true lets other nodes in)", next.Name, dialer.Name)
 			}
 		}
 	}

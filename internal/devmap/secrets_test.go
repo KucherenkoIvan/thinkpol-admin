@@ -23,12 +23,13 @@ import (
 
 const pairSpec = `nodes:
   - name: s
-    kind: server
+    lan: false
+    tunnel: false
     endpoints: [udp://192.0.2.1:4500, reality://192.0.2.1:443]
     reality: {target: 192.0.2.80:443, server_names: [www.example.net]}
     ingress: true
-  - {name: a, kind: device}
-  - {name: b, kind: device}
+  - {name: a}
+  - {name: b}
 paths:
   - [a, s]
   - [b, s]
@@ -151,7 +152,7 @@ func (b *builder) links() map[string]linkKeys {
 	}
 	out := map[string]linkKeys{}
 	for _, n := range b.f.spec.Nodes {
-		if n.Kind != netmap.NodeDevice {
+		if !n.LANOrTunnel() {
 			continue
 		}
 		sec := open(n.Name)
@@ -217,7 +218,7 @@ func TestANewMapKeepsTheLinksItDoesntChange(t *testing.T) {
 		t.Error("building the same spec again changed a link")
 	}
 
-	b.spec(strings.Replace(pairSpec, "paths:", "  - {name: c, kind: device}\npaths:\n  - [c, s]", 1))
+	b.spec(strings.Replace(pairSpec, "paths:", "  - {name: c}\npaths:\n  - [c, s]", 1))
 	more := b.build(day0.Add(2 * day))
 	if len(more) != len(first)+2 {
 		t.Fatalf("%d links with one more device, had %d", len(more), len(first))
@@ -232,7 +233,7 @@ func TestANewMapKeepsTheLinksItDoesntChange(t *testing.T) {
 // Nothing of a node that left, or got new keys, is in the next map or the file,
 // so nothing of it comes back either.
 func TestARemovedOrReissuedNodeGetsNewSecrets(t *testing.T) {
-	removed := strings.NewReplacer("  - {name: b, kind: device}\n", "", "  - [b, s]\n", "").Replace(pairSpec)
+	removed := strings.NewReplacer("  - {name: b}\n", "", "  - [b, s]\n", "").Replace(pairSpec)
 	for name, change := range map[string]func(b *builder){
 		"removed":  func(b *builder) { b.spec(removed); b.build(day0.Add(2 * day)); b.spec(pairSpec) },
 		"reissued": func(b *builder) { b.reissue("b") },

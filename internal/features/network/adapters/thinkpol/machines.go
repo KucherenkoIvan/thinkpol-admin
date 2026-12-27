@@ -289,8 +289,8 @@ func (m *Machines) show(live ports.Live) {
 
 func problem(st *localapiv1.Status, live ports.Live) string {
 	switch {
-	case st.GetMode() == localapiv1.Mode_MODE_SERVER:
-		return "thinkpol here runs as a server"
+	case st.GetIsolation() != "":
+		return "thinkpol here runs closed off"
 	case st.GetSpaceId() != live.Space:
 		return "this machine is in another space"
 	case st.GetMapVersion() > live.Version:

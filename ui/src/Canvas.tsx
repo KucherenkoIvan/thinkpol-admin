@@ -132,7 +132,7 @@ function cardData(view: View, node: NodeView, desk: Desk, pulling: Pulling | nul
   return {
     node: { ...node, x: 0, y: 0 }, // its place is the canvas's business
     says: node[layer],
-    look: cx(node.kind, node.state, look),
+    look: cx(node.closedOff && 'closed-off', node.state, look),
     chip,
     chipLook,
     version,

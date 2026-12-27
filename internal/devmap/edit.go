@@ -40,7 +40,7 @@ func (s *Spec) DefaultChain() string {
 // ExitOf is the chain that takes a device's traffic, but for what rules name.
 func (s *Spec) ExitOf(n Node) string {
 	switch {
-	case n.TunnelOff:
+	case !n.Tunnel:
 		return ""
 	case n.Exit != "":
 		return n.Exit
@@ -272,7 +272,7 @@ func (s *Spec) SetEndpoints(server string, now []Address) (*Spec, error) {
 func (s *Spec) Link(node, server string) (*Spec, error) {
 	a, b := s.node(node), s.node(server)
 	out, err := s.addPath([]int{a, b})
-	if err != nil || s.Nodes[a].Kind != netmap.NodeDevice {
+	if err != nil || s.Nodes[a].RunsClosedOff() {
 		return out, err
 	}
 	var peers []int
@@ -339,7 +339,7 @@ func (s *Spec) Reach(device, node string) (*Spec, error) {
 	}
 	out, found := s, false
 	for i, n := range s.Nodes {
-		if n.Kind != netmap.NodeServer || !s.linked(from, i) {
+		if !n.RunsClosedOff() || !s.linked(from, i) {
 			continue
 		}
 		ways := s.ways(i, to)
@@ -380,7 +380,7 @@ func (s *Spec) SetExit(device, server string) (*Spec, error) {
 			}
 			return
 		}
-		if n.TunnelOff {
+		if !n.Tunnel {
 			t.remove("nodes", node, "tunnel")
 		}
 		s.addChain(t, server)
@@ -416,7 +416,7 @@ func (s *Spec) KeepLinks(live *Spec, names map[string]string) (*Spec, error) {
 	liveMapped := live.withNeededPaths()
 	out := s
 	for i, n := range s.Nodes {
-		if n.Kind != netmap.NodeDevice {
+		if n.RunsClosedOff() {
 			continue
 		}
 		was := live.node(names[n.Name])
@@ -427,7 +427,7 @@ func (s *Spec) KeepLinks(live *Spec, names map[string]string) (*Spec, error) {
 			if has {
 				now = append(now, ch.Name)
 			}
-			used := n.TunnelOff || slices.ContainsFunc(bare.chainsOf(bare.Nodes[i]), func(o Chain) bool { return o.ExitNode == ch.ExitNode })
+			used := !n.Tunnel || slices.ContainsFunc(bare.chainsOf(bare.Nodes[i]), func(o Chain) bool { return o.ExitNode == ch.ExitNode })
 			dropped := !used && !slices.Contains(seen, exit) && s.linked(i, ch.ExitNode)
 			if there := live.node(names[exit]); dropped && was >= 0 && there >= 0 {
 				dropped = !live.pathTo(was, there) || liveMapped.pathTo(was, there)
@@ -439,7 +439,7 @@ func (s *Spec) KeepLinks(live *Spec, names map[string]string) (*Spec, error) {
 		}
 		var err error
 		for j, c := range slices.Backward(n.Exits) {
-			if n.TunnelOff || s.pathTo(i, s.Chains[c].ExitNode) {
+			if !n.Tunnel || s.pathTo(i, s.Chains[c].ExitNode) {
 				continue
 			}
 			if out, err = out.edit(func(t *specText) { t.remove("nodes", i, "exits", j) }); err != nil {
@@ -526,7 +526,7 @@ func (s *Spec) SetSite(site, server string) (*Spec, error) {
 		t.insert(to, []string{rule}, "rules")
 	})
 	for i, n := range s.Nodes {
-		if err == nil && server != "" && n.Kind == netmap.NodeDevice && !n.TunnelOff && !s.alone(i) {
+		if err == nil && server != "" && n.Tunnel && !s.alone(i) {
 			out, err = out.Reach(n.Name, server)
 		}
 	}
@@ -540,7 +540,7 @@ func (s *Spec) SetTalk(device, other string, on bool) (*Spec, error) {
 	}
 	out, err := s.edit(func(t *specText) {
 		for _, i := range []int{a, b} {
-			if s.Nodes[i].LANOff {
+			if !s.Nodes[i].LAN {
 				t.remove("nodes", i, "lan")
 			}
 		}

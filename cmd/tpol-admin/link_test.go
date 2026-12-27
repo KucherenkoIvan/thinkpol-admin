@@ -37,17 +37,17 @@ lists:
   - {name: ru, file: ru.geoip}
 nodes:
   - name: server-1   # the way in
-    kind: server
+    lan: false
+    tunnel: false
     endpoints: ["udp://${ADDR}:4500", "reality://${ADDR}:443"]
     reality: {target: 192.0.2.80:443, server_names: [www.example.net]}
     ingress: true
     relay: true
-  - {name: server-2, kind: server, endpoints: ["udp://198.51.100.2:4500"], ingress: true, relay: true}
-  - {name: server-3, kind: server, endpoints: ["udp://203.0.113.3:4500"], egress: true}
-  - {name: laptop, kind: device, lists: [ru]}
-  - {name: phone, kind: device, lists: [ru]}
+  - {name: server-2, lan: false, tunnel: false, endpoints: ["udp://198.51.100.2:4500"], ingress: true, relay: true}
+  - {name: server-3, lan: false, tunnel: false, endpoints: ["udp://203.0.113.3:4500"], egress: true}
+  - {name: laptop, lists: [ru]}
+  - {name: phone, lists: [ru]}
   - name: tablet
-    kind: device
     lists: [ru]
 
 # who reaches whom
@@ -408,7 +408,7 @@ func TestALinkFromMadeToApproved(t *testing.T) {
 	s.refused("approved already", "link", "decline", "olya-mac")
 
 	// The spec keeps what its author wrote, and builds a map with the machine.
-	want := strings.Replace(draft, "    lists: [ru]\n\n# who", "    lists: [ru]\n  - name: olya-mac\n    kind: device\n    lists: [ru]\n\n# who", 1)
+	want := strings.Replace(draft, "    lists: [ru]\n\n# who", "    lists: [ru]\n  - name: olya-mac\n    lists: [ru]\n\n# who", 1)
 	want = strings.Replace(want, "rules:\n", "  - [olya-mac, server-1]\n  - [olya-mac, server-1, server-3]\n  - [olya-mac, server-1, laptop]\n  - [olya-mac, server-1, phone]\n  - [olya-mac, server-1, server-2, tablet]\nrules:\n", 1)
 	if got := s.read("spec.yaml"); got != want {
 		t.Errorf("spec.yaml is now\n%s\nwant\n%s", got, want)
@@ -520,8 +520,8 @@ func TestLinksAreRefused(t *testing.T) {
 	for _, r := range [][]string{
 		{"-via is missing", "olya"},
 		{"no server server-9", "olya", "-via", "server-9"},
-		{"devices can't connect", "olya", "-via", "server-3"},
-		{"devices can't connect", "olya", "-via", "laptop"},
+		{"a new machine can't connect", "olya", "-via", "server-3"},
+		{"a new machine can't connect", "olya", "-via", "laptop"},
 		{"a node phone already", "phone", "-via", "server-1"},
 		{"node name", "Olya!", "-via", "server-1"},
 	} {

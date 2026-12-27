@@ -13,9 +13,9 @@
 # (e.g. one starting with ':').
 
 space:                        # optional
-  # The space's name: devices resolve each node they have as a peer as
+  # The space's name: nodes resolve each node they have as a peer as
   # <node>.<space>.tpol.internal. Without it the map holds no names. Only
-  # devices' sections hold names.
+  # nodes with lan or tunnel on get names.
   name: home
   # The overlay IPv4 network: 100.64.0.0/10 or a network inside it. Without it,
   # the space's own random /24, which `tpol-admin space keygen` prints: room for
@@ -37,9 +37,9 @@ space:                        # optional
 
 # Lists: optional. GeoIP list blobs, as `tpol-admin lists build` writes
 # them (<name>.geoip); a file's path is relative to the spec's directory.
-# The map's header lists every one (servers hold them all and pass them on);
-# a node's section names those in its own `lists`. Nodes fetch them from
-# their peers: give at least one server a copy, in its data directory as
+# The map's header lists every one (nodes that run closed off hold them all and pass
+# them on); a node's section names those in its own `lists`. Nodes fetch them from
+# their peers: give at least one that runs closed off a copy, in its data directory as
 # space/seeds/<sha256 of the file, hex> (the SHA-256 `tpol-admin lists build` prints).
 lists:
   - name: ru                  # how rules name it: geoip:ru
@@ -49,8 +49,21 @@ nodes:
   - name: server-1            # a DNS label: lowercase letters, digits and
                               # dashes, none at either end; also names the
                               # node's key files (server-1.key, .pub)
-    kind: server              # server (relays, has endpoints) or device
-                              # (no endpoints, no listen: it dials)
+    # The five switches. Unwritten, lan and tunnel are on and the others off.
+    #   ingress: other nodes may connect to it. With it off only nodes that let
+    #     someone in, relay or let traffic out do, and only those get its address.
+    #   relay: it forwards other nodes' packets, so paths may go through it.
+    #   egress: internet traffic may leave the space from it.
+    #   lan: the nodes of the space reach this machine, and it reaches them.
+    #   tunnel: this machine's own internet traffic goes by the space's rules.
+    # With lan and tunnel off the node can run closed off ("isolation" in its
+    # config.json). What needs that is refused on any other node: endpoints and
+    # listen, relay, egress. Ingress, relay and egress need config.json's yes too.
+    ingress: true
+    relay: true
+    egress: false
+    lan: false
+    tunnel: false
     # Overlay addresses: optional. Nodes without one keep the last map's, or
     # get the lowest free host address of the network, in the order listed.
     # A fixed one needs the space's network above.
@@ -58,7 +71,7 @@ nodes:
     ipv6: fd12:3456:789a::1
     # Endpoints: where other nodes dial this one, transport://ip:port. IP
     # literals only: nodes never resolve names. Transports: udp, reality
-    # (the disguised one, for devices: it borrows the target's TLS below).
+    # (the disguised one: it borrows the target's TLS below).
     endpoints:
       - udp://192.0.2.1:4500
       - udp://[2001:db8::1]:4500
@@ -80,13 +93,6 @@ nodes:
     reality:
       target: 192.0.2.80:443
       server_names: [www.example.net]
-    # Server settings, each off unless written. ingress: devices may connect
-    # to this server; with it off the server accepts only other servers, and
-    # no device's section gets its address. relay: it forwards other nodes'
-    # packets, so paths may go through it; with it off it is only ever a
-    # path's end. egress: internet traffic may leave the space from it.
-    ingress: true
-    relay: true
     # Optional, on any node: the MTU of the network under its links when it
     # is known to be below the default (1460 for udp, whose packets that
     # network must carry whole), in IPv6 terms: the largest IPv6 packet it
@@ -98,42 +104,43 @@ nodes:
     link_mtu: 1420
 
   - name: server-2
-    kind: server
+    lan: false
+    tunnel: false
     endpoints:
       - udp://198.51.100.2:4500
     ingress: true
     relay: true
 
-  - name: server-3            # hidden from devices: reached through relays
-    kind: server
+  - name: server-3            # hidden: reached through relays
+    lan: false
+    tunnel: false
     endpoints:
       - udp://203.0.113.3:4500
     egress: true
 
-  - name: device-a
-    kind: device
+  - name: device-a            # no endpoints, no listen: it dials
     lists: [ru]               # the lists this node's rules use
-    # Optional, on a device: chains it gets besides those the space's rules
-    # and presets use, for its own rules to name.
+    # Optional: chains it gets besides those the space's rules and presets use,
+    # for its own rules to name. This and exits wait while its tunnel is off.
     chains: [spare]
 
   - name: device-b
-    kind: device
     lists: [ru]
-    # Optional, on a device: both are on unless written. With lan: false no
-    # other device may have a path to it. With tunnel: false it gets no rules,
-    # chains and presets, so nothing leads its internet traffic into the space.
+    # With lan: false no other node of a member may have a path to it. With
+    # tunnel: false it gets no rules, chains and presets, so nothing leads its
+    # internet traffic into the space.
     lan: true
     tunnel: true
-    # Optional, on a device: the chain that takes the default rule's and the
+    # Optional, with tunnel on: the chain that takes the default rule's and the
     # presets' place for it.
     exit: nl
-    # Optional, on a device: chains its member may pick in place of the one
+    # Optional: chains its member may pick in place of the one
     # above (or the presets', else the default rule's), which is always offered.
     exits: [spare]
 
   - name: server-4            # the exit node of a chain no rule uses
-    kind: server
+    lan: false
+    tunnel: false
     endpoints:
       - udp://203.0.113.4:4500
     egress: true
@@ -142,29 +149,30 @@ nodes:
 # WireGuard peers of each other, each with its neighbour on the path as a
 # candidate first hop. Several paths between the same two ends are
 # alternatives in the order written, the order failover follows. Every node
-# inside a path must be a server with relay: true; it routes to both ends
+# inside a path must have relay on; it routes to both ends
 # through its neighbours. A relay can be a list, [server-1, server-2]: the
 # first one is used, and the next when the path through it breaks. It stands for
-# a path through each, so each is linked to every neighbour. Give every device
+# a path through each, so each is linked to every neighbour. Give every node
 # that reaches an exit node through the same relay the same lists behind it: the
 # relay picks one next node toward an exit node for all of them. A map in which that
-# node would drop a device's packets is refused.
+# node would drop a node's packets is refused.
 #
-# {fastest: [server-1, server-2]} right after a device, on a path to a server:
-# when the device connects it measures the way to the path's end through each,
-# and starts on the fastest. The rest stay in reserve. A device's paths to one
-# server should all have it, or none, and so should those that share a relay
+# {fastest: [server-1, server-2]} right after a member's node, on a path to one
+# that runs closed off: when the first connects it measures the way to the path's
+# end through each, and starts on the fastest. The rest stay in reserve. Its paths
+# to one node should all have it, or none, and so should those that share a relay
 # behind the entry nodes.
 #
-# Neighbours on a path are linked: a device dials the server, which must have
-# ingress on; of two servers, the one listed first in nodes dials. Each link
+# Neighbours on a path are linked: the one without endpoints dials the one with
+# them, which must have ingress on to let a member's node in; of two with
+# endpoints, the one listed first in nodes dials. Each link
 # has a random secret, which the next maps keep (link-secrets.json, beside the
 # keys) until it is 30 days old. Paths that would let a packet go round in circles (two
 # paths crossing the same relays in opposite directions) are refused.
 paths:
   - [device-a, server-1]                # device-a and server-1, directly
   - [device-b, server-1]
-  - [device-a, device-b]                # device to device directly: see links
+  - [device-a, device-b]                # directly, by p2p: see links
   - [device-a, server-1, device-b]      # the same through a relay
   - [device-a, server-2, device-b]      # the same peers' second choice
   - [device-a, server-1, server-2]      # server-2 reached through server-1
@@ -175,29 +183,30 @@ paths:
 
 # Links: optional. The transports that two neighbours try, in this order,
 # instead of all in the order of the endpoints. One left out is off. Those of
-# fallback are tried after the others, and a device's member can't put them first.
-# Between a device and a server, p2p is one more: a way straight through the
+# fallback are tried after the others, and a member can't put them first.
+# When a member's node dials, p2p is one more: a way straight through the
 # routers that either is behind, which the two find by asking each other through
 # the space. They need a path to each other that works without it: another transport
-# here, or a path through other servers. With that, the server needs no endpoints.
+# here, or a path through other nodes. With that, the dialed one needs no endpoints.
 # A longer path through a link with only p2p needs another between its ends too.
 #
-# Two devices can have p2p as well, and nothing else: while they talk they do so
+# Between two nodes of members it is the only transport: while they talk they do so
 # straight, in one house inside it, and each sees the other's internet address. They
-# need a path through a server too, which carries what they say until the way is open
-# and wherever none opens. The device listed first in nodes dials; the other must take
+# need a path through a relay too, which carries what they say until the way is open
+# and wherever none opens. Neither needs ingress: the one without it dials the one
+# with it, and of two alike a member's node one that runs closed off, else the one
+# listed first in nodes. The other must take
 # connections on its address in the space, so with Windows' firewall in the way list
 # the Windows machine first, or allow thinkpol.exe there on private networks.
 #
-# by_egress_interface, between two servers: these leave the one that dials (listed
-# first in nodes) by the interface of its config.json's server.egress.interface, and
-# by nothing else: the other server's address isn't seen on its own network. Without
+# by_egress_interface, between two that run closed off: these leave the one that
+# dials by the interface of its config.json's egress.interface, and
+# by nothing else: the other one's address isn't seen on its own network. Without
 # the interface they are passed over, and the next transport is tried, if there is
 # one. For udp and reality only. udp's packets must fit the interface: set the
-# dialing server's link_mtu to the interface's MTU, plus 20 if the other server's
+# dialing node's link_mtu to the interface's MTU, plus 20 if the other one's
 # address is IPv4. With less than 1460 the paths through that link carry no IPv6
-# inside the space; reality has neither limit. The dialing server must be updated
-# first: an older one refuses such a map and keeps the one it has.
+# inside the space; reality has neither limit.
 links:
   - between: [device-b, server-1]
     transports: [reality]
@@ -211,14 +220,14 @@ links:
 # Routing rules: optional. The space's rules, in order (the first that
 # matches decides), as `<match> -> <action>`; the last must match default.
 # Matchers: default, local, cidr:<prefix>, geoip:<list>, domain:<name>,
-# domain-suffix:<name>; actions: direct, block, chain:<name>. Every device's
-# section gets them, so every device needs a geoip rule's list in its lists.
+# domain-suffix:<name>; actions: direct, block, chain:<name>. Every node with
+# tunnel on gets them, and needs a geoip rule's list in its lists.
 rules:
   - local -> direct
   - domain-suffix:example.ru -> direct
   - default -> chain:nl
 
-# Chains: a name and the exit node, a server with egress: true. A device gets the
+# Chains: a name and the exit node, one with egress on. A node with tunnel on gets the
 # chains the rules and presets use and those in its own `chains` and `exits`, and needs a
 # path to the exit node of each. Its paths to other chains' exit nodes are left out of
 # the map, so its section doesn't tell that they exist.
@@ -228,9 +237,9 @@ chains:
   - name: spare
     exit_node: server-4
 
-# Presets: optional. What a device's split tunnels "off" and
-# "domestic-direct" (its own choice, `thinkpol split-tunnel`) are built from: the
-# domestic list (in every device's lists) and the chain.
+# Presets: optional. What the split tunnels "off" and "domestic-direct" (the
+# member's own choice, `thinkpol split-tunnel`) are built from: the domestic list (in
+# the lists of every node with tunnel on) and the chain.
 presets:
   domestic: ru
   chain: nl

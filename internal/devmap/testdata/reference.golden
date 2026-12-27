@@ -10,9 +10,8 @@ size: 66171 bytes
 
 # section of server-1
 node: a1e2d7676663f3d4 (server-1)
-kind: server
-ingress: on, relay: on, egress: off
-min reader: 3
+ingress: on, relay: on, egress: off, lan: off, tunnel: off
+min reader: 1
 ipv4: 100.64.0.1 in 100.64.0.0/10
 ipv6: fd12:3456:789a::1 in fd12:3456:789a::/48
 listeners:
@@ -41,13 +40,13 @@ links:
     endpoints:
       - udp://203.0.113.4:4500, credential 32 bytes, sha256 140fd465…
 inbound:
-  - peer: 91b4bda70e2b99f3 (device-a), device
+  - peer: 91b4bda70e2b99f3 (device-a)
     udp, credential 32 bytes, sha256 e65c5ff4…
-  - peer: 91b4bda70e2b99f3 (device-a), device
+  - peer: 91b4bda70e2b99f3 (device-a)
     reality, credential 8 bytes, sha256 f1677f3e…
-  - peer: dee5d04bbfaf082a (device-b), device
+  - peer: dee5d04bbfaf082a (device-b)
     reality, credential 8 bytes, sha256 fe039e89…
-  - peer: dee5d04bbfaf082a (device-b), device
+  - peer: dee5d04bbfaf082a (device-b)
     udp, credential 32 bytes, sha256 c9fe3f0b…
 routes:
   - to: dee5d04bbfaf082a (device-b)
@@ -70,9 +69,8 @@ blobs: none
 
 # section of server-2
 node: f2b29856eb44337c (server-2)
-kind: server
-ingress: on, relay: on, egress: off
-min reader: 2
+ingress: on, relay: on, egress: off, lan: off, tunnel: off
+min reader: 1
 ipv4: 100.64.0.2 in 100.64.0.0/10
 ipv6: fd12:3456:789a::2 in fd12:3456:789a::/48
 listeners:
@@ -91,13 +89,13 @@ links:
     endpoints:
       - udp://203.0.113.4:4500, credential 32 bytes, sha256 4c03f937…
 inbound:
-  - peer: 91b4bda70e2b99f3 (device-a), device
+  - peer: 91b4bda70e2b99f3 (device-a)
     p2p, credential 32 bytes, sha256 04709c46…
-  - peer: 91b4bda70e2b99f3 (device-a), device
+  - peer: 91b4bda70e2b99f3 (device-a)
     udp, credential 32 bytes, sha256 9aefd093…
-  - peer: dee5d04bbfaf082a (device-b), device
+  - peer: dee5d04bbfaf082a (device-b)
     udp, credential 32 bytes, sha256 59cc96da…
-  - peer: a1e2d7676663f3d4 (server-1), server
+  - peer: a1e2d7676663f3d4 (server-1), needs no ingress
     udp, credential 32 bytes, sha256 c58a710a…
 routes:
   - to: dee5d04bbfaf082a (device-b)
@@ -120,9 +118,8 @@ help from outside the space:
 
 # section of server-3
 node: 982fe5e68ec4fe9d (server-3)
-kind: server
-ingress: off, relay: off, egress: on
-min reader: 2
+ingress: off, relay: off, egress: on, lan: off, tunnel: off
+min reader: 1
 ipv4: 100.64.0.3 in 100.64.0.0/10
 ipv6: fd12:3456:789a::3 in fd12:3456:789a::/48
 listeners:
@@ -141,17 +138,17 @@ peers:
       - a1e2d7676663f3d4 (server-1)
 links: none
 inbound:
-  - peer: f2b29856eb44337c (server-2), server
+  - peer: f2b29856eb44337c (server-2), needs no ingress
     udp, credential 32 bytes, sha256 93c7aaee…
-  - peer: a1e2d7676663f3d4 (server-1), server
+  - peer: a1e2d7676663f3d4 (server-1), needs no ingress
     udp, credential 32 bytes, sha256 0a7fe246…
 routes: none
 blobs: none
 
 # section of device-a
 node: 91b4bda70e2b99f3 (device-a)
-kind: device
-min reader: 2
+ingress: off, relay: off, egress: off, lan: on, tunnel: on
+min reader: 1
 ipv4: 100.64.0.4 in 100.64.0.0/10
 ipv6: fd12:3456:789a::4 in fd12:3456:789a::/48
 overlay name: device-a.home.tpol.internal
@@ -187,7 +184,7 @@ peers:
     name: server-4
     wireguard key: addeed7dccf8815fad33732ff5b9cbd8c8b6ba554d87b20259db0c47a425da49
     addresses: 100.64.0.6, fd12:3456:789a::6
-    the device picks the fastest first hop
+    this node picks the fastest first hop
     first hops:
       - a1e2d7676663f3d4 (server-1)
       - f2b29856eb44337c (server-2)
@@ -223,8 +220,8 @@ help from outside the space:
 
 # section of device-b
 node: dee5d04bbfaf082a (device-b)
-kind: device
-min reader: 2
+ingress: off, relay: off, egress: off, lan: on, tunnel: on
+min reader: 1
 ipv4: 100.64.0.5 in 100.64.0.0/10
 ipv6: fd12:3456:789a::5 in fd12:3456:789a::/48
 overlay name: device-b.home.tpol.internal
@@ -268,7 +265,7 @@ links:
     endpoints:
       - udp://198.51.100.2:4500, credential 32 bytes, sha256 59cc96da…
 inbound:
-  - peer: 91b4bda70e2b99f3 (device-a), device
+  - peer: 91b4bda70e2b99f3 (device-a), needs no ingress
     p2p, credential 32 bytes, sha256 279ac334…
 routes: none
 blobs:
@@ -288,9 +285,8 @@ help from outside the space:
 
 # section of server-4
 node: 9690eaa1b21dbf34 (server-4)
-kind: server
-ingress: off, relay: off, egress: on
-min reader: 2
+ingress: off, relay: off, egress: on, lan: off, tunnel: off
+min reader: 1
 ipv4: 100.64.0.6 in 100.64.0.0/10
 ipv6: fd12:3456:789a::6 in fd12:3456:789a::/48
 listeners:
@@ -299,7 +295,7 @@ peers:
   - id: 91b4bda70e2b99f3 (device-a)
     wireguard key: 63b1c5d54d1130b223d7549ec7408ad1064328e75c03e7cd0f659c6e29d11152
     addresses: 100.64.0.4, fd12:3456:789a::4
-    the device picks the fastest first hop
+    the peer picks the fastest first hop
     first hops:
       - a1e2d7676663f3d4 (server-1)
       - f2b29856eb44337c (server-2)
@@ -311,9 +307,9 @@ peers:
       - a1e2d7676663f3d4 (server-1)
 links: none
 inbound:
-  - peer: a1e2d7676663f3d4 (server-1), server
+  - peer: a1e2d7676663f3d4 (server-1), needs no ingress
     udp, credential 32 bytes, sha256 140fd465…
-  - peer: f2b29856eb44337c (server-2), server
+  - peer: f2b29856eb44337c (server-2), needs no ingress
     udp, credential 32 bytes, sha256 4c03f937…
 routes: none
 blobs: none

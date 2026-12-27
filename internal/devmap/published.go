@@ -136,7 +136,7 @@ func ReadPublished(keysDir string, now time.Time) (*Published, error) {
 		return nil, err
 	}
 	if p.Spec, err = p.secrets.published.spec(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%s: %w: build a map from the space's file with tpol-admin map build and send it with tpol-admin map send", p.path, err)
 	}
 	p.keys.Nodes = p.secrets.published.Nodes
 	return p, nil
@@ -186,7 +186,7 @@ func (p *Published) ServerID(name string) (string, error) {
 		return "", Refuse("the space's last map has no server %s", name)
 	}
 	if n := p.Spec.Nodes[i]; !n.Ingress || !slices.ContainsFunc(n.Endpoints, Address.Known) {
-		return "", Refuse("devices can't connect to %s: a link needs a server with ingress: true and reality or udp endpoints", name)
+		return "", Refuse("a new machine can't connect to %s: a link needs a server with ingress: true and reality or udp endpoints", name)
 	}
 	return p.keys.Nodes[name].ID.String(), nil
 }
@@ -233,8 +233,8 @@ func (p *Published) AddPlace(name, server string) (join.Link, error) {
 	}, nil
 }
 
-// Approve makes the place the machine's own: the next map has it as a device.
-// It returns AddDevice's unreachable devices.
+// Approve makes the place the machine's own: the next map has it as a node.
+// It returns AddDevice's unreachable nodes.
 func (p *Published) Approve(pl *Place, d Device, wireGuard netmap.WireGuardKey, mapKey netmap.NodePublicKey) (NodePublic, []string, error) {
 	pub := NodePublic{Map: mapKey, WireGuard: wireGuard}
 	var err error
@@ -281,7 +281,7 @@ func (s *Secrets) linkSecret(machine, server netmap.NodeID, transport string) *n
 func (p *planner) addPlaces() error {
 	for _, pl := range p.secrets.places {
 		i := slices.IndexFunc(p.ids, func(id netmap.NodeID) bool { return id.String() == pl.Server })
-		// A server that left the spec, or lets no devices in any more, ends its links.
+		// A server that left the spec, or lets no node in any more, ends its links.
 		if pl.Decision == Approved || !pl.Until.After(p.secrets.now) || i < 0 || !p.s.Nodes[i].Ingress {
 			continue
 		}

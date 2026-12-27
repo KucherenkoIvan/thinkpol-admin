@@ -62,7 +62,10 @@ func (c comparison) words(change domain.Change) (sign string, texts []string) {
 		if now == nil {
 			return "−", []string{was.Name}
 		}
-		return "+", []string{now.Name, string(now.Kind)}
+		if now.ClosedOff {
+			return "+", []string{now.Name, "server"}
+		}
+		return "+", []string{now.Name, "device"}
 	case domain.NameChange:
 		return "·", []string{was.Name, "name", now.Name}
 	case domain.AddressChange:

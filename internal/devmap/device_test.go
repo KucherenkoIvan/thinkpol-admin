@@ -7,15 +7,15 @@ import (
 )
 
 const deviceSpec = `nodes:
-  - {name: in-1, kind: server, endpoints: ["udp://192.0.2.1:4500"], ingress: true, relay: true}
-  - {name: in-2, kind: server, endpoints: ["udp://192.0.2.2:4500"], ingress: true, relay: true}
-  - {name: mid, kind: server, endpoints: ["udp://192.0.2.3:4500"], relay: true}
-  - {name: out, kind: server, endpoints: ["udp://192.0.2.4:4500"], egress: true}
-  - {name: alone, kind: server, endpoints: ["udp://192.0.2.5:4500"], ingress: true, egress: true}
-  - {name: a, kind: device}
-  - {name: b, kind: device}
-  - {name: c, kind: device, chains: [spare]}
-  - {name: quiet, kind: device, lan: false}
+  - {name: in-1, lan: false, tunnel: false, endpoints: ["udp://192.0.2.1:4500"], ingress: true, relay: true}
+  - {name: in-2, lan: false, tunnel: false, endpoints: ["udp://192.0.2.2:4500"], ingress: true, relay: true}
+  - {name: mid, lan: false, tunnel: false, endpoints: ["udp://192.0.2.3:4500"], relay: true}
+  - {name: out, lan: false, tunnel: false, endpoints: ["udp://192.0.2.4:4500"], egress: true}
+  - {name: alone, lan: false, tunnel: false, endpoints: ["udp://192.0.2.5:4500"], ingress: true, egress: true}
+  - {name: a}
+  - {name: b}
+  - {name: c, chains: [spare]}
+  - {name: quiet, lan: false}
 paths:
   - [a, in-1, [mid, in-2], out]
   - [b, in-2, out]
@@ -67,7 +67,7 @@ func TestAddedDevicesPaths(t *testing.T) {
 				added = append(added, strings.TrimPrefix(strings.TrimSpace(line), "- "))
 			}
 		}
-		want := []string{"name: new", "kind: device"}
+		want := []string{"name: new"}
 		if tc.settings != "" {
 			want = append(want, tc.settings)
 		}
@@ -105,12 +105,12 @@ func TestAnAddedDeviceKeepsItsServerAsAPeer(t *testing.T) {
 // A longer way to c than to b makes s2 send packets of b to s3, which does not know b.
 func TestAnAddedDevicesWaysAreTheShortest(t *testing.T) {
 	const text = `nodes:
-  - {name: s1, kind: server, endpoints: ["udp://192.0.2.1:4500"], ingress: true, relay: true}
-  - {name: s3, kind: server, endpoints: ["udp://192.0.2.3:4500"], ingress: true, relay: true}
-  - {name: s2, kind: server, endpoints: ["udp://192.0.2.2:4500"], ingress: true, relay: true}
-  - {name: x, kind: device}
-  - {name: b, kind: device}
-  - {name: c, kind: device}
+  - {name: s1, lan: false, tunnel: false, endpoints: ["udp://192.0.2.1:4500"], ingress: true, relay: true}
+  - {name: s3, lan: false, tunnel: false, endpoints: ["udp://192.0.2.3:4500"], ingress: true, relay: true}
+  - {name: s2, lan: false, tunnel: false, endpoints: ["udp://192.0.2.2:4500"], ingress: true, relay: true}
+  - {name: x}
+  - {name: b}
+  - {name: c}
 paths:
   - [x, s3, s2, c]
   - [x, s1, s2]
@@ -133,18 +133,18 @@ func TestAddDeviceKeepsTheText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := strings.Replace(deviceSpec, "lan: false}\n", "lan: false}\n  - name: new\n    kind: device\n    lan: false\n", 1)
+	want := strings.Replace(deviceSpec, "lan: false}\n", "lan: false}\n  - name: new\n    lan: false\n", 1)
 	want = strings.Replace(want, "  # - [c, in-1]\n", "  # - [c, in-1]\n  - [new, in-2]\n  - [new, in-2, out]\n", 1)
 	if got.Source != want {
 		t.Errorf("got\n%s\nwant\n%s", got.Source, want)
 	}
 	// The last key of the file, without a line end, and lists that aren't indented.
-	text := "paths:\n- [a, s]\n# nodes\nnodes:\n- {name: a, kind: device}\n- {name: s, kind: server, ingress: true, endpoints: [\"udp://192.0.2.1:1\"]}"
+	text := "paths:\n- [a, s]\n# nodes\nnodes:\n- {name: a}\n- {name: s, lan: false, tunnel: false, ingress: true, endpoints: [\"udp://192.0.2.1:1\"]}"
 	got, _, err = parseDeviceSpec(t, text).AddDevice(Device{Name: "new", Server: "s", LAN: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := strings.Replace(text, "s]\n", "s]\n- [new, s]\n", 1) + "\n- name: new\n  kind: device\n  tunnel: false\n"; got.Source != want {
+	if want := strings.Replace(text, "s]\n", "s]\n- [new, s]\n", 1) + "\n- name: new\n  tunnel: false\n"; got.Source != want {
 		t.Errorf("got\n%s\nwant\n%s", got.Source, want)
 	}
 }

@@ -64,9 +64,9 @@ func TestMapLabWorkflow(t *testing.T) {
 		t.Fatalf("header:\n%s", header)
 	}
 	for node, want := range map[string][]string{
-		"server-1": {"node: ", " (server-1)\nkind: server\ningress: on, relay: on, egress: off\nmin reader: 2\n", "listeners:\n  - udp://0.0.0.0:4500\n  - udp://[::]:4500\n", "links: none", " (device-a), device\n", " (device-b), device\n", "routes:\n"},
-		"device-a": {" (device-a)\nkind: device\n", "udp://192.0.2.10:4500, credential 32 bytes", "udp://[2001:db8::10]:4500", "inbound: none", "routes: none", "(device-b)"},
-		"device-b": {" (device-b)\nkind: device\n", "udp://192.0.2.10:4500", "inbound: none", "routes: none", "(device-a)"},
+		"server-1": {"node: ", " (server-1)\ningress: on, relay: on, egress: off, lan: off, tunnel: off\nmin reader: 1\n", "listeners:\n  - udp://0.0.0.0:4500\n  - udp://[::]:4500\n", "links: none", " (device-a)\n", " (device-b)\n", "routes:\n"},
+		"device-a": {" (device-a)\ningress: off, relay: off, egress: off, lan: on, tunnel: on\n", "udp://192.0.2.10:4500, credential 32 bytes", "udp://[2001:db8::10]:4500", "inbound: none", "routes: none", "(device-b)"},
+		"device-b": {" (device-b)\ningress: off, relay: off, egress: off, lan: on, tunnel: on\n", "udp://192.0.2.10:4500", "inbound: none", "routes: none", "(device-a)"},
 	} {
 		out := mustRunCLI(t, "map", "inspect", "-keys", keys, "-node-key", filepath.Join(keys, node+".key"), mapFile)
 		section := out[strings.Index(out, "\nsection for "):]
@@ -187,7 +187,7 @@ func TestMapInspectRejectsTamperedMaps(t *testing.T) {
 	dir := t.TempDir()
 	keys, mapFile := filepath.Join(dir, "keys"), filepath.Join(dir, "map.bin")
 	spec := filepath.Join(dir, "spec.yaml")
-	if err := os.WriteFile(spec, []byte("nodes:\n  - name: s\n    kind: server\n    endpoints: [udp://192.0.2.1:4500]\n    ingress: true\n  - {name: d, kind: device}\npaths:\n  - [d, s]\n"), 0o644); err != nil {
+	if err := os.WriteFile(spec, []byte("nodes:\n  - name: s\n    lan: false\n    tunnel: false\n    endpoints: [udp://192.0.2.1:4500]\n    ingress: true\n  - {name: d}\npaths:\n  - [d, s]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	mustRunCLI(t, "space", "keygen", "-out", keys)
@@ -221,11 +221,11 @@ func TestMapInspectRejectsTamperedMaps(t *testing.T) {
 func TestMapBuildNamesSpecLocations(t *testing.T) {
 	dir := t.TempDir()
 	spec := filepath.Join(dir, "spec.yaml")
-	if err := os.WriteFile(spec, []byte("nodes:\n  - name: s\n    kind: server\n    endpoints: [udp://relay.example.com:4500]\n"), 0o644); err != nil {
+	if err := os.WriteFile(spec, []byte("nodes:\n  - name: s\n    lan: false\n    tunnel: false\n    endpoints: [udp://relay.example.com:4500]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	code, _, stderr := runCLI(t, "map", "build", "-keys", dir, spec)
-	if code != 1 || !strings.Contains(stderr, spec+":4:17: s: endpoint") || !strings.Contains(stderr, "not an IP literal") {
+	if code != 1 || !strings.Contains(stderr, spec+":5:17: s: endpoint") || !strings.Contains(stderr, "not an IP literal") {
 		t.Fatalf("exit %d, %s", code, stderr)
 	}
 }
@@ -460,8 +460,8 @@ func TestMapBuildTakesLists(t *testing.T) {
 	if err := os.WriteFile(spec, []byte(`lists:
   - {name: ru, file: lists/ru.geoip}
 nodes:
-  - {name: s, kind: server, ingress: true, endpoints: ["udp://192.0.2.1:4500"]}
-  - {name: d, kind: device, lists: [ru]}
+  - {name: s, lan: false, tunnel: false, ingress: true, endpoints: ["udp://192.0.2.1:4500"]}
+  - {name: d, lists: [ru]}
 paths:
   - [d, s]
 `), 0o644); err != nil {

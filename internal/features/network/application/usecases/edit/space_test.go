@@ -21,14 +21,14 @@ var now = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 // small has five machines, as maps 1 and 2; nas joined with the second.
 func small() *Space {
 	server := func(id, addr string) Node {
-		n := Node{ID: NodeID(id), Name: id, Kind: Server, Icon: "server", Ingress: true, Egress: true, Camouflage: "www.example.net"}
+		n := Node{ID: NodeID(id), Name: id, ClosedOff: true, Icon: "server", Ingress: true, Egress: true, Camouflage: "www.example.net"}
 		for _, transport := range []string{"reality", "udp"} {
 			n.Endpoints = append(n.Endpoints, Endpoint{Transport: transport, Addr: netip.MustParseAddr(addr), Port: 443})
 		}
 		return n
 	}
 	device := func(id string) Node {
-		return Node{ID: NodeID(id), Name: id, Kind: Device, Icon: "laptop", ExitNode: "relay-home"}
+		return Node{ID: NodeID(id), Name: id, Tunnel: true, Icon: "laptop", ExitNode: "relay-home"}
 	}
 	n := Network{
 		Nodes: []Node{device("laptop"), device("desktop"), device("nas"), server("relay-home", "192.0.2.10"), server("relay", "198.51.100.7")},
@@ -220,9 +220,10 @@ func TestRefusals(t *testing.T) {
 		"its listen is set in the spec":    {SetPort("relay-home", "8443")},
 		"only a server has this":           {SetAddress("nas", "192.0.2.1"), SetPort("nas", "1"), AddSite("nas", "example.net"), DropOldAddress("nas")},
 		"only a device's traffic goes out": {SetExit("relay", "relay-home")},
+		"laptop lets no traffic out":       {SetExit("nas", "laptop")},
 		"only two devices talk":            {SwitchTalk(Between("nas", "relay")), SwitchTalk(Between("nas", "nas"))},
 		"not_found": {Rename("x", "y"), Remove("x"), SetAddress("x", "192.0.2.1"), Unlink(Between("nas", "laptop")), RaiseTransport(Between("nas", "relay"), "reality"),
-			RaiseTransport(Between("nas", "relay"), "quic"), SwitchTransport(Between("nas", "relay"), "quic"), SetExit("nas", "laptop"), SetExit("nas", "x"), SwitchTalk(ParsePair("nas~x")), SwitchTalk(ParsePair(""))},
+			RaiseTransport(Between("nas", "relay"), "quic"), SwitchTransport(Between("nas", "relay"), "quic"), SetExit("nas", "x"), SwitchTalk(ParsePair("nas~x")), SwitchTalk(ParsePair(""))},
 	}
 	s := small()
 	before, _ := json.Marshal(s.Snapshot())
@@ -390,32 +391,35 @@ func TestUndoHasAnEnd(t *testing.T) {
 // whole checks that nothing in the network names what isn't there.
 func whole(t *testing.T, n Network) {
 	t.Helper()
-	ids, names := map[NodeID]Kind{"": Server}, map[string]bool{}
+	names := map[string]bool{}
+	closedOff := func(id NodeID) bool { return n.Node(id) != nil && n.Node(id).ClosedOff }
+	device := func(id NodeID) bool { return n.Node(id) != nil && !n.Node(id).ClosedOff }
+	ids := map[NodeID]bool{}
 	for _, o := range n.Nodes {
-		if ids[o.ID] != "" || names[o.Name] {
+		if ids[o.ID] || names[o.Name] {
 			t.Fatalf("%s is there twice", o.Name)
 		}
-		ids[o.ID], names[o.Name] = o.Kind, true
+		ids[o.ID], names[o.Name] = true, true
 	}
 	for _, o := range n.Nodes {
-		if ids[o.ExitNode] != Server {
+		if o.ExitNode != "" && !closedOff(o.ExitNode) {
 			t.Fatalf("%s leaves from %s", o.Name, o.ExitNode)
 		}
 	}
 	sites := map[string]bool{}
 	for _, r := range n.Rules {
-		if r.Server == "" || ids[r.Server] != Server || sites[r.Site] {
+		if !closedOff(r.Server) || sites[r.Site] {
 			t.Fatalf("rule %+v", r)
 		}
 		sites[r.Site] = true
 	}
 	for _, l := range n.Links {
-		if ids[l.A] == "" || ids[l.B] == "" || ids[l.A] == Device && ids[l.B] == Device {
+		if !ids[l.A] || !ids[l.B] || device(l.A) && device(l.B) {
 			t.Fatalf("link %s", l)
 		}
 	}
 	for _, p := range n.Talks {
-		if ids[p.A] != Device || ids[p.B] != Device {
+		if !device(p.A) || !device(p.B) {
 			t.Fatalf("%s talk", p)
 		}
 	}
@@ -753,7 +757,7 @@ func TestPositions(t *testing.T) {
 	// Below the last card there is room for one that the spec brings, as far as it is.
 	do(t, s, func(s *Space) error { return s.Move("nas", Position{Y: 1_000_000}) })
 	s = with(t, s, func(f *Folder) {
-		f.Shown.Nodes = append(f.Shown.Nodes, Node{ID: "camera", Name: "camera", Kind: Device})
+		f.Shown.Nodes = append(f.Shown.Nodes, Node{ID: "camera", Name: "camera", Tunnel: true})
 	})
 	if n := node(t, s, Health{}, "camera"); n.Y <= 1_000_000 {
 		t.Errorf("the camera is at %v, %v", n.X, n.Y)

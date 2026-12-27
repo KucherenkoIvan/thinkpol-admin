@@ -18,14 +18,15 @@ type mapShape struct {
 	Dials []string             `json:"dials"` // "<dialer> <dialed>"
 	// Tried are the endpoints of those that don't use all that the dialed has.
 	Tried map[string][]string `json:"tried,omitempty"`
-	// Paths are those a map can travel over: between a device, which asks, and a
-	// server, which answers.
+	// Paths are those a map can travel over: between a node that asks for it and one
+	// that runs closed off, which answers.
 	Paths [][]string `json:"paths"`
 }
 
 type nodeShape struct {
-	Name        string     `json:"name"`
-	Server      bool       `json:"server"`
+	Name string `json:"name"`
+	// Answers: the node runs closed off, so others ask it for the map.
+	Answers     bool       `json:"server"`
 	IPv4        netip.Addr `json:"ipv4"`
 	IPv6        netip.Addr `json:"ipv6"`
 	Endpoints   []string   `json:"endpoints,omitempty"`
@@ -35,7 +36,7 @@ type nodeShape struct {
 func (p *planner) shape() *mapShape {
 	m := &mapShape{Nodes: map[string]nodeShape{}}
 	for i, n := range p.s.Nodes {
-		ns := nodeShape{Name: n.Name, Server: n.Kind == netmap.NodeServer, IPv4: p.ipv4[i], IPv6: p.ipv6[i]}
+		ns := nodeShape{Name: n.Name, Answers: n.RunsClosedOff(), IPv4: p.ipv4[i], IPv6: p.ipv6[i]}
 		ns.Endpoints = addressTexts(n.Endpoints)
 		if n.Reality != nil {
 			ns.ServerNames = n.Reality.ServerNames
@@ -62,7 +63,7 @@ func (p *planner) shape() *mapShape {
 		for _, n := range path.Nodes {
 			ids = append(ids, p.ids[n].String())
 		}
-		if m.Nodes[ids[0]].Server != m.Nodes[ids[len(ids)-1]].Server {
+		if m.Nodes[ids[0]].Answers != m.Nodes[ids[len(ids)-1]].Answers {
 			m.Paths = append(m.Paths, ids)
 		}
 	}
@@ -220,7 +221,7 @@ func (m *mapShape) cutOff(next *mapShape, order []string) []CutNode {
 	size, hasServer := map[string]int{}, map[string]bool{}
 	for _, id := range order {
 		size[now[id]]++
-		hasServer[now[id]] = hasServer[now[id]] || m.Nodes[id].Server
+		hasServer[now[id]] = hasServer[now[id]] || m.Nodes[id].Answers
 	}
 	// Of the groups that one falls into, the largest with a server is the
 	// network; the rest are cut off from it.
@@ -251,7 +252,7 @@ func (m *mapShape) explain(next *mapShape, now map[string]string, id string) Cut
 		if peer == "" {
 			continue
 		}
-		if m.Nodes[peer].Server && !slices.Contains(servers, m.Nodes[peer].Name) {
+		if m.Nodes[peer].Answers && !slices.Contains(servers, m.Nodes[peer].Name) {
 			servers = append(servers, m.Nodes[peer].Name)
 		}
 		if why == nil && now[peer] != now[id] {
@@ -262,7 +263,7 @@ func (m *mapShape) explain(next *mapShape, now map[string]string, id string) Cut
 		return c
 	}
 	c.Reason, c.instead = why.what, why.instead
-	if !m.Nodes[id].Server && len(servers) == 1 {
+	if !m.Nodes[id].Answers && len(servers) == 1 {
 		c.Reason = servers[0] + " is its only server, and " + c.Reason
 	}
 	return c

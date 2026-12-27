@@ -34,9 +34,9 @@ func NewPulls(m domain.CanvasReadModel, layer domain.Layer, from domain.NodeID, 
 			pull.Says = refused.Reason
 		case layer == domain.Physical:
 			pull.Says = "link " + start.Name + " – " + n.Name
-		case start.Kind == n.Kind:
+		case start.ClosedOff == n.ClosedOff:
 			pull.Says = start.Name + " ↔ " + n.Name
-		case n.Kind == domain.Server:
+		case n.ClosedOff:
 			pull.Says = start.Name + ": internet through " + n.Name
 		default:
 			pull.Says = n.Name + ": internet through " + start.Name

@@ -40,7 +40,7 @@ func (s *Space) Add(at Position) (NodeID, error) {
 	if err := s.put(id, at); err != nil {
 		return "", err
 	}
-	node := Node{ID: id, Kind: Device, Icon: "laptop", Name: s.freeName("laptop"), Invite: &Invite{}}
+	node := Node{ID: id, Tunnel: true, Icon: "laptop", Name: s.freeName("laptop"), Invite: &Invite{}}
 	return id, s.Edit(edit(func(n *Network) { n.Nodes = append(n.Nodes, node) }))
 }
 

@@ -251,7 +251,7 @@ function NodeOnOverlay({ view, node }: { view: View; node: NodeView }) {
         <div className="row mono strong">{node.hostname}</div>
         <div className="row mono">{node.ipv4}</div>
       </Section>
-      {node.kind === 'server' ? (
+      {node.closedOff ? (
         <Section title="Traffic out">
           {here
             .filter((n) => n.exitNode === node.id)
@@ -282,7 +282,7 @@ function NodeOnOverlay({ view, node }: { view: View; node: NodeView }) {
               <select className="field" value={node.exitNode} onChange={(event) => act({ do: 'exit', on: node.id, to: event.target.value })}>
                 <option value="">none</option>
                 {here
-                  .filter((n) => n.kind === 'server')
+                  .filter((n) => n.closedOff)
                   .map((n) => (
                     <option key={n.id} value={n.id}>
                       {n.name}
@@ -300,7 +300,7 @@ function NodeOnOverlay({ view, node }: { view: View; node: NodeView }) {
           <Section title="Talks to">
             <div className="scroll">
               {here
-                .filter((n) => n.kind === 'device' && n.id !== node.id)
+                .filter((n) => !n.closedOff && n.id !== node.id)
                 .map((n) => {
                   const talk = view.talks.find((t) => (t.a === n.id && t.b === node.id) || (t.b === n.id && t.a === node.id))
                   return (

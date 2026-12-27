@@ -273,7 +273,7 @@ describe('the page', { concurrency: 3 }, () => {
   })
 
   scenario('the spec is written by somebody else while the page is open', async (o) => {
-    o.say('spec - {name: camera, kind: device}')
+    o.say('spec - {name: camera}')
     await o.card('camera').waitFor()
     await o.list()
     await o.panel.getByText('camera.pub').waitFor() // no map can be made without its keys
@@ -312,7 +312,7 @@ describe('the page', { concurrency: 3 }, () => {
     assert.equal(await page.getByRole('dialog').count(), 0)
     await o.drag(o.button('Device'), [620, 640])
     await page.locator('.card .name:focus').press('Enter')
-    await page.locator('.card.device.new').waitFor()
+    await page.locator('.card.new').waitFor()
     await o.button('Arrange').click()
     await o.button('Undo').click()
     await o.gone(page.locator('.card.new'))

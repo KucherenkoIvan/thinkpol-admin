@@ -29,7 +29,7 @@ func TestWhichLinksReconnect(t *testing.T) {
 		"a server gets an address":    {addresses, `["udp://192.0.2.1:4500", "udp://192.0.2.9:4500"]`, day, 2},
 		"a device leaves":             {"  - [b, s1]\n", "", day, 0},
 		"every secret is replaced":    {"", "", 31 * day, 5},
-		"a device gets another chain": {"  - {name: a, kind: device}\n", "  - {name: a, kind: device, tunnel: false}\n", day, 0},
+		"a device gets another chain": {"  - {name: a}\n", "  - {name: a, tunnel: false}\n", day, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBuilder(t)
@@ -48,6 +48,35 @@ func TestWhichLinksReconnect(t *testing.T) {
 				t.Error("looking changed the secrets")
 			}
 		})
+	}
+}
+
+// The way on from a spec that this version doesn't read: the next build doesn't read it.
+func TestAPublishedSpecThatIsNotReadTellsHowToGoOn(t *testing.T) {
+	b := newBuilder(t)
+	dir := b.opts.KeysDir
+	if err := keyfile.Write(spaceFiles(dir, dir, b.f.space)...); err != nil {
+		t.Fatal(err)
+	}
+	build(b, day0)
+	path := filepath.Join(dir, SecretsFile)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := strings.Replace(string(data), "nodes:", "gone: 1\\nnodes:", 1)
+	if old == string(data) {
+		t.Fatal("the secrets file has no spec")
+	}
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadPublished(dir, day0); err == nil || !strings.Contains(err.Error(), "tpol-admin map build") {
+		t.Errorf("%v, want how to go on", err)
+	}
+	build(b, day0.Add(day))
+	if _, err := ReadPublished(dir, day0.Add(day)); err != nil {
+		t.Error(err)
 	}
 }
 

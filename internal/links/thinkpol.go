@@ -108,7 +108,7 @@ func Explain(err error) error {
 		why := map[string]string{
 			"map_refused":   "it is in another space, or the map is damaged",
 			"map_not_newer": "it has a newer map",
-			"server_mode":   "it runs as a server, and this needs a device",
+			"closed_off":    "it runs closed off, and this needs a node that doesn't",
 			"unknown_node":  "its map has no path to that server",
 		}[refused.Code]
 		return fmt.Errorf("thinkpol on this machine refused: %s", cmp.Or(why, strconv.Quote(refused.Code)))

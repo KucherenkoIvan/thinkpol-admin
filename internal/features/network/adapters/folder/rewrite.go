@@ -48,7 +48,7 @@ func (s source) ways() []domain.Pair {
 // ends are a device and its server, or two servers.
 func ends(n domain.Network, p domain.Pair) (domain.Node, domain.Node) {
 	a, b := n.Node(p.A), n.Node(p.B)
-	if a.Kind == domain.Server {
+	if a.ClosedOff {
 		return *b, *a
 	}
 	return *a, *b
@@ -182,10 +182,10 @@ func (s *source) rename(want domain.Network) error {
 
 func (s *source) setLinks(want domain.Network, _ []source) error {
 	// A device gets its ways through the servers' links.
-	for _, kind := range []domain.Kind{domain.Server, domain.Device} {
+	for _, closedOff := range []bool{true, false} {
 		for _, l := range want.Links {
 			a, b := ends(want, l.Pair)
-			if _, linked := order(s.network(), l.Pair); !linked && a.Kind == kind {
+			if _, linked := order(s.network(), l.Pair); !linked && a.ClosedOff == closedOff {
 				if err := s.take(s.Link(a.Name, b.Name)); err != nil {
 					return err
 				}
@@ -256,14 +256,14 @@ func (s *source) setWays(want domain.Network, was []domain.Pair, before domain.N
 	}
 	is := s.network()
 	for _, d := range is.Nodes {
-		if d.Kind != domain.Device {
+		if !d.Tunnel {
 			continue
 		}
 		alone := !slices.ContainsFunc(was, func(p domain.Pair) bool { return p.A == d.ID || p.B == d.ID })
 		old := before.Node(d.ID)
 		for _, server := range is.Nodes {
 			goes := d.ExitNode == server.ID ||
-				!d.Outside && slices.ContainsFunc(is.Rules, func(r domain.Rule) bool { return r.Server == server.ID })
+				slices.ContainsFunc(is.Rules, func(r domain.Rule) bool { return r.Server == server.ID })
 			if goes && (alone || old == nil || d.ExitNode != old.ExitNode || slices.Contains(was, domain.Between(d.ID, server.ID))) {
 				_ = s.take(s.Reach(d.Name, server.Name))
 			}
@@ -280,7 +280,7 @@ func (s *source) check(want domain.Network) error {
 		n.Nodes = slices.Clone(n.Nodes)
 		for i := range n.Nodes {
 			o := &n.Nodes[i]
-			*o = domain.Node{ID: o.ID, Name: o.Name, Kind: o.Kind, Endpoints: o.Endpoints, ExitNode: o.ExitNode}
+			*o = domain.Node{ID: o.ID, Name: o.Name, ClosedOff: o.ClosedOff, Endpoints: o.Endpoints, ExitNode: o.ExitNode}
 		}
 	}
 	otherLink := func(l domain.Link) bool {
