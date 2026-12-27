@@ -170,8 +170,9 @@ paths:
 # the interface they are passed over, and the next transport is tried, if there is
 # one. For udp and reality only. udp's packets must fit the interface: set the
 # dialing server's link_mtu to the interface's MTU, plus 20 if the other server's
-# address is IPv4. The dialing server must be updated first: an older one refuses
-# such a map and keeps the one it has.
+# address is IPv4. With less than 1460 the paths through that link carry no IPv6
+# inside the space; reality has neither limit. The dialing server must be updated
+# first: an older one refuses such a map and keeps the one it has.
 links:
   - between: [device-b, server-1]
     transports: [reality]
