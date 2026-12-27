@@ -85,7 +85,7 @@ func (f *Folder) unsent(err error) error {
 	return f.outcome(err)
 }
 
-// Codes are those of the machines that ask to join.
+// Codes are the join codes of the machines that ask to join.
 func (f *Folder) Codes(sealed map[string][]byte) (map[string]string, error) {
 	return f.links.Codes(sealed, time.Now())
 }

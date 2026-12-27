@@ -1,4 +1,4 @@
-// Package domain is a thinkpol network as its owner edits it: the Network is
+// Package domain is a thinkpol space as its admin edits it: the Network is
 // one small value, an Edit makes the next one or refuses with a reason, and a
 // Space is the draft beside the published maps.
 //
@@ -27,7 +27,7 @@ type Network struct {
 	Links []Link
 	Rules []Rule
 	Talks []Pair // devices that may talk to each other
-	// Default is the exit of a device that has none of its own.
+	// Default is the exit node of a device that has none of its own.
 	Default NodeID
 	// Source is the spec that says all this, but for the devices that wait to
 	// join. Empty after an edit, until it is written.
@@ -49,9 +49,9 @@ type Node struct {
 	// OwnListen: where it listens is written apart from its endpoints.
 	OwnListen bool
 
-	// Exit is the server a device's traffic leaves from, all but what the rules
+	// ExitNode is the server a device's traffic leaves from, all but what the rules
 	// send elsewhere. Empty: it stays outside the space.
-	Exit NodeID
+	ExitNode NodeID `json:"Exit"` // as it is stored
 	// Outside: what the rules send elsewhere stays outside too.
 	Outside bool
 	// Invite is by what a new device joins; nil once it is in the space.
@@ -196,9 +196,9 @@ func (n Network) Linked(id NodeID) bool {
 	return slices.ContainsFunc(n.Links, func(l Link) bool { return l.Has(id) })
 }
 
-func (n Network) ExitFor(device NodeID) NodeID {
+func (n Network) ExitNodeFor(device NodeID) NodeID {
 	if d := n.Node(device); d != nil {
-		return d.Exit
+		return d.ExitNode
 	}
 	return ""
 }
@@ -234,8 +234,8 @@ func (n *Network) remove(id NodeID) {
 		n.Default = ""
 	}
 	for i, o := range n.Nodes {
-		if o.Exit == id {
-			n.Nodes[i].Exit = n.Default
+		if o.ExitNode == id {
+			n.Nodes[i].ExitNode = n.Default
 		}
 	}
 }
@@ -245,7 +245,7 @@ func (n *Network) remove(id NodeID) {
 func (n *Network) copyNode(from Network, id NodeID) {
 	from = from.Clone()
 	node := *from.Node(id)
-	node.Exit = ""
+	node.ExitNode = ""
 	n.Nodes = append(n.Nodes, node)
 	for _, l := range from.Links {
 		if l.Has(id) && n.both(l.Pair) && n.Link(l.Pair) == nil {
@@ -259,8 +259,8 @@ func (n *Network) copyNode(from Network, id NodeID) {
 	}
 	for _, o := range from.Nodes {
 		// what remove gave the others instead is taken back
-		if now := n.ExitFor(o.ID); (o.ID == id || o.Exit == id) && n.Node(o.Exit) != nil && n.Node(o.ID) != nil && (now == "" || now == n.Default) {
-			n.Node(o.ID).Exit = o.Exit
+		if now := n.ExitNodeFor(o.ID); (o.ID == id || o.ExitNode == id) && n.Node(o.ExitNode) != nil && n.Node(o.ID) != nil && (now == "" || now == n.Default) {
+			n.Node(o.ID).ExitNode = o.ExitNode
 		}
 	}
 	if from.Default == id {

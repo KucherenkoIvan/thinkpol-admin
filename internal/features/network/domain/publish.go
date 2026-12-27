@@ -62,7 +62,7 @@ func (m Map) OnItsWay(h Health, now time.Time) bool {
 
 func (s *Space) Unsent(h Health, now time.Time) bool { return s.state.Maps[0].Unsent(h, now) }
 
-// CheckPublish refuses a map that the owner wouldn't want. Anyway is their answer
+// CheckPublish refuses a map that the admin wouldn't want. Anyway is their answer
 // to who would be cut off.
 func (s *Space) CheckPublish(h Health, now time.Time, anyway bool) error {
 	switch {

@@ -1,4 +1,4 @@
-// What the owner does, in the installed Chrome against the real program with
+// What the admin does, in the installed Chrome against the real program with
 // its example network. `make test-page` builds the program first.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -40,7 +40,7 @@ const scenario = (name, steps) =>
     }
     try {
       await open()
-      await steps(owner(page, app), async () => {
+      await steps(admin(page, app), async () => {
         app.say('restart')
         await open()
       })
@@ -51,7 +51,7 @@ const scenario = (name, steps) =>
     }
   })
 
-function owner(page, app) {
+function admin(page, app) {
   const card = (name) => page.locator(`[data-name="${name}"]`)
   const button = (name) => page.getByRole('button', { name, exact: true })
   const panel = page.locator('.panel')
@@ -81,10 +81,10 @@ function owner(page, app) {
     publish: () => panel.getByRole('button', { name: /^Publish/ }).click(),
     map: (version) => button(`Map ${version}`).waitFor(),
     gone: (thing) => thing.waitFor({ state: 'detached' }),
-    // asks has a new machine open the link in the window, and returns the code its owner sees
+    // asks has a new machine open the link in the window, and returns the join code its owner sees
     asks: async (name) => {
       app.say(`join ${await page.getByRole('dialog', { name }).locator('output').textContent()}`)
-      const code = (await app.next()).replace('code ', '')
+      const code = (await app.next()).replace('join code ', '')
       await card(name).getByText(code, { exact: true }).waitFor()
     },
     undo: () => page.keyboard.press('Meta+z'),
@@ -111,7 +111,7 @@ test('a link runs behind no other card, however far down its device is', () => {
 })
 
 describe('the page', { concurrency: 3 }, () => {
-  scenario('a machine joins, its exit is set, undone, taken back; a restart keeps it all', async (o, restart) => {
+  scenario('a machine joins, its exit node is set, undone, taken back; a restart keeps it all', async (o, restart) => {
     await o.addDevice('tablet')
     await o.pull('tablet', 'relay', 'link tablet – relay')
     await o.window('tablet').getByText('thinkpol://').waitFor()
@@ -150,7 +150,7 @@ describe('the page', { concurrency: 3 }, () => {
     await o.window('tablet').getByText('works once').waitFor()
     await o.asks('tablet')
     await o.button('Decline').click()
-    await o.button('New link').click()
+    await o.button('New invite').click()
     await o.window('tablet').getByText('works once').waitFor()
     await o.asks('tablet')
 
@@ -196,7 +196,7 @@ describe('the page', { concurrency: 3 }, () => {
     await o.changes(0)
   })
 
-  scenario('a link: what is tried first, and the last one a machine has', async (o) => {
+  scenario('a link: what is tried first, and the last one a node has', async (o) => {
     const { page } = o
     await page.getByLabel('laptop – relay-home').focus()
     await page.keyboard.press('Enter')

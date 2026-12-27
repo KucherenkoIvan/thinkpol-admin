@@ -10,7 +10,7 @@ import (
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
 )
 
-// ActionRequest is one thing the owner did. Do says which; the others are its
+// ActionRequest is one thing the admin did. Do says which; the others are its
 // arguments, and what On is (a node, a pair, a change) depends on it, as To does.
 type ActionRequest struct {
 	Do    string        `json:"do" binding:"required"`

@@ -12,7 +12,7 @@ type Health struct {
 	// Builds are of the maps that this machine and the servers it asks run.
 	Builds map[NodeID]uint64
 	Links  map[Pair]LinkHealth // this machine's
-	// Codes are those of the machines that ask to join, by their invites' places:
+	// Codes are the join codes of the machines that ask to join, by their invites' places:
 	// both screens show the same.
 	Codes map[string]string
 	// Sent is when the last map was handed in by the app.

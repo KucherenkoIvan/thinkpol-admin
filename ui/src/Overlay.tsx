@@ -39,7 +39,7 @@ export function Overlay({ view, places, selected }: { view: View; places: Places
       bands.push(<Band key={`${device} ${server} ${sites}`} path={path} width={width(1)} look={look} />)
     })
     let y = centre - (mine.length * step) / 2
-    for (const exit of view.exits.filter((e) => e.server === server)) {
+    for (const exit of view.exitNodes.filter((e) => e.server === server)) {
       const all = exit.sites.length > 0
       const through: Route[] = mine.filter((r) => r.sites === all)
       const middleY = y + (through.length * step) / 2
@@ -56,7 +56,7 @@ export function Overlay({ view, places, selected }: { view: View; places: Places
         <button key={key} className={cx('door nopan', look)} style={{ top: door - top }} onClick={() => open(all ? 'sites' : 'node', server)}>
           {all
             ? exit.sites.map((site) => <span key={site}>{site}</span>)
-            : `everything${view.exits.some((e) => e.sites.length) ? ' else' : ''}`}
+            : `everything${view.exitNodes.some((e) => e.sites.length) ? ' else' : ''}`}
         </button>,
       )
     }

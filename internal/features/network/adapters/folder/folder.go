@@ -276,11 +276,11 @@ func plain(s *devmap.Spec) map[string]any {
 		all["list "+l.Name] = l
 	}
 	for _, ch := range s.Chains {
-		all["chain "+ch.Name] = name(ch.Exit)
+		all["chain "+ch.Name] = name(ch.ExitNode)
 	}
 	for _, o := range s.Orders {
 		a, b := name(o.Between[0]), name(o.Between[1])
-		all["order "+min(a, b)+" "+max(a, b)] = [][]string{o.Transports, o.ByExitInterface}
+		all["order "+min(a, b)+" "+max(a, b)] = [][]string{o.Transports, o.ByEgressInterface}
 	}
 	for _, p := range s.Paths {
 		path := make([]string, len(p.Nodes))
@@ -320,7 +320,7 @@ func plain(s *devmap.Spec) map[string]any {
 	return all
 }
 
-// line is the first thing an error says, as the owner reads it on the canvas.
+// line is the first thing an error says, as the admin reads it on the canvas.
 func (f *Folder) line(err error) string {
 	var at *devmap.Error
 	text := err.Error()

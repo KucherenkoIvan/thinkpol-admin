@@ -15,7 +15,7 @@ const deviceSpec = `nodes:
   - {name: a, kind: device}
   - {name: b, kind: device}
   - {name: c, kind: device, chains: [spare]}
-  - {name: quiet, kind: device, overlay: false}
+  - {name: quiet, kind: device, lan: false}
 paths:
   - [a, in-1, [mid, in-2], out]
   - [b, in-2, out]
@@ -27,8 +27,8 @@ paths:
 # the rules
 rules: [default -> chain:nl]
 chains:
-  - {name: nl, exit: out}
-  - {name: spare, exit: alone}
+  - {name: nl, exit_node: out}
+  - {name: spare, exit_node: alone}
 `
 
 func parseDeviceSpec(t *testing.T, text string) *Spec {
@@ -49,14 +49,14 @@ func TestAddedDevicesPaths(t *testing.T) {
 		unreachable []string
 	}{
 		// The exit both ways in-1 has to it, devices of in-1 directly and of in-2
-		// through it; nothing leads to one whose overlay is off.
+		// through it; nothing leads to one whose lan is off.
 		{"in-1", true, "", []string{"[new, in-1]", "[new, in-1, mid, out]", "[new, in-1, in-2, out]", "[new, in-1, a]", "[new, in-1, in-2, b]", "[new, in-1, in-2, c]"}, nil},
 		{"in-1", false, "tunnel: false", []string{"[new, in-1]", "[new, in-1, a]", "[new, in-1, in-2, b]", "[new, in-1, in-2, c]"}, nil},
 		// A server that doesn't relay, and is the exit of another chain.
 		{"alone", false, "tunnel: false", []string{"[new, alone]"}, []string{"a", "b", "c"}},
 	} {
 		s := parseDeviceSpec(t, deviceSpec)
-		got, unreachable, err := s.AddDevice(Device{Name: "new", Server: tc.server, Overlay: true, Tunnel: tc.tunnel})
+		got, unreachable, err := s.AddDevice(Device{Name: "new", Server: tc.server, LAN: true, Tunnel: tc.tunnel})
 		if err != nil {
 			t.Errorf("%s: %v", tc.server, err)
 			continue
@@ -87,7 +87,7 @@ func TestAnAddedDeviceKeepsItsServerAsAPeer(t *testing.T) {
 	text = strings.Replace(text, "  - [c, alone]\n", "  - [c, alone]\n  - [a, alone, out]\n", 1)
 	for _, tunnel := range []bool{true, false} {
 		s := parseDeviceSpec(t, text)
-		got, _, err := s.AddDevice(Device{Name: "new", Server: "alone", Overlay: true, Tunnel: tunnel})
+		got, _, err := s.AddDevice(Device{Name: "new", Server: "alone", LAN: true, Tunnel: tunnel})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -117,7 +117,7 @@ paths:
   - [x, s1, s3]
   - [b, s2]
 `
-	got, _, err := parseDeviceSpec(t, text).AddDevice(Device{Name: "new", Server: "s1", Overlay: true})
+	got, _, err := parseDeviceSpec(t, text).AddDevice(Device{Name: "new", Server: "s1", LAN: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,18 +129,18 @@ paths:
 
 func TestAddDeviceKeepsTheText(t *testing.T) {
 	s := parseDeviceSpec(t, deviceSpec)
-	got, _, err := s.AddDevice(Device{Name: "new", Server: "in-2", Overlay: false, Tunnel: true})
+	got, _, err := s.AddDevice(Device{Name: "new", Server: "in-2", LAN: false, Tunnel: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := strings.Replace(deviceSpec, "overlay: false}\n", "overlay: false}\n  - name: new\n    kind: device\n    overlay: false\n", 1)
+	want := strings.Replace(deviceSpec, "lan: false}\n", "lan: false}\n  - name: new\n    kind: device\n    lan: false\n", 1)
 	want = strings.Replace(want, "  # - [c, in-1]\n", "  # - [c, in-1]\n  - [new, in-2]\n  - [new, in-2, out]\n", 1)
 	if got.Source != want {
 		t.Errorf("got\n%s\nwant\n%s", got.Source, want)
 	}
 	// The last key of the file, without a line end, and lists that aren't indented.
 	text := "paths:\n- [a, s]\n# nodes\nnodes:\n- {name: a, kind: device}\n- {name: s, kind: server, ingress: true, endpoints: [\"udp://192.0.2.1:1\"]}"
-	got, _, err = parseDeviceSpec(t, text).AddDevice(Device{Name: "new", Server: "s", Overlay: true})
+	got, _, err = parseDeviceSpec(t, text).AddDevice(Device{Name: "new", Server: "s", LAN: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,9 +154,9 @@ func TestDevicesThatCantBeAdded(t *testing.T) {
 		text string
 		d    Device
 	}{
-		"has a node a already": {deviceSpec, Device{Name: "a", Server: "in-1", Overlay: true}},
-		"has no server in-9":   {deviceSpec, Device{Name: "new", Server: "in-9", Overlay: true}},
-		"has ingress off":      {deviceSpec, Device{Name: "new", Server: "mid", Overlay: true}},
+		"has a node a already": {deviceSpec, Device{Name: "a", Server: "in-1", LAN: true}},
+		"has no server in-9":   {deviceSpec, Device{Name: "new", Server: "in-9", LAN: true}},
+		"has ingress off":      {deviceSpec, Device{Name: "new", Server: "mid", LAN: true}},
 		"no way from alone":    {deviceSpec, Device{Name: "new", Server: "alone", Tunnel: true}},
 		"no default exit":      {strings.Replace(deviceSpec, "chain:nl]", "direct]", 1), Device{Name: "new", Server: "in-2", Tunnel: true}},
 	} {

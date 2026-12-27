@@ -127,14 +127,14 @@ func (t *Thinkpol) Up()                { t.change(func() { t.down, t.off = map[s
 // Off is what the owner of this machine does with one press.
 func (t *Thinkpol) Off() { t.change(func() { t.off = true }) }
 
-// Ask has a new machine open a link; both screens show the code.
+// Ask has a new machine open a link; both screens show the join code.
 func (t *Thinkpol) Ask(text string) (code string, err error) {
 	link, err := join.ParseLink(strings.TrimSpace(text))
 	if err != nil {
 		return "", err
 	}
 	k := keyfile.NewNodeKeys()
-	sealed, err := join.Request{WireGuardKey: k.WireGuard.Public(), MapKey: k.Map.Public(), Host: "tablet", System: "Android 17", Version: "0.5.0", Overlay: true, Tunnel: true}.Seal(link.Admin)
+	sealed, err := join.Request{WireGuardKey: k.WireGuard.Public(), MapKey: k.Map.Public(), Host: "tablet", System: "Android 17", Version: "0.5.0", LAN: true, Tunnel: true}.Seal(link.Admin)
 	if err != nil {
 		return "", err
 	}
@@ -245,7 +245,7 @@ func (t *Thinkpol) WatchServers(req *localapiv1.WatchServersRequest, stream loca
 			}
 			r := &localapiv1.WatchServersResponse{Server: id, MapVersion: t.has[id]}
 			for place, sealed := range t.waiting[id] {
-				r.Waiting = append(r.Waiting, &localapiv1.WaitingRequest{Place: place, Sealed: sealed})
+				r.Waiting = append(r.Waiting, &localapiv1.WaitingJoinRequest{Place: place, Sealed: sealed})
 			}
 			answers = append(answers, r)
 		}

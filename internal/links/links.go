@@ -103,7 +103,7 @@ func (s Space) List(ctx context.Context, now time.Time) ([]Link, error) {
 		return nil, err
 	}
 	type answer struct {
-		waiting []*localapiv1.WaitingRequest
+		waiting []*localapiv1.WaitingJoinRequest
 		err     error
 	}
 	answers := map[string]answer{}
@@ -165,7 +165,7 @@ func (s Space) Codes(sealed map[string][]byte, now time.Time) (map[string]string
 	return codes, nil
 }
 
-// seen are the machines this one has a tunnel with. One whose overlay is off is
+// seen are the nodes this one is connected to. One whose lan is off is
 // never among them.
 func (s Space) seen(ctx context.Context) map[string]bool {
 	ctx, cancel := context.WithTimeout(ctx, answerTime)
@@ -181,7 +181,7 @@ func (s Space) seen(ctx context.Context) map[string]bool {
 	return seen
 }
 
-func requestAt(p *devmap.Published, pl devmap.Place, waiting []*localapiv1.WaitingRequest) (r join.Request, asked bool, err error) {
+func requestAt(p *devmap.Published, pl devmap.Place, waiting []*localapiv1.WaitingJoinRequest) (r join.Request, asked bool, err error) {
 	for _, w := range waiting {
 		if w.GetPlace() == pl.Node {
 			r, err = join.OpenRequest(p.RequestKey(), w.GetSealed())
@@ -195,11 +195,11 @@ func codeOf(p *devmap.Published, pl devmap.Place, r join.Request) string {
 	return join.Code(p.Space(), pl.Credential, r.WireGuardKey, r.MapKey)
 }
 
-// Answer is what the admin decides on a request; what is unset stays as asked,
+// Answer is what the admin decides on a join request; what is unset stays as asked,
 // and the name as in the link.
 type Answer struct {
-	Name            string
-	Overlay, Tunnel *bool
+	Name        string
+	LAN, Tunnel *bool
 	// Exit is the server its traffic leaves from; empty: the space's.
 	Exit string
 }
@@ -207,11 +207,11 @@ type Answer struct {
 type Approval struct {
 	Change
 	Device devmap.Device
-	// Unreachable devices have no path to the new one, though both have overlay on.
+	// Unreachable devices have no path to the new one, though both have lan on.
 	Unreachable []string
 }
 
-// Approve takes the code its machine shows, and refuses another machine. An error
+// Approve takes the join code its machine shows, and refuses another machine. An error
 // with an Approval is as New's.
 func (s Space) Approve(ctx context.Context, now time.Time, name, code string, a Answer) (Approval, error) {
 	p, err := s.open(ctx, now)
@@ -230,24 +230,24 @@ func (s Space) Approve(ctx context.Context, now time.Time, name, code string, a 
 	r, asked, err := requestAt(p, *pl, waiting)
 	switch {
 	case !asked:
-		return Approval{}, devmap.Refuse("no machine has used %s's link yet", name)
+		return Approval{}, devmap.Refuse("no machine has used %s's join link yet", name)
 	case err != nil:
-		return Approval{}, devmap.Refuse("the request can't be read (%w): decline it", err)
+		return Approval{}, devmap.Refuse("the join request can't be read (%w): decline it", err)
 	case strings.Join(strings.Fields(code), "") != strings.ReplaceAll(codeOf(p, *pl, r), " ", ""):
-		return Approval{}, devmap.Refuse("the machine that used %s's link shows another code than %s: if that is what you were told, somebody else used the link, so decline it", name, code)
+		return Approval{}, devmap.Refuse("the machine that used %s's join link shows another join code than %s: if that is what you were told, somebody else used the join link, so decline it", name, code)
 	}
-	d := devmap.Device{Name: name, Server: server, Overlay: r.Overlay, Tunnel: r.Tunnel, Exit: a.Exit}
+	d := devmap.Device{Name: name, Server: server, LAN: r.LAN, Tunnel: r.Tunnel, Exit: a.Exit}
 	if a.Name != "" {
 		d.Name = a.Name
 	}
-	if a.Overlay != nil {
-		d.Overlay = *a.Overlay
+	if a.LAN != nil {
+		d.LAN = *a.LAN
 	}
 	if a.Tunnel != nil {
 		d.Tunnel = *a.Tunnel
 	}
-	if !d.Overlay && !d.Tunnel {
-		return Approval{}, devmap.Refuse("neither overlay nor tunnel is on, so there is nothing to connect to: turn one on, or decline")
+	if !d.LAN && !d.Tunnel {
+		return Approval{}, devmap.Refuse("neither lan nor tunnel is on, so there is nothing to connect to: turn one on, or decline")
 	}
 	if err := s.nameFree(p, d.Name, now, pl); err != nil {
 		return Approval{}, err
@@ -315,9 +315,9 @@ func undecided(p *devmap.Published, name string, now time.Time) (*devmap.Place, 
 	case pl.Decision != devmap.Undecided:
 		return nil, "", devmap.Refuse("%s is %s already", name, pl.Decision)
 	case !now.Before(pl.Until):
-		return nil, "", devmap.Refuse("%s's link ended on %s: make a new one", name, devmap.Date(pl.Until))
+		return nil, "", devmap.Refuse("%s's join link ended on %s: make a new one", name, devmap.Date(pl.Until))
 	case !there:
-		return nil, "", devmap.Refuse("the server of %s's link is gone from the space: make a new link through another one", name)
+		return nil, "", devmap.Refuse("the server of %s's join link is gone from the space: make a new one through another server", name)
 	}
 	return pl, server, nil
 }
@@ -329,11 +329,11 @@ func (s Space) nameFree(p *devmap.Published, name string, now time.Time, own *de
 	}
 	for _, n := range p.Spec.Nodes {
 		if n.Name == name {
-			return devmap.Refuse("the space has a machine %s already", name)
+			return devmap.Refuse("the space has a node %s already", name)
 		}
 	}
 	if pl, err := p.Place(name); err == nil && pl != own && pl.Decision == devmap.Undecided && now.Before(pl.Until) {
-		return devmap.Refuse("%s has an open link already: decline it first", name)
+		return devmap.Refuse("%s has an open join link already: decline it first", name)
 	}
 	if file := filepath.Join(s.KeysDir, keyfile.NodePublicFile(name)); fileExists(file) {
 		return devmap.Refuse("%s is there, of a machine that isn't in the space: delete it if that machine is gone, or take another name", file)

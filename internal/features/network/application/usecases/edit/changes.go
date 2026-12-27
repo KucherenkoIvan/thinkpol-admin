@@ -76,12 +76,12 @@ func (c comparison) words(change domain.Change) (sign string, texts []string) {
 		return c.link(pair)
 	case domain.ExitChange:
 		switch {
-		case c.old.ExitFor(id) == "":
-			return "+", []string{now.Name, "internet through", c.name(now.Exit)}
-		case now.Exit == "":
-			return "−", []string{now.Name, "internet through", c.name(was.Exit)}
+		case c.old.ExitNodeFor(id) == "":
+			return "+", []string{now.Name, "internet through", c.name(now.ExitNode)}
+		case now.ExitNode == "":
+			return "−", []string{now.Name, "internet through", c.name(was.ExitNode)}
 		}
-		return "·", []string{now.Name, "internet through", c.name(now.Exit)}
+		return "·", []string{now.Name, "internet through", c.name(now.ExitNode)}
 	case domain.TalkChange:
 		if sign = "−"; slices.Contains(c.now.Talks, pair) {
 			sign = "+"

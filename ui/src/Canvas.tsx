@@ -63,7 +63,7 @@ const Card = memo(function Card({ data }: NodeProps<CardNode>) {
           <b>{node.name}</b>
         )}
         {asks ? (
-          <span className="code">{node.code}</span>
+          <span className="code">{node.joinCode}</span>
         ) : (
           <span className="says">{says}</span>
         )}
@@ -73,7 +73,7 @@ const Card = memo(function Card({ data }: NodeProps<CardNode>) {
       )}
       {asks && (
         <span className="answer nodrag nopan" onClick={(event) => event.stopPropagation()}>
-          <button className="button main" onClick={() => publish({ do: 'approve', on: node.id, to: node.code })}>
+          <button className="button main" onClick={() => publish({ do: 'approve', on: node.id, to: node.joinCode })}>
             Approve
           </button>
           <button className="button" onClick={() => act({ do: 'decline', on: node.id })}>
@@ -182,7 +182,7 @@ export function Canvas({ view, desk, places, refused, showMenu }: CanvasProps) {
         const known = new Map(shown.map((node) => [node.id, node]))
         return view.nodes.map((node) => {
           const before = known.get(node.id)
-          // a card in the owner's hand, or on its way to the server, stays there
+          // a card in the admin's hand, or on its way to the server, stays there
           const stays = before && (before.dragging || unsaved.current.has(node.id))
           const position = stays || (before?.position.x === node.x && before.position.y === node.y) ? before!.position : { x: node.x, y: node.y }
           const data = keep(before?.data, cardData(view, node, desk, pulling))!
@@ -289,7 +289,7 @@ export function Canvas({ view, desk, places, refused, showMenu }: CanvasProps) {
   const startPull = async (from: string) => {
     letGo.current = false
     change(() => ({ selected: '', renaming: '' }))
-    const { layer } = desk // the line stays on it when the owner turns to the other
+    const { layer } = desk // the line stays on it when the admin turns to the other
     setPulling({ from, layer, answers: [] })
     const answers = await getPulls(layer, from)
     setPulling((now) => (now?.from === from && now.layer === layer ? { from, layer, answers: answers ?? [] } : now))

@@ -84,7 +84,7 @@ func runLinkList(fs *flag.FlagSet, args []string, stdout, _ io.Writer) error {
 		return err
 	}
 	if len(all) == 0 {
-		_, err = fmt.Fprintln(stdout, "no links")
+		_, err = fmt.Fprintln(stdout, "no join links")
 	}
 	for _, l := range all {
 		_, err = io.WriteString(stdout, describeLink(l, time.Now()))
@@ -106,7 +106,7 @@ func describeLink(l links.Link, now time.Time) string {
 		if now.Before(l.Until) {
 			fmt.Fprintf(&b, "; it can connect for the first time until %s", until)
 		} else {
-			b.WriteString("; if it never connected, it needs a new link")
+			b.WriteString("; if it never connected, it needs a new join link")
 		}
 	case links.Connected:
 		b.WriteString("approved and connected")
@@ -121,11 +121,11 @@ func describeLink(l links.Link, now time.Time) string {
 	b.WriteString("\n")
 	if l.Code != "" {
 		r := l.Request
-		fmt.Fprintf(&b, "  code     %s\n  machine  %s, %s, thinkpol %s\n", l.Code, r.Host, r.System, r.Version)
+		fmt.Fprintf(&b, "  join code  %s\n  machine    %s, %s, thinkpol %s\n", l.Code, r.Host, r.System, r.Version)
 		if r.Name != "" {
-			fmt.Fprintf(&b, "  name     asks to be called %q\n", r.Name)
+			fmt.Fprintf(&b, "  name       asks to be called %q\n", r.Name)
 		}
-		fmt.Fprintf(&b, "  asks for overlay %s, tunnel %s\n", onOff(r.Overlay), onOff(r.Tunnel))
+		fmt.Fprintf(&b, "  asks for   lan %s, tunnel %s\n", onOff(r.LAN), onOff(r.Tunnel))
 	}
 	return b.String()
 }
@@ -139,7 +139,7 @@ func onOff(b bool) string {
 
 func runLinkApprove(fs *flag.FlagSet, args []string, stdout, stderr io.Writer) error {
 	var a links.Answer
-	fs.StringVar(&a.Name, "name", "", "what to call the machine in the space (default: the link's name)")
+	fs.StringVar(&a.Name, "name", "", "what to call the machine in the space (default: the join link's name)")
 	setTo := func(to **bool) func(string) error {
 		return func(v string) error {
 			on, err := strconv.ParseBool(v)
@@ -147,10 +147,10 @@ func runLinkApprove(fs *flag.FlagSet, args []string, stdout, stderr io.Writer) e
 			return err
 		}
 	}
-	fs.Func("overlay", "true or false: paths between it and every other device (default: as it asks)", setTo(&a.Overlay))
+	fs.Func("lan", "true or false: paths between it and every other device (default: as it asks)", setTo(&a.LAN))
 	fs.Func("tunnel", "true or false: the space's rules and default exit (default: as it asks)", setTo(&a.Tunnel))
 	spec := fs.String("spec", "spec.yaml", "the space's spec, which gets the machine too")
-	s, done, err := dialSpace(fs, args, 2, 3) // the code may be two words
+	s, done, err := dialSpace(fs, args, 2, 3) // the join code may be two words
 	if err != nil {
 		return err
 	}
@@ -163,7 +163,7 @@ func runLinkApprove(fs *flag.FlagSet, args []string, stdout, stderr io.Writer) e
 	}
 	spread(ctx, s, approval.Change, stderr)
 	d := approval.Device
-	msg := fmt.Sprintf("%s is in the space and in %s: overlay %s, tunnel %s\n", d.Name, *spec, onOff(d.Overlay), onOff(d.Tunnel))
+	msg := fmt.Sprintf("%s is in the space and in %s: lan %s, tunnel %s\n", d.Name, *spec, onOff(d.LAN), onOff(d.Tunnel))
 	if len(approval.Unreachable) > 0 {
 		msg += fmt.Sprintf("no way from %s to: %s\n", d.Server, strings.Join(approval.Unreachable, ", "))
 	}
@@ -212,6 +212,6 @@ func runMapSend(fs *flag.FlagSet, args []string, stdout, _ io.Writer) error {
 	if err := links.WaitHere(ctx, api, version); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(stdout, "map version %d is sent; every machine takes it by itself\n", version)
+	_, err = fmt.Fprintf(stdout, "map version %d is sent; every node takes it by itself\n", version)
 	return err
 }

@@ -266,11 +266,11 @@ func (s *Spec) chainsOf(n Node) []Chain {
 	return out
 }
 
-// withNeededPaths leaves out devices' paths to the exits of chains they don't
-// get, so a seized device gives away no exit it had no use for.
+// withNeededPaths leaves out devices' paths to the exit nodes of chains they don't
+// get, so a seized device gives away no exit node it had no use for.
 func (s *Spec) withNeededPaths() *Spec {
 	hidden := func(dev, peer int) bool {
-		endsAtPeer := func(ch Chain) bool { return ch.Exit == peer }
+		endsAtPeer := func(ch Chain) bool { return ch.ExitNode == peer }
 		return s.Nodes[dev].Kind == netmap.NodeDevice && !s.Nodes[dev].TunnelOff && slices.ContainsFunc(s.Chains, endsAtPeer) &&
 			!slices.ContainsFunc(s.chainsOf(s.Nodes[dev]), endsAtPeer)
 	}
@@ -503,7 +503,7 @@ func (p *planner) addLinkSecrets() error {
 			if err != nil {
 				return err
 			}
-			ep := netmap.Endpoint{Transport: e.Transport, Address: e.AddrPort, Credential: sec.Secret, Settings: settings, LinkMTU: mtu, FallbackOnly: slices.Contains(order.Fallback, e.Transport), ByExitInterface: slices.Contains(order.ByExitInterface, e.Transport)}
+			ep := netmap.Endpoint{Transport: e.Transport, Address: e.AddrPort, Credential: sec.Secret, Settings: settings, LinkMTU: mtu, FallbackOnly: slices.Contains(order.Fallback, e.Transport), ByEgressInterface: slices.Contains(order.ByEgressInterface, e.Transport)}
 			if sec.Previous != nil {
 				if settings, err = p.endpointSettings(l.To, e, keys.previous); err != nil {
 					return err
@@ -578,10 +578,10 @@ func (p *planner) addDeviceSettings() error {
 		}
 		sec.Presets.Exits = s.exitsOf(n)
 		for _, ch := range s.chainsOf(n) {
-			if !slices.ContainsFunc(sec.Peers, func(pp netmap.Peer) bool { return pp.ID == p.ids[ch.Exit] }) {
-				return p.fail(n, "no path to %s, the exit of chain %s", s.Nodes[ch.Exit].Name, ch.Name)
+			if !slices.ContainsFunc(sec.Peers, func(pp netmap.Peer) bool { return pp.ID == p.ids[ch.ExitNode] }) {
+				return p.fail(n, "no path to %s, the exit node of chain %s", s.Nodes[ch.ExitNode].Name, ch.Name)
 			}
-			sec.Chains = append(sec.Chains, netmap.Chain{Name: ch.Name, Exit: p.ids[ch.Exit]})
+			sec.Chains = append(sec.Chains, netmap.Chain{Name: ch.Name, ExitNode: p.ids[ch.ExitNode]})
 		}
 	}
 	return nil
@@ -605,7 +605,7 @@ func (s *Spec) routes() (forwarding, error) {
 		a, b := path.Nodes[0], path.Nodes[len(path.Nodes)-1]
 		for h := 1; h < len(path.Nodes)-1; h++ {
 			routes.add(path.Nodes[h], b, path.Nodes[h+1], path, false)
-			routes.add(path.Nodes[h], a, path.Nodes[h-1], path, path.Fastest && h == 2) // its next hop is an entry
+			routes.add(path.Nodes[h], a, path.Nodes[h-1], path, path.Fastest && h == 2) // its next hop is an entry node
 		}
 	}
 	if err := routes.checkLoops(s); err != nil {

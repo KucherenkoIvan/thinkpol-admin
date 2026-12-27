@@ -1,4 +1,4 @@
-// Package network is the owner's network on the canvas: the draft, the
+// Package network is the admin's space on the canvas: the draft, the
 // published maps, and what a change would do.
 package network
 

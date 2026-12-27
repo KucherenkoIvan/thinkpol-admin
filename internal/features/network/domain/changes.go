@@ -112,7 +112,7 @@ func Changes(old, now Network) []Change {
 	}
 
 	for _, o := range now.Nodes {
-		exit, was := now.ExitFor(o.ID), old.ExitFor(o.ID)
+		exit, was := now.ExitNodeFor(o.ID), old.ExitNodeFor(o.ID)
 		if exit == was || skip(o.ID) {
 			continue
 		}
@@ -120,7 +120,7 @@ func Changes(old, now Network) []Change {
 			if was != "" && n.Node(was) == nil {
 				return Refuse(name(was) + " is removed")
 			}
-			n.Node(o.ID).Exit = was
+			n.Node(o.ID).ExitNode = was
 			return nil
 		}
 		add(ExitChange, string(o.ID), takeBack)

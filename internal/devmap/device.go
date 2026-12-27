@@ -13,10 +13,10 @@ import (
 // Device is a machine to add to a spec, connected to one server.
 type Device struct {
 	Name, Server string
-	// Overlay: a path to every other device whose overlay is on, through the
+	// LAN: a path to every other device whose lan is on, through the
 	// server, and through a second one if the device isn't connected to the first.
-	// Tunnel: the space's rules, with paths to the exits they use.
-	Overlay, Tunnel bool
+	// Tunnel: the space's rules, with paths to the exit nodes they use.
+	LAN, Tunnel bool
 	// Exit is the server its traffic leaves from; empty: the space's.
 	Exit string
 }
@@ -47,8 +47,8 @@ func (s *Spec) AddDevice(d Device) (_ *Spec, unreachable []string, err error) {
 		return len(ways) > 0
 	}
 	paths = append(paths, s.pathText([]int{server}, d.Name))
-	if !d.Overlay {
-		node = append(node, "overlay: false")
+	if !d.LAN {
+		node = append(node, "lan: false")
 	}
 	if !d.Tunnel {
 		node = append(node, "tunnel: false")
@@ -60,12 +60,12 @@ func (s *Spec) AddDevice(d Device) (_ *Spec, unreachable []string, err error) {
 		node = append(node, settings...)
 		for _, exit := range exits {
 			if !addPaths(exit) {
-				return nil, nil, fmt.Errorf("%s: no way from %s to the exit %s", s.File, d.Server, s.Nodes[exit].Name)
+				return nil, nil, fmt.Errorf("%s: no way from %s to the exit node %s", s.File, d.Server, s.Nodes[exit].Name)
 			}
 		}
 	}
 	for i, n := range s.Nodes {
-		if d.Overlay && n.Kind == netmap.NodeDevice && !n.OverlayOff && !addPaths(i) {
+		if d.LAN && n.Kind == netmap.NodeDevice && !n.LANOff && !addPaths(i) {
 			unreachable = append(unreachable, n.Name)
 		}
 	}
@@ -84,7 +84,7 @@ func (s *Spec) AddDevice(d Device) (_ *Spec, unreachable []string, err error) {
 	return out, unreachable, nil
 }
 
-// tunnelNeeds are the settings and the exits, the server left out, that the
+// tunnelNeeds are the settings and the exit nodes, the server left out, that the
 // space's rules ask of a device connected to server, with an exit of its own or
 // none.
 func (s *Spec) tunnelNeeds(server int, exit string) (settings []string, exits []int, err error) {
@@ -92,7 +92,7 @@ func (s *Spec) tunnelNeeds(server int, exit string) (settings []string, exits []
 	if exit != "" {
 		dev.Exit = s.chainTo(exit)
 		if with := *s; !slices.ContainsFunc(s.Chains, func(ch Chain) bool { return ch.Name == dev.Exit }) {
-			with.Chains = append(slices.Clone(s.Chains), Chain{Name: dev.Exit, Exit: s.node(exit)})
+			with.Chains = append(slices.Clone(s.Chains), Chain{Name: dev.Exit, ExitNode: s.node(exit)})
 			chains = &with
 		}
 		if dev.Exit == s.DefaultChain() {
@@ -109,14 +109,14 @@ func (s *Spec) tunnelNeeds(server int, exit string) (settings []string, exits []
 	}
 	serverIsExit := false
 	for _, ch := range chains.chainsOf(dev) {
-		serverIsExit = serverIsExit || ch.Exit == server
-		if ch.Exit != server && !slices.Contains(exits, ch.Exit) {
-			exits = append(exits, ch.Exit)
+		serverIsExit = serverIsExit || ch.ExitNode == server
+		if ch.ExitNode != server && !slices.Contains(exits, ch.ExitNode) {
+			exits = append(exits, ch.ExitNode)
 		}
 	}
-	// A device's paths to an exit it gets no chain of are left out of the map,
+	// A device's paths to an exit node it gets no chain of are left out of the map,
 	// and it needs its server's for the map itself.
-	if i := slices.IndexFunc(s.Chains, func(ch Chain) bool { return ch.Exit == server }); i >= 0 && !serverIsExit {
+	if i := slices.IndexFunc(s.Chains, func(ch Chain) bool { return ch.ExitNode == server }); i >= 0 && !serverIsExit {
 		settings = append(settings, "chains: ["+s.Chains[i].Name+"]")
 	}
 	return settings, exits, nil

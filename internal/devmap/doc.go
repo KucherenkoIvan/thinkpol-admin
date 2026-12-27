@@ -38,7 +38,7 @@
 //	    kind: device
 //	    lists: [ru]             # optional: the lists the node uses
 //	    chains: [us]            # optional: chains besides those the rules and presets use
-//	    overlay: true           # other devices may have paths to it (devices; default true)
+//	    lan: true               # other devices may have paths to it (devices; default true)
 //	    tunnel: true            # it gets the rules, chains and presets (devices; default true)
 //	    exit: us                # optional: the chain of its default rule and presets
 //	    exits: [nl]             # optional: chains its member may pick in its place
@@ -49,13 +49,13 @@
 //	  - [device-b, {fastest: [server-1, server-2]}, server-3]   # the fastest first
 //	links:                      # optional: the transports two neighbours try, in this order
 //	  - {between: [device-a, server-1], transports: [reality], fallback: [udp]}   # fallback: last, and never picked by the member
-//	  - {between: [server-1, server-2], transports: [udp], by_exit_interface: [udp]}   # out by server-1's server.egress.interface
+//	  - {between: [server-1, server-2], transports: [udp], by_egress_interface: [udp]}   # out by server-1's server.egress.interface
 //	rules:                      # optional, every device's: first match wins
 //	  - domain-suffix:example.ru -> direct
 //	  - default -> chain:nl
 //	chains:
-//	  - {name: nl, exit: server-3}   # a server with egress: true
-//	  - {name: us, exit: server-4}
+//	  - {name: nl, exit_node: server-3}   # a server with egress: true
+//	  - {name: us, exit_node: server-4}
 //	presets: {domestic: ru, chain: nl}   # optional: what the presets use
 //
 // Values may use ${NAME}, filled from the environment by `tpol-admin map build`,
@@ -82,8 +82,8 @@
 //     the same ends add first hops in the order the paths are written,
 //     which is the order failover follows. A hop that is a list stands for
 //     one path per member, so everything below holds for each. With fastest,
-//     a device's entries on the way to a server, both ends' sections say that
-//     the device picks, and a relay's right behind the entries that it follows.
+//     a device's entry nodes on the way to a server, both ends' sections say that
+//     the device picks, and a relay's right behind the entry nodes that it follows.
 //   - Routes: each node inside a path (a server with relay: true; devices
 //     don't relay) routes to both ends through its neighbours. Routes in which a packet
 //     could go round in circles, following any next hop toward one
@@ -120,12 +120,12 @@
 //     devices that have it as a peer); servers' sections hold no names.
 //   - Rules: every device's section gets the space's rules, with its own exit in
 //     the default one, unless its tunnel is
-//     off; then it also gets no chains, and keeps its paths to every exit. One
+//     off; then it also gets no chains, and keeps its paths to every exit node. One
 //     without any path gets block for what they send through a chain.
 //   - Chains: a device gets those the rules and presets use and those its
-//     node names in chains and exits, and needs a path to the exit of each. Its paths to other
-//     chains' exits are left out before anything is derived from them, so
-//     neither section knows of the other node; an exit that is also inside
+//     node names in chains and exits, and needs a path to the exit node of each. Its paths to other
+//     chains' exit nodes are left out before anything is derived from them, so
+//     neither section knows of the other node; an exit node that is also inside
 //     a path the device keeps stays visible as what it is there.
 //   - Overlay MTU: both ends of a path get the smallest budget of the links
 //     between servers further on, over all their endpoints: the ends can't

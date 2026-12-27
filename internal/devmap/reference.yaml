@@ -120,10 +120,10 @@ nodes:
   - name: device-b
     kind: device
     lists: [ru]
-    # Optional, on a device: both are on unless written. With overlay: false no
+    # Optional, on a device: both are on unless written. With lan: false no
     # other device may have a path to it. With tunnel: false it gets no rules,
     # chains and presets, so nothing leads its internet traffic into the space.
-    overlay: true
+    lan: true
     tunnel: true
     # Optional, on a device: the chain that takes the default rule's and the
     # presets' place for it.
@@ -132,7 +132,7 @@ nodes:
     # above (or the presets', else the default rule's), which is always offered.
     exits: [spare]
 
-  - name: server-4            # the exit of a chain no rule uses
+  - name: server-4            # the exit node of a chain no rule uses
     kind: server
     endpoints:
       - udp://203.0.113.4:4500
@@ -146,15 +146,15 @@ nodes:
 # through its neighbours. A relay can be a list, [server-1, server-2]: the
 # first one is used, and the next when the path through it breaks. It stands for
 # a path through each, so each is linked to every neighbour. Give every device
-# that reaches an exit through the same relay the same lists behind it: the
-# relay picks one next node toward an exit for all of them. A map in which that
+# that reaches an exit node through the same relay the same lists behind it: the
+# relay picks one next node toward an exit node for all of them. A map in which that
 # node would drop a device's packets is refused.
 #
 # {fastest: [server-1, server-2]} right after a device, on a path to a server:
 # when the device connects it measures the way to the path's end through each,
 # and starts on the fastest. The rest stay in reserve. A device's paths to one
 # server should all have it, or none, and so should those that share a relay
-# behind the entries.
+# behind the entry nodes.
 #
 # Neighbours on a path are linked: a device dials the server, which must have
 # ingress on; of two servers, the one listed first in nodes dials. Each link
@@ -169,7 +169,7 @@ paths:
   - [device-a, server-2, device-b]      # the same peers' second choice
   - [device-a, server-1, server-2]      # server-2 reached through server-1
   - [device-a, server-1, server-2, server-3]   # three hops: two relays
-  - [device-b, [server-2, server-1], server-3]   # two entries, server-2 first
+  - [device-b, [server-2, server-1], server-3]   # two entry nodes, server-2 first
   - [device-a, {fastest: [server-1, server-2]}, server-4]
   - [device-b, [server-2, server-1], server-4]
 
@@ -189,7 +189,7 @@ paths:
 # connections on its address in the space, so with Windows' firewall in the way list
 # the Windows machine first, or allow thinkpol.exe there on private networks.
 #
-# by_exit_interface, between two servers: these leave the one that dials (listed
+# by_egress_interface, between two servers: these leave the one that dials (listed
 # first in nodes) by the interface of its config.json's server.egress.interface, and
 # by nothing else: the other server's address isn't seen on its own network. Without
 # the interface they are passed over, and the next transport is tried, if there is
@@ -206,7 +206,7 @@ links:
   - {between: [device-a, device-b], transports: [p2p]}
   - between: [server-1, server-2]
     transports: [udp]
-    by_exit_interface: [udp]
+    by_egress_interface: [udp]
 
 # Routing rules: optional. The space's rules, in order (the first that
 # matches decides), as `<match> -> <action>`; the last must match default.
@@ -218,15 +218,15 @@ rules:
   - domain-suffix:example.ru -> direct
   - default -> chain:nl
 
-# Chains: a name and the exit, a server with egress: true. A device gets the
+# Chains: a name and the exit node, a server with egress: true. A device gets the
 # chains the rules and presets use and those in its own `chains` and `exits`, and needs a
-# path to the exit of each. Its paths to other chains' exits are left out of
+# path to the exit node of each. Its paths to other chains' exit nodes are left out of
 # the map, so its section doesn't tell that they exist.
 chains:
   - name: nl
-    exit: server-3
+    exit_node: server-3
   - name: spare
-    exit: server-4
+    exit_node: server-4
 
 # Presets: optional. What a device's split tunnels "off" and
 # "domestic-direct" (its own choice, `thinkpol split-tunnel`) are built from: the

@@ -72,8 +72,8 @@ func DescribeSection(w io.Writer, s netmap.Section, names Names) error {
 			if e.FallbackOnly {
 				more = ", fallback only"
 			}
-			if e.ByExitInterface {
-				more += ", by the exit interface"
+			if e.ByEgressInterface {
+				more += ", by the egress interface"
 			}
 			p.line(3, "- %s://%s, credential %s%s", e.Transport, netmap.AddrPortString(e.Address), fingerprint(e.Credential), settings(e.Settings)+previous(e.Previous)+more)
 		}
@@ -105,7 +105,7 @@ func DescribeSection(w io.Writer, s netmap.Section, names Names) error {
 	if len(s.Rules) > 0 {
 		p.list(0, "rules", len(s.Rules), func(i int) { p.line(1, "- %s", s.Rules[i]) })
 		p.list(0, "chains", len(s.Chains), func(i int) {
-			p.line(1, "- %s: exit %s", s.Chains[i].Name, names.Of(s.Chains[i].Exit))
+			p.line(1, "- %s: exit node %s", s.Chains[i].Name, names.Of(s.Chains[i].ExitNode))
 		})
 	}
 	if s.Presets.Domestic != "" || s.Presets.Chain != "" {

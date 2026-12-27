@@ -108,7 +108,7 @@ func TestAMapThatCutsNodesOff(t *testing.T) {
 		{"a p2p link is added", pairSpec, []string{"paths:", "links: [{between: [s, a], transports: [p2p, udp]}]\npaths:"}, nil, ""},
 		{"only the p2p link of a link stays", homeWithUDP, []string{"[p2p, udp]", "[p2p]", "  - [a, home]\n", "  - [a, home]\n  - [a, relay, home]\n"}, []string{"home"}, "a"},
 		{"a p2p link goes", homeSpec, []string{"  - [a, home]\n", "", "links:\n  - {between: [a, home], transports: [p2p]}\n", ""}, nil, ""},
-		{"a device with an exit loses its only path", strings.Replace(realityOnlySpec, "ingress: true", "ingress: true\n    egress: true", 1) + "rules: [default -> chain:x]\nchains: [{name: x, exit: s}]\n", []string{"  - [b, s]\n", ""}, []string{"b"}, "path"},
+		{"a device with an exit loses its only path", strings.Replace(realityOnlySpec, "ingress: true", "ingress: true\n    egress: true", 1) + "rules: [default -> chain:x]\nchains: [{name: x, exit_node: s}]\n", []string{"  - [b, s]\n", ""}, []string{"b"}, "path"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			b := newBuilder(t)

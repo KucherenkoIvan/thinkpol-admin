@@ -60,16 +60,16 @@ type Order struct {
 	// Fallback come after Transports; a device's member can't put them first.
 	Fallback []string
 	Pos      Pos
-	// ByExitInterface are those that the dialing server sends out by its
+	// ByEgressInterface are those that the dialing server sends out by its
 	// server.egress.interface; one that is off keeps its place here.
-	ByExitInterface []string
+	ByEgressInterface []string
 }
 
 type Chain struct {
 	Name string
-	// Exit is an index into Spec.Nodes: a server with egress on.
-	Exit int
-	Pos  Pos
+	// ExitNode is an index into Spec.Nodes: a server with egress on.
+	ExitNode int
+	Pos      Pos
 }
 
 type List struct {
@@ -102,9 +102,9 @@ type Node struct {
 	// Exits are indexes into Spec.Chains: those that a device's member may pick
 	// besides its usual exit.
 	Exits []int
-	// OverlayOff: no other device has a path to this one. TunnelOff: it gets no
+	// LANOff: no other device has a path to this one. TunnelOff: it gets no
 	// rules, chains and presets.
-	OverlayOff, TunnelOff bool
+	LANOff, TunnelOff bool
 	// Exit is the chain that stands in for the default rule's and the presets';
 	// empty: theirs.
 	Exit string
@@ -247,7 +247,7 @@ type rawOrder struct {
 	Transports []scalar `yaml:"transports"`
 	Fallback   []scalar `yaml:"fallback"`
 
-	ByExitInterface []scalar `yaml:"by_exit_interface"`
+	ByEgressInterface []scalar `yaml:"by_egress_interface"`
 }
 
 func (o *rawOrder) UnmarshalYAML(node ast.Node) error {
@@ -262,9 +262,9 @@ func (o *rawOrder) UnmarshalYAML(node ast.Node) error {
 }
 
 type rawChain struct {
-	pos  Pos
-	Name scalar `yaml:"name"`
-	Exit scalar `yaml:"exit"`
+	pos      Pos
+	Name     scalar `yaml:"name"`
+	ExitNode scalar `yaml:"exit_node"`
 }
 
 func (c *rawChain) UnmarshalYAML(node ast.Node) error {
@@ -309,7 +309,7 @@ type rawNode struct {
 	Egress    scalar       `yaml:"egress"`
 	Lists     []scalar     `yaml:"lists"`
 	Chains    []scalar     `yaml:"chains"`
-	Overlay   scalar       `yaml:"overlay"`
+	LAN       scalar       `yaml:"lan"`
 	Tunnel    scalar       `yaml:"tunnel"`
 	Exit      scalar       `yaml:"exit"`
 	Exits     []scalar     `yaml:"exits"`
@@ -607,7 +607,7 @@ func (c *checker) rules(s *Spec, raw *rawSpec, byName, listByName map[string]int
 	}
 }
 
-// chains returns the indexes of the names declared. A chain whose exit is wrong
+// chains returns the indexes of the names declared. A chain whose exit node is wrong
 // still counts, so what names it isn't reported too.
 func (c *checker) chains(s *Spec, raw []rawChain, byName map[string]int) map[string]int {
 	chains := map[string]int{}
@@ -626,25 +626,25 @@ func (c *checker) chains(s *Spec, raw []rawChain, byName map[string]int) map[str
 			c.errorf(rc.Name.pos, "chain %q is declared twice", name)
 			nameOK = false
 		}
-		exit, exitOK := c.value(rc.Exit)
+		exit, exitOK := c.value(rc.ExitNode)
 		i, known := byName[exit]
 		switch {
-		case !rc.Exit.set():
-			c.errorf(rc.pos, "chain %s: exit is missing (a server with egress: true)", name)
+		case !rc.ExitNode.set():
+			c.errorf(rc.pos, "chain %s: exit_node is missing (a server with egress: true)", name)
 			exitOK = false
 		case !exitOK:
 		case !known:
-			c.errorf(rc.Exit.pos, "chain %s: unknown node %q", name, exit)
+			c.errorf(rc.ExitNode.pos, "chain %s: unknown node %q", name, exit)
 			exitOK = false
 		case !s.Nodes[i].settings().MayEndAChain():
-			c.errorf(rc.Exit.pos, "chain %s: %s is not a server with egress: true", name, exit)
+			c.errorf(rc.ExitNode.pos, "chain %s: %s is not a server with egress: true", name, exit)
 			exitOK = false
 		}
 		if nameOK {
 			chains[name] = len(chains)
 		}
 		if nameOK && exitOK {
-			ch.Name, ch.Exit = name, i
+			ch.Name, ch.ExitNode = name, i
 			s.Chains = append(s.Chains, ch)
 		}
 	}
@@ -715,7 +715,7 @@ func (c *checker) node(s *Spec, rn rawNode, ipv4s, ipv6s map[netip.Addr]string) 
 	n.Ingress = c.setting(label, "ingress", rn.Ingress, n.Kind)
 	n.Relay = c.setting(label, "relay", rn.Relay, n.Kind)
 	n.Egress = c.setting(label, "egress", rn.Egress, n.Kind)
-	n.OverlayOff = c.switchedOff(label, "overlay", rn.Overlay, n.Kind)
+	n.LANOff = c.switchedOff(label, "lan", rn.LAN, n.Kind)
 	n.TunnelOff = c.switchedOff(label, "tunnel", rn.Tunnel, n.Kind)
 	n.LinkMTU = c.linkMTU(label, rn.LinkMTU)
 	c.nodeAddresses(&n, label, rn)
@@ -1112,12 +1112,12 @@ func (c *checker) orders(s *Spec, raw []rawOrder, byName map[string]int) {
 		if len(ro.Transports) == 0 {
 			c.errorf(ro.pos, "links: transports is missing: the ones to use, in this order")
 		}
-		c.byExitInterface(s, links[i], &o, ro.ByExitInterface)
+		c.byEgressInterface(s, links[i], &o, ro.ByEgressInterface)
 		s.Orders = append(s.Orders, o)
 	}
 }
 
-func (c *checker) byExitInterface(s *Spec, l Link, o *Order, raw []scalar) {
+func (c *checker) byEgressInterface(s *Spec, l Link, o *Order, raw []scalar) {
 	from, dialed := s.Nodes[l.From], s.Nodes[l.To]
 	for _, v := range raw {
 		name, ok := c.value(v)
@@ -1127,28 +1127,28 @@ func (c *checker) byExitInterface(s *Spec, l Link, o *Order, raw []scalar) {
 		at := slices.IndexFunc(dialed.Endpoints, func(a Address) bool { return a.Transport == name })
 		switch {
 		case from.Kind != netmap.NodeServer:
-			c.errorf(v.pos, "links: %s dials, and only a server has an exit interface", from.Name)
+			c.errorf(v.pos, "links: %s dials, and only a server has an egress interface", from.Name)
 		case at < 0:
 			c.errorf(v.pos, "links: %s has no %s endpoint", dialed.Name, name)
 		case name != linksettings.UDP && name != linksettings.Reality:
-			c.errorf(v.pos, "links: %s can't leave by the exit interface: only udp and reality can", name)
-		case slices.Contains(o.ByExitInterface, name):
+			c.errorf(v.pos, "links: %s can't leave by the egress interface: only udp and reality can", name)
+		case slices.Contains(o.ByEgressInterface, name):
 			c.errorf(v.pos, "links: %s is there twice", name)
 		case name == linksettings.UDP && from.LinkMTU == 0:
-			c.errorf(v.pos, "links: udp by the exit interface needs link_mtu on %s: the interface's MTU, plus 20 if %s's address is IPv4", from.Name, dialed.Name)
+			c.errorf(v.pos, "links: udp by the egress interface needs link_mtu on %s: the interface's MTU, plus 20 if %s's address is IPv4", from.Name, dialed.Name)
 		default:
-			o.ByExitInterface = append(o.ByExitInterface, name)
+			o.ByEgressInterface = append(o.ByEgressInterface, name)
 		}
 	}
 	// The server tells its packets by address, protocol and port alone, and which
 	// protocol another transport takes isn't known here.
 	for _, a := range dialed.Endpoints {
-		if !slices.Contains(o.ByExitInterface, a.Transport) {
+		if !slices.Contains(o.ByEgressInterface, a.Transport) {
 			continue
 		}
 		for _, b := range dialed.Endpoints {
 			if b.Transport != a.Transport && b.AddrPort == a.AddrPort && b.Transport != linksettings.UDP && b.Transport != linksettings.Reality {
-				c.errorf(raw[0].pos, "links: %s leaves by the exit interface and %s doesn't, both to %s", a.Transport, b.Transport, a.AddrPort)
+				c.errorf(raw[0].pos, "links: %s leaves by the egress interface and %s doesn't, both to %s", a.Transport, b.Transport, a.AddrPort)
 			}
 		}
 	}
@@ -1259,8 +1259,8 @@ func (c *checker) pathHops(s *Spec, rp rawPath, byName map[string]int) ([][]memb
 	}
 	if a, b := s.Nodes[hops[0][0].node], s.Nodes[hops[len(hops)-1][0].node]; a.Kind == netmap.NodeDevice && b.Kind == netmap.NodeDevice {
 		for _, n := range []Node{a, b} {
-			if n.OverlayOff {
-				fail(rp.pos, "%s has overlay off, so no device has a path to it", n.Name)
+			if n.LANOff {
+				fail(rp.pos, "%s has lan off, so no device has a path to it", n.Name)
 			}
 		}
 	}
