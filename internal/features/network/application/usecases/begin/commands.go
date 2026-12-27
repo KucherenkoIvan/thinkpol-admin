@@ -1,6 +1,8 @@
 // Package begin makes a space in an empty folder: its name, its keys, and this computer as
 // its first node. What is done already is read from the folder each time, so the admin goes
 // on where they were.
+//
+//archcheck:ignore command-without-aggregate until its folder has a name and keys there is no Space
 package begin
 
 import (
@@ -52,16 +54,13 @@ func (c *Commands) HaveRecoveryKey(space string) error {
 // AddComputer has thinkpol here make its keys, and puts this computer into the draft. It
 // becomes a node with the first map.
 func (c *Commands) AddComputer(ctx context.Context, on domain.Switches) error {
-	if err := domain.CheckComputer(on); err != nil {
-		return err
-	}
 	space, err := c.spaces.Get(ctx, ddd.NoTransaction)
 	if err != nil {
 		return ports.Meant(err)
 	}
-	draft := space.Snapshot()
-	if draft.Broken != "" { // before thinkpol does anything
-		return domain.Refuse(draft.Broken)
+	state := space.Snapshot()
+	if err := state.CheckComputer(on); err != nil {
+		return err
 	}
 	public, err := c.machines.MakeKeys(ctx)
 	if err != nil {
@@ -72,7 +71,7 @@ func (c *Commands) AddComputer(ctx context.Context, on domain.Switches) error {
 		return ports.Meant(err)
 	}
 	name := space.NameForComputer()
-	if draft.Draft.Node(id) == nil {
+	if state.Draft.Node(id) == nil {
 		if err := c.files.AddPublic(name, public); err != nil {
 			return ports.Meant(err)
 		}

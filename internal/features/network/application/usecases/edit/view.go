@@ -225,7 +225,7 @@ func NewView(m domain.CanvasReadModel, health domain.Health, now time.Time) View
 	}
 	for _, n := range d.old.Nodes {
 		build, known := health.Builds[n.ID]
-		if !known {
+		if !known || health.NoSpace { // the space isn't there yet
 			continue
 		}
 		v.Known++

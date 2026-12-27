@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
+import { readFile } from 'node:fs/promises'
 import { after, describe, test } from 'node:test'
 import { chromium } from 'playwright-core'
 import { linkEnds } from '../src/drawing.ts'
@@ -13,8 +14,8 @@ after(() => chrome.close())
 
 // play runs the program on a new example space. It is told what happens there
 // (see internal/example/play) and answers in lines.
-function play() {
-  const app = spawn(bin('play'), [bin('tpol-admin'), '-no-open'], { stdio: ['pipe', 'pipe', 'inherit'] })
+function play(flags) {
+  const app = spawn(bin('play'), [bin('tpol-admin'), ...flags, '-no-open'], { stdio: ['pipe', 'pipe', 'inherit'] })
   const ended = new Promise((resolve) => app.once('exit', resolve))
   const lines = createInterface(app.stdout)[Symbol.asyncIterator]()
   const next = async () => (await lines.next()).value
@@ -27,16 +28,17 @@ function play() {
 
 // scenario runs steps on a new example. Every waitFor in them is an assertion:
 // it fails when what it waits for doesn't come.
-const scenario = (name, steps) =>
+const scenario = (name, steps, flags = []) =>
   test(name, { timeout: 60_000 }, async () => {
-    const app = play()
-    const page = await chrome.newPage({ viewport: { width: 1280, height: 800 } })
+    const app = play(flags)
+    const context = await chrome.newContext({ viewport: { width: 1280, height: 800 } })
+    const page = await context.newPage()
     page.setDefaultTimeout(10_000)
     const errors = []
     page.on('pageerror', (error) => errors.push(error.message))
     const open = async () => {
       await page.goto(await app.next())
-      await page.getByText('3 online', { exact: true }).waitFor()
+      if (!flags.includes('-new')) await page.getByText('3 online', { exact: true }).waitFor()
     }
     try {
       await open()
@@ -46,7 +48,7 @@ const scenario = (name, steps) =>
       })
       assert.deepEqual(errors, [])
     } finally {
-      await page.close()
+      await context.close()
       await app.stop()
     }
   })
@@ -118,6 +120,82 @@ test('a link runs behind no other card, however far down its device is', () => {
 })
 
 describe('the page', { concurrency: 3 }, () => {
+  scenario('a space begins in an empty folder, in two tabs, and every step is left and come back to', async (o, restart) => {
+    const { page } = o
+    const text = (of) => of.locator('.key').textContent()
+    const ok = (of) => of.getByRole('button', { name: 'OK', exact: true })
+    await o.button('Create').waitFor()
+    let other = await page.context().newPage()
+    await other.goto(page.url())
+    await other.getByLabel('Name').waitFor()
+    await page.getByLabel('Name').fill('At home')
+    await o.button('Create').click()
+    await page.getByRole('alert').waitFor()
+    await page.getByLabel('Name').fill('attic')
+    await page.keyboard.press('Enter')
+
+    const first = await text(page)
+    assert.match(first, /tprecsk:/)
+    assert.equal(await text(other), first)
+    await other.close()
+    await o.button('Save…').click()
+    await restart() // the key was nowhere but in the program
+    const key = await text(page)
+    assert.notEqual(key, first)
+    assert.ok(await ok(page).isDisabled())
+    const saved = page.waitForEvent('download')
+    await o.button('Save…').click()
+    assert.equal(await readFile(await (await saved).path(), 'utf8'), key)
+    await page.reload()
+    assert.equal(await text(page), key)
+    assert.ok(await ok(page).isDisabled())
+    other = await page.context().newPage()
+    await other.goto(page.url())
+    await o.button('Print…').click()
+    await ok(page).click()
+    await o.button('Add').waitFor()
+    await other.getByRole('button', { name: 'Add', exact: true }).waitFor()
+    await other.close()
+    const kept = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, document.cookie, location.href, performance.getEntries()]))
+    assert.ok(!kept.includes('tprecsk:'), kept)
+
+    await o.button('Close').click()
+    await o.gone(o.button('Add'))
+    await o.button('This computer').click()
+    await page.goBack()
+    await page.goForward()
+    await o.button('Add').click()
+    await o.card('laptop').getByText('this computer').waitFor()
+    await o.gone(o.button('This computer'))
+    await page.reload()
+    await o.card('laptop').waitFor()
+    await o.undo()
+    await o.gone(o.card('laptop'))
+    await o.redo()
+    await o.card('laptop').waitFor()
+
+    const window = await o.addNode('root@rented')
+    await window.getByRole('switch', { name: 'Ingress' }).click()
+    await window.getByLabel('Looks like').fill('www.example.net')
+    await page.keyboard.press('Enter')
+    await window.getByText('TLS 1.3').waitFor()
+    await window.getByRole('button', { name: 'Set up' }).click()
+    await o.card('rented').getByText('ready').waitFor()
+    await page.keyboard.press('Escape')
+    await o.pull('laptop', 'rented')
+    await o.changes(3)
+    o.say('machine rented cut space/map.bin')
+    await o.list()
+    await o.publish()
+    await o.panel.getByText('Not sent').waitFor()
+    await o.map(1)
+    await restart()
+    await o.list()
+    await o.panel.getByRole('button', { name: 'Send' }).click()
+    await o.panel.getByText('rented').waitFor() // it gets the map first, and nobody answers at its address
+    await o.button('Publishing').waitFor()
+  }, ['-new'])
+
   scenario('a machine is set up over SSH, cut off half way, and goes on', async (o) => {
     let window = await o.addNode('root@no-key-there')
     await window.getByText('ssh-copy-id root@no-key-there').waitFor()

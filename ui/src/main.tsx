@@ -9,7 +9,8 @@ import type { View } from './api.gen'
 import { Canvas } from './Canvas'
 import { type Desk, type Hands, HandsContext, isPair, keep } from './desk'
 import { CARD, type Places, type Point } from './drawing'
-import { Alarm, type Kind, Menu, type MenuAt, Panel, showLayer, Tools, TopBar, toPublish } from './Panels'
+import { RecoveryKey, SpaceName, ThisComputer } from './NewSpace'
+import { Alarm, isPublishing, type Kind, Menu, type MenuAt, Panel, showLayer, Tools, TopBar, toPublish } from './Panels'
 import { Windows } from './Windows'
 
 const clean: Desk = { layer: 'network', selected: '', windows: [], panel: '', renaming: '' }
@@ -21,6 +22,7 @@ function App() {
   const [desk, setDesk] = useState(clean)
   const [menu, setMenu] = useState<MenuAt>()
   const [refusal, setRefusal] = useState<Point & { text: string; count: number }>()
+  const [addsComputer, setAddsComputer] = useState<boolean>()
   const places = useRef<Places>(new Map())
   const lastTouched = useRef<Point>({ x: 0, y: 0 })
 
@@ -57,9 +59,10 @@ function App() {
   const wasPublishing = useRef(false)
   useEffect(() => {
     if (!view) return
-    const done = wasPublishing.current && !view.publishing
-    wasPublishing.current = view.publishing
-    if (view.publishing || (!done && toPublish(view))) return
+    const publishing = isPublishing(view)
+    const done = wasPublishing.current && !publishing && !view.unsent
+    wasPublishing.current = publishing
+    if (publishing || (!done && toPublish(view))) return
     change(({ panel }) => (panel === 'publish' ? { panel: done && view.upToDate < view.known ? 'maps' : '' } : {}))
   }, [view, change])
 
@@ -120,16 +123,22 @@ function App() {
   const closeMenu = useCallback(() => setMenu(undefined), [])
 
   if (!view) return <p className="empty">{!connected && 'disconnected'}</p>
+  const begins = view.lacks === 'name' || view.lacks === 'keys'
   return (
     <HandsContext value={hands}>
       <TopBar view={view} desk={desk} connected={connected} />
       <Alarm view={view} />
-      <main>
-        <Canvas view={view} desk={desk} places={places} refused={refusal?.count ?? 0} showMenu={(id, at) => setMenu({ id, ...at })} />
-        <Tools view={view} add={add} />
-        <Windows view={view} desk={desk} places={places} />
-        <Panel view={view} desk={desk} />
-      </main>
+      {begins ? (
+        <main>{view.lacks === 'name' ? <SpaceName /> : <RecoveryKey />}</main>
+      ) : (
+        <main>
+          <Canvas view={view} desk={desk} places={places} refused={refusal?.count ?? 0} showMenu={(id, at) => setMenu({ id, ...at })} />
+          <Tools view={view} add={add} addComputer={() => setAddsComputer(true)} />
+          <Windows view={view} desk={desk} places={places} />
+          {view.lacks === 'computer' && (addsComputer ?? !view.nodes.length) && <ThisComputer close={() => setAddsComputer(false)} />}
+          <Panel view={view} desk={desk} />
+        </main>
+      )}
       {menu && <Menu menu={menu} view={view} close={closeMenu} />}
       {refusal?.text && (
         <div className="tag" role="alert" style={{ left: refusal.x, top: refusal.y }}>

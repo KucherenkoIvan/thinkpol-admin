@@ -118,10 +118,10 @@ func TestASpaceBeginsInAnEmptyFolder(t *testing.T) {
 	if files, err := os.ReadDir(filepath.Join(h.cfg.dir, "keys")); err == nil {
 		t.Errorf("keys of a space whose recovery key nobody has: %v", files)
 	}
+	key := b.recoveryKey()
 	if code, _ := b.act(`{"do":"have-recovery-key","on":"` + first.Space + `"}`); code == http.StatusOK {
 		t.Error("the recovery key saved before the app was closed is taken for the new one")
 	}
-	key := b.recoveryKey()
 	if key.Space == first.Space || secret(t, key) == recovery[0] {
 		t.Error("the recovery key outlived the app")
 	}

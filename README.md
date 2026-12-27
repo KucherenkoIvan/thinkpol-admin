@@ -7,15 +7,25 @@ make build
 bin/tpol-admin serve ~/my-space
 ```
 
-The folder is the one the commands below work in: `spec.yaml`, `keys/`, `map.bin`, with a map built. `serve` prints a link, and on macOS opens it in the browser. The link works once; for another browser, restart the program. Run it on one of the space's devices with thinkpol running: new maps go out through it. Without that everything but Publish and joining works.
+An empty folder gets a new space; a space made with the commands below opens as it is: `spec.yaml`, `keys/`, `map.bin`. `serve` prints a link, and on macOS opens it in the browser. The link works once; for another browser, restart the program. Run it on one of the space's devices, or on one that is to become its first, with thinkpol running: new maps go out through it. Without that everything but Publish and joining works.
 
-`make play` opens an example of five nodes in a temporary folder, with stand-ins for thinkpol, `ssh` and the machines it reaches. Nothing real is touched.
+`make play` opens an example of five nodes in a temporary folder, with stand-ins for thinkpol, `ssh` and the machines it reaches. Nothing real is touched. After `make build`, `go run ./internal/example/play bin/tpol-admin -new` begins with an empty folder.
 
 | Flag | |
 |---|---|
 | `-no-open` | only print the link |
 | `-socket <path>` | thinkpol's local API, if it isn't in the usual place |
 | `-ssh-config <file>` | settings for `ssh` instead of your own |
+
+## A new space
+
+1. Name it.
+2. Save or print its **recovery key**: it is what replaces the signing key if that is lost or stolen. It is shown until you say OK, is in no file of the folder, and is a new one if the app is closed before that. Keep it on another computer or on paper; a browser puts a saved one into its downloads.
+3. **This computer** makes it a node: its thinkpol makes the keys, and only the public ones leave it. LAN and Tunnel are the switches a machine that joins by a link has. A computer that is in a space already is refused.
+4. **Node** sets up a machine of yours, and a line links this computer to it.
+5. **Publish** brings the first map to the machines over SSH, and to this computer last. Cut off half way, it says "Not sent", and Send goes on.
+
+The app may be closed in any step, and opens where it was. A folder that has only a part of a space is refused, and nothing in it is changed.
 
 ## On the canvas
 

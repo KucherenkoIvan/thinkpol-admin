@@ -1,0 +1,117 @@
+import { type ReactNode, useEffect, useState } from 'react'
+import { getRecoveryKey } from './api'
+import type { RecoveryKeyResponse } from './api.gen'
+import { useHands } from './desk'
+import { Icon, Section, Switch } from './parts'
+import { Close } from './Windows'
+
+// What a space gets before it is on the canvas: its name, its keys, this computer.
+
+type FrameProps = { title: string; icon: string; close?: () => void; children: ReactNode }
+
+const Frame = ({ title, icon, close, children }: FrameProps) => (
+  <section className="window middle" role="dialog" aria-label={title}>
+    <header>
+      <Icon name={icon} />
+      <b>{title}</b>
+      {close && <Close close={close} />}
+    </header>
+    {children}
+  </section>
+)
+
+export function SpaceName() {
+  const { act } = useHands()
+  const [name, setName] = useState('home')
+  return (
+    <Frame title="New space" icon="key">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          void act({ do: 'name-space', to: name.trim() })
+        }}
+      >
+        <Section>
+          <label className="row">
+            <span>Name</span>
+            <input className="field" value={name} spellCheck={false} autoFocus onChange={(event) => setName(event.target.value)} />
+          </label>
+        </Section>
+        <footer>
+          <button className="button main">Create</button>
+        </footer>
+      </form>
+    </Frame>
+  )
+}
+
+// RecoveryKey is the only place that has the key besides the program's memory: it goes
+// into a file or onto paper from here, and never into the browser's storage or a URL.
+export function RecoveryKey() {
+  const { act } = useHands()
+  const [key, setKey] = useState<RecoveryKeyResponse>()
+  const [kept, setKept] = useState(false)
+  const load = () => {
+    setKept(false)
+    void getRecoveryKey().then(setKey)
+  }
+  useEffect(load, [])
+  if (!key) return null
+  const save = () => {
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob([key.text], { type: 'application/octet-stream' }))
+    link.download = key.file
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href)) // the browser has begun to read it by then
+    setKept(true)
+  }
+  const print = () => {
+    window.print()
+    setKept(true)
+  }
+  const go = async () => {
+    if ((await act({ do: 'have-recovery-key', on: key.space })) === false) load() // the program may have made another since
+  }
+  return (
+    <Frame title="Recovery key · not for this computer" icon="key">
+      <pre className="key">{key.text}</pre>
+      <footer>
+        <button className="button" onClick={save}>
+          Save…
+        </button>
+        <button className="button" onClick={print}>
+          Print…
+        </button>
+        <button className="button main" disabled={!kept} onClick={go}>
+          OK
+        </button>
+      </footer>
+    </Frame>
+  )
+}
+
+// ThisComputer asks what a machine that joins by a link is asked.
+export function ThisComputer({ close }: { close: () => void }) {
+  const { act } = useHands()
+  const [lan, setLAN] = useState(false)
+  const [tunnel, setTunnel] = useState(true)
+  return (
+    <Frame title="This computer" icon="laptop" close={close}>
+      <Section>
+        <div className="row">
+          <span>LAN</span>
+          <Switch label="LAN" on={lan} press={() => setLAN(!lan)} />
+        </div>
+        <div className="row">
+          <span>Tunnel</span>
+          <Switch label="Tunnel" on={tunnel} press={() => setTunnel(!tunnel)} />
+        </div>
+      </Section>
+      <footer>
+        <button className="button main" onClick={() => act({ do: 'add-computer', lan, tunnel })}>
+          Add
+        </button>
+      </footer>
+    </Frame>
+  )
+}

@@ -83,11 +83,6 @@ func (s *Space) CanSendFirst(h Health, now time.Time) bool {
 	return h.NoSpace && s.Unsent(h, now) && len(s.state.Last().ToBring(s.state.Machines)) == 0
 }
 
-// HealthWithComputer is h as this space has it.
-func (s *Space) HealthWithComputer(h Health) Health {
-	return h.WithComputer(s.state.Computer, s.state.Last())
-}
-
 // CheckPublish refuses a map that the admin wouldn't want. Anyway is their answer
 // to who would be cut off.
 func (s *Space) CheckPublish(h Health, now time.Time, anyway bool) error {
@@ -112,7 +107,7 @@ func (s *Space) CheckPublish(h Health, now time.Time, anyway bool) error {
 		return Refuse("this computer would leave the space")
 	}
 	if h.NoSpace {
-		if err := s.checkFirst(h.Self); err != nil {
+		if err := s.state.checkFirst(h.Self); err != nil {
 			return err
 		}
 	}
@@ -131,12 +126,12 @@ func (s *Space) CheckPublish(h Health, now time.Time, anyway bool) error {
 
 // checkFirst refuses a first map that would leave this computer alone: a server needs it
 // first, and gets it only from here.
-func (s *Space) checkFirst(computer NodeID) error {
-	if !s.state.Draft.Linked(computer) {
+func (s Saved) checkFirst(computer NodeID) error {
+	if !s.Draft.Linked(computer) {
 		return Refuse("link this computer to a node first")
 	}
-	for _, n := range s.state.Draft.Nodes {
-		if _, known := s.state.Machines[n.ID]; n.ClosedOff && n.InSpace() && !known {
+	for _, n := range s.Draft.Nodes {
+		if _, known := s.Machines[n.ID]; n.ClosedOff && n.InSpace() && !known {
 			return Refuse("set up " + n.Name + " here first")
 		}
 	}

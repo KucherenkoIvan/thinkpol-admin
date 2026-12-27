@@ -8,8 +8,12 @@ func CheckSpaceName(name string) error {
 	return nil
 }
 
-// CheckComputer refuses what a computer that people sit at doesn't do.
-func CheckComputer(on Switches) error {
+// CheckComputer refuses what a computer that people sit at doesn't do. It is asked before
+// thinkpol makes keys.
+func (s SpaceSnapshot) CheckComputer(on Switches) error {
+	if s.Broken != "" {
+		return Refuse(s.Broken)
+	}
 	if on.ToAllow() != (Switches{}) {
 		return Refuse("this computer takes LAN and Tunnel only")
 	}

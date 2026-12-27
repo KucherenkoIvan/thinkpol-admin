@@ -82,7 +82,7 @@ func with(t *testing.T, s *Space, change func(*Folder)) *Space {
 }
 
 func model(s SpaceSnapshot) CanvasReadModel {
-	return CanvasReadModel{Folder: s.Folder, Draft: s.Draft, Positions: s.Positions, CanUndo: len(s.Past) > 0, CanRedo: len(s.Future) > 0}
+	return CanvasReadModel{Folder: s.Folder, Draft: s.Draft, Positions: s.Positions, Computer: s.Computer, CanUndo: len(s.Past) > 0, CanRedo: len(s.Future) > 0}
 }
 
 // canvas is what the canvas is drawn from once the space is saved.
@@ -630,6 +630,52 @@ func TestWhatMayBePublished(t *testing.T) {
 	state := s.Snapshot()
 	if s.CheckUnchanged(state.Text, "") != nil || s.CheckUnchanged("another", "") == nil || s.CheckUnchanged(state.Text, "gone") == nil {
 		t.Error("a map of another spec than the one that was checked")
+	}
+}
+
+func TestTheFirstMapInTheView(t *testing.T) {
+	outside := Health{Self: "laptop", NoSpace: true}
+	folder := small().Snapshot().Folder
+	folder.Maps = nil
+	begun := func(computer NodeID) CanvasReadModel {
+		return canvas(RestoreSpace(SpaceSnapshot{Folder: folder, Saved: Saved{Computer: computer}}, now))
+	}
+	if v := edit.NewView(begun(""), Health{NoSpace: true}, now); v.Lacks != ThisComputer || v.Version != 0 || len(v.Changes) == 0 {
+		t.Errorf("lacks %q with %d changes, version %d", v.Lacks, len(v.Changes), v.Version)
+	}
+	if v := edit.NewView(begun("laptop"), outside, now); v.Lacks != "" || v.Unsent {
+		t.Errorf("lacks %q, unsent %t", v.Lacks, v.Unsent)
+	}
+	folder.Maps = []Map{{Version: 1, First: 100, Last: 100, Network: folder.Shown}}
+	v := edit.NewView(begun("laptop"), outside, now)
+	if v.Lacks != "" || !v.Unsent || v.Known+v.Online != 0 {
+		t.Errorf("lacks %q, unsent %t, %d known, %d online", v.Lacks, v.Unsent, v.Known, v.Online)
+	}
+}
+
+func TestWhatMayBePublishedFirst(t *testing.T) {
+	for want, test := range map[string]struct {
+		self     NodeID
+		linked   bool
+		machines []NodeID
+	}{
+		"<nil>":                              {"laptop", true, []NodeID{"relay", "relay-home"}},
+		"add this computer first":            {"another", true, []NodeID{"relay", "relay-home"}},
+		"link this computer to a node first": {"laptop", false, []NodeID{"relay", "relay-home"}},
+		"set up relay here first":            {"laptop", true, []NodeID{"relay-home"}},
+	} {
+		folder, saved := small().Snapshot().Folder, Saved{Computer: "laptop", Machines: map[NodeID]Machine{}}
+		folder.Maps = nil
+		if !test.linked {
+			folder.Shown.Links = nil
+		}
+		for _, id := range test.machines {
+			saved.Machines[id] = Machine{SSH: "root@" + string(id)}
+		}
+		s := RestoreSpace(SpaceSnapshot{Folder: folder, Saved: saved}, now)
+		if err := s.CheckPublish(Health{Self: test.self, NoSpace: true}, now, false); reason(err) != want {
+			t.Errorf("%q, want %q", reason(err), want)
+		}
 	}
 }
 

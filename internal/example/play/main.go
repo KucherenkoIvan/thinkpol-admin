@@ -1,8 +1,7 @@
 // Command play runs the app on the example space (make play), or with -new in an empty
-// folder. On its input it
-// takes what happens there: down <server>, off, up, join <link>, restart,
-// spec <words>, by which somebody else writes the spec, and machine <name> <file> <words>,
-// which is how a machine reached over SSH is (see example.Machine).
+// folder. On its input it takes what happens there: down <server>, off, up, join <link>,
+// restart, spec <words>, by which somebody else writes the spec, and machine <name> <file>
+// <words>, which is how a machine reached over SSH is (see example.Machine).
 package main
 
 import (
