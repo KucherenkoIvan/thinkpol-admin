@@ -1110,7 +1110,7 @@ func (c *checker) byExitInterface(s *Spec, l Link, o *Order, raw []scalar) {
 			c.errorf(v.pos, "links: %s can't leave by the exit interface: only udp and reality can", name)
 		case slices.Contains(o.ByExitInterface, name):
 			c.errorf(v.pos, "links: %s is there twice", name)
-		case name == linksettings.UDP && linkMTU(from, dialed) == 0:
+		case name == linksettings.UDP && from.LinkMTU == 0:
 			c.errorf(v.pos, "links: udp by the exit interface needs link_mtu on %s: the interface's MTU, plus 20 if %s's address is IPv4", from.Name, dialed.Name)
 		default:
 			o.ByExitInterface = append(o.ByExitInterface, name)

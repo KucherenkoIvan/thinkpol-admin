@@ -15,6 +15,7 @@ const twoServers = `nodes:
   - {name: a, kind: server, relay: true}
   - name: b
     kind: server
+    link_mtu: 1420
     endpoints: ['udp://192.0.2.2:443', 'reality://192.0.2.2:443', {transport: pigeon, address: '192.0.2.2:443'}]
     reality: {target: 192.0.2.80:443, server_names: [www.example.net]}
 paths:
