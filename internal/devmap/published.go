@@ -167,7 +167,7 @@ func (p *Published) Place(name string) (*Place, error) {
 			return &p.secrets.places[i], nil
 		}
 	}
-	return nil, Refuse("no link was made for %s", name)
+	return nil, Refuse("no join link was made for %s", name)
 }
 
 // ServerName is false for a server that is gone from the space.

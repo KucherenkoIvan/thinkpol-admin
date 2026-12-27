@@ -476,7 +476,7 @@ func TestTheSwitchesOfAMachine(t *testing.T) {
 func TestDeclinedAndEndedLinks(t *testing.T) {
 	s := newSpace(t)
 	text := s.cli("link", "new", "olya", "-via", "server-2")
-	s.refused("an open link already", "link", "new", "olya", "-via", "server-1")
+	s.refused("an open join link already", "link", "new", "olya", "-via", "server-1")
 	_, code := s.machine(text, "server-2", true, true)
 	s.cli("link", "decline", "olya")
 	if places := s.section("server-2").Places; len(places) != 1 || !places[0].Declined {
@@ -527,7 +527,7 @@ func TestLinksAreRefused(t *testing.T) {
 	} {
 		s.refused(r[0], append([]string{"link", "new"}, r[1:]...)...)
 	}
-	s.refused("no link was made", "link", "decline", "olya")
+	s.refused("no join link was made", "link", "decline", "olya")
 	// Left from a machine that was taken out.
 	s.write("keys/old.pub", "")
 	s.refused("keys/old.pub", "link", "new", "old", "-via", "server-1")
@@ -539,7 +539,7 @@ func TestLinksAreRefused(t *testing.T) {
 	_, code := s.machine(s.cli("link", "new", "olya", "-via", "server-2"), "server-2", true, true)
 	s.refused("a node phone already", "link", "approve", "olya", code, "-name", "phone")
 	s.cli("link", "new", "oleg", "-via", "server-1")
-	s.refused("an open link already", "link", "approve", "olya", code, "-name", "oleg")
+	s.refused("an open join link already", "link", "approve", "olya", code, "-name", "oleg")
 	spec := s.read("spec.yaml")
 	s.write("spec.yaml", strings.ReplaceAll(spec, "server-2", "server-5"))
 	s.refused("no server server-2", "link", "approve", "olya", code)

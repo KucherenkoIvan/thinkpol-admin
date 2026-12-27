@@ -511,7 +511,7 @@ func TestADeviceJoins(t *testing.T) {
 	says("")
 	for _, over := range [][]Place{{}, {{Node: "abc", Until: now}}, {{Node: "abc", Until: place.Until, Declined: true}}} {
 		s = with(t, s, folder(over...))
-		says("link expired")
+		says("invite expired")
 	}
 	place.Approved = true
 	m := canvas(s)

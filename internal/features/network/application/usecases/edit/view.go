@@ -360,7 +360,7 @@ func (d drawing) says(n domain.Node, v NodeView) (network, overlay string) {
 	case v.Waiting && !d.now.Linked(n.ID):
 		return both("no link")
 	case v.Waiting && v.Invite == "expired":
-		return both("link expired")
+		return both("invite expired")
 	case v.Waiting && v.Invite == "opened":
 		return both("")
 	case v.Waiting:

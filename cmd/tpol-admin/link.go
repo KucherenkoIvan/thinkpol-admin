@@ -84,7 +84,7 @@ func runLinkList(fs *flag.FlagSet, args []string, stdout, _ io.Writer) error {
 		return err
 	}
 	if len(all) == 0 {
-		_, err = fmt.Fprintln(stdout, "no links")
+		_, err = fmt.Fprintln(stdout, "no join links")
 	}
 	for _, l := range all {
 		_, err = io.WriteString(stdout, describeLink(l, time.Now()))
@@ -106,7 +106,7 @@ func describeLink(l links.Link, now time.Time) string {
 		if now.Before(l.Until) {
 			fmt.Fprintf(&b, "; it can connect for the first time until %s", until)
 		} else {
-			b.WriteString("; if it never connected, it needs a new link")
+			b.WriteString("; if it never connected, it needs a new join link")
 		}
 	case links.Connected:
 		b.WriteString("approved and connected")
@@ -139,7 +139,7 @@ func onOff(b bool) string {
 
 func runLinkApprove(fs *flag.FlagSet, args []string, stdout, stderr io.Writer) error {
 	var a links.Answer
-	fs.StringVar(&a.Name, "name", "", "what to call the machine in the space (default: the link's name)")
+	fs.StringVar(&a.Name, "name", "", "what to call the machine in the space (default: the join link's name)")
 	setTo := func(to **bool) func(string) error {
 		return func(v string) error {
 			on, err := strconv.ParseBool(v)

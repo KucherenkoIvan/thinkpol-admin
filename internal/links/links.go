@@ -228,11 +228,11 @@ func (s Space) Approve(ctx context.Context, now time.Time, name, code string, a 
 	r, asked, err := requestAt(p, *pl, waiting)
 	switch {
 	case !asked:
-		return Approval{}, devmap.Refuse("no machine has used %s's link yet", name)
+		return Approval{}, devmap.Refuse("no machine has used %s's join link yet", name)
 	case err != nil:
 		return Approval{}, devmap.Refuse("the join request can't be read (%w): decline it", err)
 	case strings.Join(strings.Fields(code), "") != strings.ReplaceAll(codeOf(p, *pl, r), " ", ""):
-		return Approval{}, devmap.Refuse("the machine that used %s's link shows another join code than %s: if that is what you were told, somebody else used the link, so decline it", name, code)
+		return Approval{}, devmap.Refuse("the machine that used %s's join link shows another join code than %s: if that is what you were told, somebody else used the link, so decline it", name, code)
 	}
 	d := devmap.Device{Name: name, Server: server, LAN: r.LAN, Tunnel: r.Tunnel, Exit: a.Exit}
 	if a.Name != "" {
@@ -313,9 +313,9 @@ func undecided(p *devmap.Published, name string, now time.Time) (*devmap.Place, 
 	case pl.Decision != devmap.Undecided:
 		return nil, "", devmap.Refuse("%s is %s already", name, pl.Decision)
 	case !now.Before(pl.Until):
-		return nil, "", devmap.Refuse("%s's link ended on %s: make a new one", name, devmap.Date(pl.Until))
+		return nil, "", devmap.Refuse("%s's join link ended on %s: make a new one", name, devmap.Date(pl.Until))
 	case !there:
-		return nil, "", devmap.Refuse("the server of %s's link is gone from the space: make a new link through another one", name)
+		return nil, "", devmap.Refuse("the server of %s's join link is gone from the space: make a new one through another one", name)
 	}
 	return pl, server, nil
 }
@@ -331,7 +331,7 @@ func (s Space) nameFree(p *devmap.Published, name string, now time.Time, own *de
 		}
 	}
 	if pl, err := p.Place(name); err == nil && pl != own && pl.Decision == devmap.Undecided && now.Before(pl.Until) {
-		return devmap.Refuse("%s has an open link already: decline it first", name)
+		return devmap.Refuse("%s has an open join link already: decline it first", name)
 	}
 	if file := filepath.Join(s.KeysDir, keyfile.NodePublicFile(name)); fileExists(file) {
 		return devmap.Refuse("%s is there, of a machine that isn't in the space: delete it if that machine is gone, or take another name", file)
