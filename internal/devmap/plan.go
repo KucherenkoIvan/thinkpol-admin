@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"maps"
 	"math"
 	"net/netip"
 	"path/filepath"
@@ -34,6 +33,10 @@ var transports = map[string]struct {
 		_, err := linksettings.ParseRealityDial(endpoint, credential, settings)
 		return err
 	}, linksettings.CheckRealityInbound},
+	linksettings.Direct: {linksettings.MinSecretSize, func(endpoint string, credential, settings []byte) error {
+		_, err := linksettings.ParseDirectDial(endpoint, credential, settings)
+		return err
+	}, linksettings.CheckUDPInbound},
 }
 
 // secretSize of a transport not known here is udp's.
@@ -44,13 +47,12 @@ func secretSize(transport string) int {
 	return linksettings.MinSecretSize
 }
 
-func transportNames() []string { return slices.Sorted(maps.Keys(transports)) }
-
 // Link is a pair of neighbours on paths: From dials To.
 type Link struct{ From, To int }
 
 // Links derives who dials whom from a spec's paths: the node without endpoints
-// (a device) dials the one with; when both have them, the one declared first.
+// (a device) dials the one with; when both have them, the one declared first. A
+// server without endpoints is dialed by the devices it has a direct way with.
 func Links(s *Spec) ([]Link, error) {
 	var links []Link
 	var errs []error
@@ -68,6 +70,16 @@ func Links(s *Spec) ([]Link, error) {
 				links = append(links, Link{From: x, To: y})
 			case xe:
 				links = append(links, Link{From: y, To: x})
+			case s.Nodes[x].Kind != s.Nodes[y].Kind:
+				l := Link{From: x, To: y}
+				if s.Nodes[y].Kind == netmap.NodeDevice {
+					l = Link{From: y, To: x}
+				}
+				links = append(links, l)
+				if slices.Contains(s.orderOf(l).all(), linksettings.Direct) {
+					continue
+				}
+				fallthrough
 			default:
 				errs = append(errs, &Error{File: s.File, Pos: p.Hops[k], Msg: fmt.Sprintf(
 					"neither %s nor %s has endpoints, so neither can dial the other", s.Nodes[x].Name, s.Nodes[y].Name)})
@@ -75,6 +87,48 @@ func Links(s *Spec) ([]Link, error) {
 		}
 	}
 	return links, errors.Join(errs...)
+}
+
+// onlyDirect: a and b, two neighbours, have only a direct way to each other.
+func (s *Spec) onlyDirect(a, b int) bool {
+	names := s.orderOf(Link{a, b}).all()
+	return len(names) == 1 && names[0] == linksettings.Direct
+}
+
+func (s *Spec) needsDirect(p Path) bool {
+	for k := 1; k < len(p.Nodes); k++ {
+		if s.onlyDirect(p.Nodes[k-1], p.Nodes[k]) {
+			return true
+		}
+	}
+	return false
+}
+
+// checkDirect: a direct way may never open, so there must be a path without one between
+// the ends of each path that needs it, and between its own, which find it by asking each
+// other through the space.
+func (s *Spec) checkDirect(links []Link) error {
+	var errs []error
+	without := func(a, b int) bool {
+		return slices.ContainsFunc(s.Paths, func(p Path) bool { return p.otherEnd(a) == b && !s.needsDirect(p) })
+	}
+	for _, p := range s.Paths {
+		a, b := p.Nodes[0], p.Nodes[len(p.Nodes)-1]
+		if len(p.Nodes) > 2 && s.needsDirect(p) && !without(a, b) {
+			errs = append(errs, &Error{File: s.File, Pos: p.Pos, Msg: fmt.Sprintf(
+				"paths: %s and %s need another path to each other: this one has a link whose only transport is direct, which may never open",
+				s.Nodes[a].Name, s.Nodes[b].Name)})
+		}
+	}
+	for _, l := range links {
+		a, b, o := l.From, l.To, s.orderOf(l)
+		if slices.Contains(o.all(), linksettings.Direct) && !without(a, b) {
+			errs = append(errs, &Error{File: s.File, Pos: o.Pos, Msg: fmt.Sprintf(
+				"links: %s and %s find a direct way by asking each other: they need a path to each other that works without it, through another transport here or through other servers",
+				s.Nodes[a].Name, s.Nodes[b].Name)})
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // Plan returns recipients in the spec's node order (see the package doc for the
@@ -97,6 +151,9 @@ func Plan(s *Spec, k Keys, version uint64, secrets *Secrets) (netmap.Contents, N
 		return netmap.Contents{}, nil, err
 	}
 	p.links = links
+	if err := s.checkDirect(links); err != nil {
+		return netmap.Contents{}, nil, err
+	}
 	if err := p.assignAddresses(); err != nil {
 		return netmap.Contents{}, nil, err
 	}
@@ -339,7 +396,11 @@ func (p *planner) makeRealityKeys() error {
 }
 
 func (p *planner) endpointSettings(to int, e Address, key *ecdh.PrivateKey) ([]byte, error) {
-	if e.Transport != linksettings.Reality {
+	switch e.Transport {
+	case linksettings.Direct:
+		return linksettings.DirectSettings(p.ipv4[to]), nil
+	case linksettings.Reality:
+	default:
 		return []byte(e.Settings), nil
 	}
 	if key == nil { // only in a file changed by hand
@@ -736,11 +797,11 @@ func checkWithTransports(sec netmap.Section) error {
 				continue
 			}
 			check := t.checkDial
-			if err := check(e.Address.String(), e.Credential, e.Settings); err != nil {
+			if err := check(netmap.AddrPortString(e.Address), e.Credential, e.Settings); err != nil {
 				return err
 			}
 			if p := e.Previous; p != nil {
-				if err := check(e.Address.String(), p.Credential, p.Settings); err != nil {
+				if err := check(netmap.AddrPortString(e.Address), p.Credential, p.Settings); err != nil {
 					return err
 				}
 			}

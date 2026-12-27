@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KucherenkoIvan/thinkpol-vpn/linksettings"
 	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
 )
 
@@ -138,14 +139,10 @@ func TestSectionsHoldOnlyWhatTheirNodeNeeds(t *testing.T) {
 		}
 		want := 0
 		for _, l := range links {
-			transports := map[string]bool{}
-			for _, e := range f.spec.Nodes[l.To].Endpoints {
-				transports[e.Transport] = true
-			}
-			want += len(transports)
+			want += len(f.spec.TransportsOf(l))
 		}
 		if len(holders) != want {
-			t.Errorf("%d link secrets, want one per link and transport the dialed node has: %d", len(holders), want)
+			t.Errorf("%d link secrets, want one per link and transport it tries: %d", len(holders), want)
 		}
 	}
 }
@@ -643,6 +640,65 @@ paths:
 			return in.Transport == "pigeon" && bytes.Equal(in.Credential, eps[1].Credential)
 		}) {
 			t.Errorf("inbound %+v, want the pigeon's credential", s.Inbound)
+		}
+	}
+}
+
+// home is behind a home router: nothing dials it but the ways that its ends open.
+const homeSpec = `nodes:
+  - {name: relay, kind: server, endpoints: ["udp://192.0.2.1:4500"], ingress: true, relay: true}
+  - {name: home, kind: server, ingress: true}
+  - {name: a, kind: device}
+paths:
+  - [a, home]
+  - [a, relay, home]
+links:
+  - {between: [a, home], transports: [direct]}
+`
+
+func TestADirectWay(t *testing.T) {
+	_, secs, _ := newFixture(t, "spec.yaml", []byte(homeSpec), nil).sections(t, 1)
+	home := secs["home"]
+	link := secs["a"].Links[0]
+	if link.Peer != home.Node.ID || len(link.Endpoints) != 1 || len(home.Links) != 1 {
+		t.Fatalf("links %+v, home's %+v", secs["a"].Links, home.Links)
+	}
+	e := link.Endpoints[0]
+	if ask, err := linksettings.ParseDirectDial("", e.Credential, e.Settings); err != nil || e.Transport != "direct" || e.Address.IsValid() || ask != home.Node.IPv4 {
+		t.Errorf("endpoint %+v: %v", e, err)
+	}
+	if in := home.Inbound; len(in) != 1 || in[0].Peer != secs["a"].Node.ID || in[0].Transport != "direct" || !bytes.Equal(in[0].Credential, e.Credential) {
+		t.Errorf("home's inbound %+v", in)
+	}
+
+	between := "links:\n  - {between: [a, s], transports: [%s]}\n"
+	_, secs, _ = newFixture(t, "spec.yaml", []byte(pairSpec+fmt.Sprintf(between, "reality, direct, udp")), nil).sections(t, 1)
+	var order []string
+	for _, e := range secs["a"].Links[0].Endpoints {
+		order = append(order, e.Transport)
+	}
+	if !slices.Equal(order, []string{"reality", "direct", "udp"}) || len(secs["b"].Links[0].Endpoints) != 2 {
+		t.Errorf("a tries %v, b %+v", order, secs["b"].Links)
+	}
+
+	// Each server leads to the other, and a has only a direct way to both.
+	loop := strings.NewReplacer("  - [a, relay, home]\n", "  - [a, relay, home]\n  - [a, home, relay]\n  - [a, relay]\n", "ingress: true}\n  - {name: a", "ingress: true, relay: true}\n  - {name: a").Replace(homeSpec) +
+		"  - {between: [a, relay], transports: [direct]}\n"
+	// b is behind home, with or without a way there by the relay.
+	behind := strings.NewReplacer("home, kind: server, ingress: true}", "home, kind: server, ingress: true, relay: true}\n  - {name: b, kind: device}",
+		"  - [a, relay, home]\n", "  - [a, relay, home]\n  - [b, relay, home]\n  - [b, home]\n  - [a, home, b]\n",
+		"links:\n", "links:\n  - {between: [b, home], transports: [direct]}\n").Replace(homeSpec)
+	newFixture(t, "spec.yaml", []byte(strings.Replace(behind, "links:", "  - [a, relay, b]\nlinks:", 1)), nil).sections(t, 1)
+	for name, test := range map[string]struct{ spec, want string }{
+		"no other path to what is behind it":       {behind, "paths: a and b need another path"},
+		"nothing else in the link":                 {pairSpec + fmt.Sprintf(between, "direct"), "a and s find a direct way"},
+		"no path to the server itself":             {strings.NewReplacer("  - [a, home]\n", "", "[a, home], transports: [direct]", "[a, relay], transports: [direct, udp]").Replace(homeSpec), "a and relay find a direct way"},
+		"each needs the other":                     {loop, "a and relay find a direct way"},
+		"a server without endpoints and no direct": {strings.Replace(homeSpec, "links:\n  - {between: [a, home], transports: [direct]}\n", "", 1), "neither a nor home has endpoints"},
+	} {
+		f := newFixture(t, "spec.yaml", []byte(test.spec), nil)
+		if _, _, err := Plan(f.spec, f.keys, 1, nil); err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }
