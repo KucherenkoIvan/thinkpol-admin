@@ -11,18 +11,18 @@ const (
 
 // Pull is what a line pulled to a node would do.
 type Pull struct {
-	To   NodeID `json:"to"`
-	Says string `json:"says"`
-	Can  bool   `json:"can"`
+	To   NodeID
+	Says string
+	Can  bool
 }
 
 // Pulls answers for every node the line may end at.
-func (s Space) Pulls(layer Layer, from NodeID) ([]Pull, error) {
-	if s.Draft.node(from) == nil {
+func (s *Space) Pulls(layer Layer, from NodeID) ([]Pull, error) {
+	if s.state.Draft.Node(from) == nil {
 		return nil, &NotFoundError{}
 	}
 	pulls := []Pull{}
-	for _, n := range s.Draft.Nodes {
+	for _, n := range s.state.Draft.Nodes {
 		if n.ID != from {
 			says, edit := s.pull(layer, from, n.ID)
 			pulls = append(pulls, Pull{To: n.ID, Says: says, Can: edit != nil})
@@ -32,39 +32,39 @@ func (s Space) Pulls(layer Layer, from NodeID) ([]Pull, error) {
 }
 
 func (s *Space) Pull(layer Layer, from, to NodeID) error {
-	if from == to || !s.Draft.both(Between(from, to)) {
+	if from == to || !s.state.Draft.both(Between(from, to)) {
 		return &NotFoundError{}
 	}
 	says, edit := s.pull(layer, from, to)
 	if edit == nil {
-		return refuse(says)
+		return Refuse(says)
 	}
 	return s.Edit(edit)
 }
 
 // pull has no edit when the line can't be.
-func (s Space) pull(layer Layer, from, to NodeID) (says string, _ Edit) {
-	n, pair := s.Draft, Between(from, to)
-	first, second := n.ends(pair)
-	a, b := n.node(first), n.node(second)
+func (s *Space) pull(layer Layer, from, to NodeID) (says string, _ Edit) {
+	n, pair := s.state.Draft, Between(from, to)
+	first, second := n.Ends(pair)
+	a, b := n.Node(first), n.Node(second)
 	switch {
 	case layer == Physical && b.Kind == Device:
 		return "only to a server", nil
-	case layer == Physical && n.link(pair) != nil:
+	case layer == Physical && n.Link(pair) != nil:
 		return "already linked", nil
-	case layer == Physical && a.Invite != nil && n.linked(first):
+	case layer == Physical && a.Invite != nil && n.Linked(first):
 		return "one link until it joins", nil
 	case layer == Physical && a.Kind == Device && !b.Ingress:
 		return b.Name + " lets no devices in", nil
 	case layer == Physical:
 		link := n.newLink(pair)
-		if was := s.live().link(pair); was != nil {
+		if was := s.Live().Link(pair); was != nil {
 			link = *was
 		}
-		return "link " + n.node(from).Name + " – " + n.node(to).Name, edit(func(n *Network) { n.Links = append(n.Links, link) })
+		return "link " + n.Node(from).Name + " – " + n.Node(to).Name, edit(func(n *Network) { n.Links = append(n.Links, link) })
 	case a.Kind == Server:
 		return "chains: later", nil
-	case b.Kind == Server && n.exitFor(first) == second:
+	case b.Kind == Server && n.ExitFor(first) == second:
 		return "already goes there", nil
 	case b.Kind == Server && !b.Egress:
 		return b.Name + " lets no traffic out", nil
@@ -75,7 +75,7 @@ func (s Space) pull(layer Layer, from, to NodeID) (says string, _ Edit) {
 	case slices.Contains(n.Talks, pair):
 		return "already talk", nil
 	default:
-		return n.node(from).Name + " ↔ " + n.node(to).Name, SwitchTalk(pair)
+		return n.Node(from).Name + " ↔ " + n.Node(to).Name, SwitchTalk(pair)
 	}
 }
 
@@ -83,7 +83,7 @@ func (s Space) pull(layer Layer, from, to NodeID) (says string, _ Edit) {
 func (n Network) newLink(p Pair) Link {
 	link := Link{Pair: p}
 	for _, o := range n.Nodes {
-		if !p.has(o.ID) || len(o.Endpoints) == 0 {
+		if !p.Has(o.ID) || len(o.Endpoints) == 0 {
 			continue
 		}
 		link.Transports = nil // of two servers the first dials the second

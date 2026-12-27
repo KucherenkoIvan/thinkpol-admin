@@ -228,11 +228,11 @@ func (s Space) Approve(ctx context.Context, now time.Time, name, code string, a 
 	r, asked, err := requestAt(p, *pl, waiting)
 	switch {
 	case !asked:
-		return Approval{}, fmt.Errorf("no machine has used %s's link yet", name)
+		return Approval{}, devmap.Refuse("no machine has used %s's link yet", name)
 	case err != nil:
-		return Approval{}, fmt.Errorf("the request can't be read (%w): decline it", err)
+		return Approval{}, devmap.Refuse("the request can't be read (%w): decline it", err)
 	case strings.Join(strings.Fields(code), "") != strings.ReplaceAll(codeOf(p, *pl, r), " ", ""):
-		return Approval{}, fmt.Errorf("the machine that used %s's link shows another code than %s: if that is what you were told, somebody else used the link, so decline it", name, code)
+		return Approval{}, devmap.Refuse("the machine that used %s's link shows another code than %s: if that is what you were told, somebody else used the link, so decline it", name, code)
 	}
 	d := devmap.Device{Name: name, Server: server, Overlay: r.Overlay, Tunnel: r.Tunnel, Exit: a.Exit}
 	if a.Name != "" {
@@ -245,7 +245,7 @@ func (s Space) Approve(ctx context.Context, now time.Time, name, code string, a 
 		d.Tunnel = *a.Tunnel
 	}
 	if !d.Overlay && !d.Tunnel {
-		return Approval{}, errors.New("neither overlay nor tunnel is on, so there is nothing to connect to: turn one on, or decline")
+		return Approval{}, devmap.Refuse("neither overlay nor tunnel is on, so there is nothing to connect to: turn one on, or decline")
 	}
 	if err := s.nameFree(p, d.Name, now, pl); err != nil {
 		return Approval{}, err
@@ -265,7 +265,7 @@ func (s Space) Approve(ctx context.Context, now time.Time, name, code string, a 
 		return Approval{}, err
 	}
 	if draft, _, err = draft.AddDevice(d); err != nil {
-		return Approval{}, err
+		return Approval{}, &devmap.Refusal{Err: err}
 	}
 	pub, unreachable, err := p.Approve(pl, d, r.WireGuardKey, r.MapKey)
 	if err != nil {
@@ -311,11 +311,11 @@ func undecided(p *devmap.Published, name string, now time.Time) (*devmap.Place, 
 	server, there := p.ServerName(pl.Server)
 	switch {
 	case pl.Decision != devmap.Undecided:
-		return nil, "", fmt.Errorf("%s is %s already", name, pl.Decision)
+		return nil, "", devmap.Refuse("%s is %s already", name, pl.Decision)
 	case !now.Before(pl.Until):
-		return nil, "", fmt.Errorf("%s's link ended on %s: make a new one", name, devmap.Date(pl.Until))
+		return nil, "", devmap.Refuse("%s's link ended on %s: make a new one", name, devmap.Date(pl.Until))
 	case !there:
-		return nil, "", fmt.Errorf("the server of %s's link is gone from the space: make a new link through another one", name)
+		return nil, "", devmap.Refuse("the server of %s's link is gone from the space: make a new link through another one", name)
 	}
 	return pl, server, nil
 }
@@ -323,18 +323,18 @@ func undecided(p *devmap.Published, name string, now time.Time) (*devmap.Place, 
 // nameFree doesn't count own, the link of the machine to be named.
 func (s Space) nameFree(p *devmap.Published, name string, now time.Time, own *devmap.Place) error {
 	if err := keyfile.CheckName(name); err != nil {
-		return err
+		return &devmap.Refusal{Err: err}
 	}
 	for _, n := range p.Spec.Nodes {
 		if n.Name == name {
-			return fmt.Errorf("the space has a machine %s already", name)
+			return devmap.Refuse("the space has a machine %s already", name)
 		}
 	}
 	if pl, err := p.Place(name); err == nil && pl != own && pl.Decision == devmap.Undecided && now.Before(pl.Until) {
-		return fmt.Errorf("%s has an open link already: decline it first", name)
+		return devmap.Refuse("%s has an open link already: decline it first", name)
 	}
 	if file := filepath.Join(s.KeysDir, keyfile.NodePublicFile(name)); fileExists(file) {
-		return fmt.Errorf("%s is there, of a machine that isn't in the space: delete it if that machine is gone, or take another name", file)
+		return devmap.Refuse("%s is there, of a machine that isn't in the space: delete it if that machine is gone, or take another name", file)
 	}
 	return nil
 }
@@ -359,11 +359,11 @@ func (s Space) open(ctx context.Context, now time.Time) (*devmap.Published, erro
 	case err != nil:
 		err = Explain(err)
 	case st.GetSpaceId() != p.Space().String():
-		err = fmt.Errorf("thinkpol on this machine isn't in this folder's space, %v", p.Space())
+		err = devmap.Refuse("thinkpol on this machine isn't in this folder's space, %v", p.Space())
 	case st.GetMapVersion() > p.Version():
-		err = fmt.Errorf("the space has a newer map, version %d, than the last one built in this folder, %d: change the space where that one was built", st.GetMapVersion(), p.Version())
+		err = devmap.Refuse("the space has a newer map, version %d, than the last one built in this folder, %d: change the space where that one was built", st.GetMapVersion(), p.Version())
 	case st.GetMapVersion() < p.Version():
-		err = fmt.Errorf("the last map built in this folder, version %d, wasn't sent, this machine has %d: send it first with tpol-admin map send", p.Version(), st.GetMapVersion())
+		err = devmap.Refuse("the last map built in this folder, version %d, wasn't sent, this machine has %d: send it first with tpol-admin map send", p.Version(), st.GetMapVersion())
 	}
 	if err != nil {
 		p.Close()

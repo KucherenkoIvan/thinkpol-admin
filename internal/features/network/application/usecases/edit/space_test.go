@@ -1,4 +1,4 @@
-package domain_test
+package edit_test
 
 import (
 	"encoding/json"
@@ -12,13 +12,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/edit"
 	. "github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
 )
 
 var now = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
 // small has five machines, as maps 1 and 2; nas joined with the second.
-func small() Space {
+func small() *Space {
 	server := func(id, addr string) Node {
 		n := Node{ID: NodeID(id), Name: id, Kind: Server, Icon: "server", Ingress: true, Egress: true, Camouflage: "www.example.net"}
 		for _, transport := range []string{"reality", "udp"} {
@@ -39,15 +40,46 @@ func small() Space {
 		{"nas", "relay-home"}, {"nas", "relay"}, {"relay-home", "relay"}} {
 		n.Links = append(n.Links, Link{Pair: Between(ends[0], ends[1]), Transports: []Transport{{Name: "reality"}, {Name: "udp"}}})
 	}
-	first, err := func() (Network, error) { s := Space{Draft: n}; err := s.Edit(Remove("nas")); return s.Draft, err }()
-	if err != nil {
+	n.Source = "two"
+	folder := Folder{Name: "example", Text: n.Source, Shown: n, Maps: []Map{{Version: 1, First: 100, Last: 100, Network: n}}}
+	before := RestoreSpace(SpaceSnapshot{Folder: folder}, now)
+	if err := before.Edit(Remove("nas")); err != nil {
 		panic(err)
 	}
-	n.Source, first.Source = "two", "one"
-	s := Space{Name: "example", Draft: n, Maps: []Map{{Version: 2, First: 200, Last: 210, Network: n}, {Version: 1, First: 100, Last: 100, Network: first}}}
-	s.Placed()
+	first := before.Snapshot().Draft
+	first.Source = "one"
+	folder.Maps = []Map{{Version: 2, First: 200, Last: 210, Network: n}, {Version: 1, First: 100, Last: 100, Network: first}}
+	s := RestoreSpace(SpaceSnapshot{Folder: folder}, now)
+	edit.FillPositions(s)
 	return s
 }
+
+// with is the space saved, and read when its folder says something else.
+func with(t *testing.T, s *Space, change func(*Folder)) *Space {
+	t.Helper()
+	state := s.Snapshot()
+	if state.Draft.Source == "" { // the folder writes one for each draft
+		written++
+		state.Draft.Source = fmt.Sprint("written ", written)
+	}
+	state.Text, state.Shown = state.Draft.Source, state.Draft.Joined()
+	body, err := json.Marshal(state.Saved)
+	state.Saved = Saved{}
+	if err == nil {
+		err = json.Unmarshal(body, &state.Saved)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	change(&state.Folder)
+	return RestoreSpace(state, now)
+}
+
+var written int
+
+func reread(t *testing.T, s *Space) *Space { return with(t, s, func(*Folder) {}) }
+
+func view(s *Space) edit.View { return edit.NewView(s, Health{}, now) }
 
 func do(t *testing.T, s *Space, acts ...Action) {
 	t.Helper()
@@ -68,17 +100,15 @@ func reason(err error) string {
 
 func add(t *testing.T, s *Space) NodeID {
 	t.Helper()
-	id, err := s.Add(nil)
-	if err != nil {
-		t.Fatal(reason(err))
-	}
+	var id NodeID
+	do(t, s, edit.Add(nil, &id))
 	return id
 }
 
 // lines are the list of changes as the owner reads it.
-func lines(s Space) []string {
+func lines(s *Space) []string {
 	all := []string{}
-	for _, c := range s.View(Health{}, now).Changes {
+	for _, c := range view(s).Changes {
 		line := c.Sign
 		for _, w := range c.Words {
 			line += " " + w.Text
@@ -88,29 +118,22 @@ func lines(s Space) []string {
 	return all
 }
 
-func wantLines(t *testing.T, s Space, want ...string) {
+func wantLines(t *testing.T, s *Space, want ...string) {
 	t.Helper()
 	if got := lines(s); !slices.Equal(got, want) {
 		t.Errorf("changes\n got %q\nwant %q", got, want)
 	}
 }
 
-func node(t *testing.T, s Space, h Health, id NodeID) NodeView {
+func node(t *testing.T, s *Space, h Health, id NodeID) edit.NodeView {
 	t.Helper()
-	for _, n := range s.View(h, now).Nodes {
+	for _, n := range edit.NewView(s, h, now).Nodes {
 		if n.ID == id {
 			return n
 		}
 	}
 	t.Fatalf("no %s", id)
-	return NodeView{}
-}
-
-// keepOld is what the owner is offered when the new address cuts somebody off.
-func keepOld(s *Space) error {
-	s.Ahead.CutOff = []CutOff{{ID: "nas", Reason: "relay moved"}}
-	defer func() { s.Ahead = Ahead{} }()
-	return s.KeepOldAddresses()
+	return edit.NodeView{}
 }
 
 func TestEveryChangeIsListedAndCanBeTakenBack(t *testing.T) {
@@ -121,7 +144,6 @@ func TestEveryChangeIsListedAndCanBeTakenBack(t *testing.T) {
 	}{
 		{[]Action{Do(Rename("desktop", "desk"))}, []string{"· desktop name desk"}},
 		{[]Action{Do(SetAddress("relay", "2001:db8::9"))}, []string{"· relay address 2001:db8::9"}},
-		{[]Action{Do(SetAddress("relay", "203.0.113.1")), keepOld}, []string{"· relay address 203.0.113.1 and 198.51.100.7"}},
 		{[]Action{Do(SetPort("relay", "8443"))}, []string{"· relay port 8443"}},
 		{[]Action{Do(Unlink(pair))}, []string{"− nas – relay link"}},
 		{[]Action{Do(RaiseTransport(pair, "udp"))}, []string{"· nas – relay udp, then reality"}},
@@ -139,23 +161,20 @@ func TestEveryChangeIsListedAndCanBeTakenBack(t *testing.T) {
 	} {
 		t.Run(strings.Join(test.want, ", "), func(t *testing.T) {
 			s := small()
-			live, err := json.Marshal(s.Maps)
-			if err != nil {
-				t.Fatal(err)
-			}
-			do(t, &s, test.acts...)
+			live := fmt.Sprintf("%+v", s.Snapshot().Maps)
+			do(t, s, test.acts...)
 			wantLines(t, s, test.want...)
 
-			for left := s.View(Health{}, now).Changes; len(left) > 0; left = s.View(Health{}, now).Changes {
-				do(t, &s, func(s *Space) error { return s.TakeBack(left[0].ID) })
-				if now := s.View(Health{}, now).Changes; len(now) >= len(left) {
+			for left := view(s).Changes; len(left) > 0; left = view(s).Changes {
+				do(t, s, func(s *Space) error { return s.TakeBack(left[0].ID) })
+				if now := view(s).Changes; len(now) >= len(left) {
 					t.Fatalf("taking %s back leaves %q", left[0].ID, lines(s))
 				}
 			}
-			if v := s.View(Health{}, now); len(v.Reconnect)+len(v.CutOff) > 0 || len(v.Links) != 7 || len(v.Talks) != 3 || len(v.Routes) != 6 {
+			if v := view(s); len(v.Reconnect)+len(v.CutOff) > 0 || len(v.Links) != 7 || len(v.Talks) != 3 || len(v.Routes) != 6 {
 				t.Errorf("not as it was: %+v", v)
 			}
-			if after, _ := json.Marshal(s.Maps); string(after) != string(live) {
+			if after := fmt.Sprintf("%+v", s.Snapshot().Maps); after != live {
 				t.Error("an edit changed a published map")
 			}
 		})
@@ -182,7 +201,7 @@ func TestRefusals(t *testing.T) {
 			RaiseTransport(Between("nas", "relay"), "quic"), SwitchTransport(Between("nas", "relay"), "quic"), SetExit("nas", "laptop"), SetExit("nas", "x"), SwitchTalk(ParsePair("nas~x")), SwitchTalk(ParsePair(""))},
 	}
 	s := small()
-	before, _ := json.Marshal(s)
+	before, _ := json.Marshal(s.Snapshot())
 	for want, all := range edits {
 		for i, edit := range all {
 			if err := s.Edit(edit); err == nil || reason(err) != want {
@@ -191,9 +210,9 @@ func TestRefusals(t *testing.T) {
 		}
 	}
 	for want, all := range map[string][]Action{
-		"too far": {func(s *Space) error { return s.Move("nas", Place{X: 1e7}) }},
+		"too far": {func(s *Space) error { return s.Move("nas", Position{X: 1e7}) }},
 		"not_found": {
-			func(s *Space) error { return s.Move("x", Place{}) },
+			func(s *Space) error { return s.Move("x", Position{}) },
 			func(s *Space) error { return s.TakeBack("name:nas") },
 			func(s *Space) error { return s.Restore(9) },
 			func(s *Space) error { _, _, err := s.Waiting("nas"); return err },
@@ -202,20 +221,20 @@ func TestRefusals(t *testing.T) {
 		},
 	} {
 		for i, act := range all {
-			if err := act(&s); err == nil || reason(err) != want {
+			if err := act(s); err == nil || reason(err) != want {
 				t.Errorf("%s, %d: %v", want, i, reason(err))
 			}
 		}
 	}
-	if after, _ := json.Marshal(s); string(after) != string(before) {
+	if after, _ := json.Marshal(s.Snapshot()); string(after) != string(before) {
 		t.Error("something refused changed the space")
 	}
 }
 
 func TestWhatALineWouldDo(t *testing.T) {
 	s := small()
-	id := add(t, &s)
-	do(t, &s, Do(Unlink(Between("nas", "relay"))))
+	id := add(t, s)
+	do(t, s, Do(Unlink(Between("nas", "relay"))))
 	for _, test := range []struct {
 		layer    Layer
 		from, to NodeID
@@ -242,7 +261,7 @@ func TestWhatALineWouldDo(t *testing.T) {
 		if pulls[i].Says != test.says || pulls[i].Can != test.can {
 			t.Errorf("%s to %s: %+v", test.from, test.to, pulls[i])
 		}
-		after := s
+		after := reread(t, s)
 		err = after.Pull(test.layer, test.from, test.to)
 		if test.can && (err != nil || slices.Equal(lines(after), lines(s)) && test.from != id && test.to != id) {
 			t.Errorf("%s: %v, changes %q", test.says, err, lines(after))
@@ -252,7 +271,7 @@ func TestWhatALineWouldDo(t *testing.T) {
 		}
 	}
 	// a link the live map has comes back as it was there
-	do(t, &s, func(s *Space) error { return s.Pull(Physical, "relay", "nas") })
+	do(t, s, func(s *Space) error { return s.Pull(Physical, "relay", "nas") })
 	wantLines(t, s)
 	if _, err := s.Pulls(Overlay, "x"); err == nil {
 		t.Error("a line from nowhere")
@@ -264,50 +283,54 @@ func TestUndo(t *testing.T) {
 	for seed := range uint64(60) {
 		r := rand.New(rand.NewPCG(seed, 1))
 		s := small()
-		drafts := []Network{s.Draft}
-		pick := func() NodeID { return s.Draft.Nodes[r.IntN(len(s.Draft.Nodes))].ID }
+		drafts := []Network{s.Snapshot().Draft}
+		pick := func() NodeID { n := s.Snapshot().Draft.Nodes; return n[r.IntN(len(n))].ID }
 		for range 40 {
 			a, b := pick(), pick()
 			acts := []Action{
 				Do(Remove(a)), Do(Unlink(Between(a, b))), Do(SetExit(a, b)), Do(SwitchTalk(Between(a, b))),
-				Do(SetAddress(a, fmt.Sprintf("192.0.2.%d", 1+r.IntN(200)))), keepOld, Do(DropOldAddress(a)),
+				Do(SetAddress(a, fmt.Sprintf("192.0.2.%d", 1+r.IntN(200)))), (*Space).KeepOldAddresses, Do(DropOldAddress(a)),
 				Do(AddSite(a, fmt.Sprintf("s%d.example.com", r.IntN(4)))), Do(RemoveSite(a, "s1.example.com")),
 				Do(Rename(a, fmt.Sprintf("m%d", r.IntN(9)))), Do(SwitchTransport(Between(a, b), "udp")), Do(RaiseTransport(Between(a, b), "udp")),
 				func(s *Space) error { return s.Pull(Physical, a, b) }, func(s *Space) error { return s.Pull(Overlay, a, b) },
-				func(s *Space) error { _, err := s.Add(nil); return err },
+				edit.Add(nil, new(NodeID)),
 				func(s *Space) error {
-					if c := s.View(Health{}, now).Changes; len(c) > 0 {
+					if c := view(s).Changes; len(c) > 0 {
 						return s.TakeBack(c[r.IntN(len(c))].ID)
 					}
 					return nil
 				},
 			}
-			err := acts[r.IntN(len(acts))](&s)
-			if err == nil && len(s.Past) == len(drafts) {
-				drafts = append(drafts, s.Draft)
+			if err := acts[r.IntN(len(acts))](s); err != nil {
+				continue
 			}
-			if len(s.Draft.Nodes) < 2 {
+			s = with(t, s, func(f *Folder) { f.Ahead.CutOff = []CutOff{{ID: "nas"}} }) // so that old addresses may be kept
+			state := s.Snapshot()
+			if len(state.Past) == len(drafts) {
+				drafts = append(drafts, state.Draft)
+			}
+			if len(state.Draft.Nodes) < 2 {
 				break
 			}
-			whole(t, s.Draft)
-			s = reread(t, s)
+			whole(t, state.Draft)
 		}
+		s = with(t, s, func(f *Folder) { f.Ahead = Ahead{} })
 		for i := len(drafts) - 1; i > 0; i-- {
-			if !reflect.DeepEqual(s.Draft, drafts[i]) {
+			if !reflect.DeepEqual(s.Snapshot().Draft, drafts[i]) {
 				t.Fatalf("seed %d: draft %d differs after undo", seed, i)
 			}
-			do(t, &s, (*Space).Undo)
+			do(t, s, (*Space).Undo)
 		}
 		wantLines(t, s)
-		do(t, &s, (*Space).Undo) // nothing left, nothing happens
+		do(t, s, (*Space).Undo) // nothing left, nothing happens
 		for i := 1; i < len(drafts); i++ {
-			do(t, &s, (*Space).Redo)
-			if !reflect.DeepEqual(s.Draft, drafts[i]) {
+			do(t, s, (*Space).Redo)
+			if !reflect.DeepEqual(s.Snapshot().Draft, drafts[i]) {
 				t.Fatalf("seed %d: draft %d differs after redo", seed, i)
 			}
 		}
-		do(t, &s, (*Space).TakeAllBack)
-		if v := s.View(Health{}, now); len(v.Changes)+len(v.CutOff)+len(v.Reconnect) > 0 {
+		do(t, s, (*Space).TakeAllBack)
+		if v := view(s); len(v.Changes)+len(v.CutOff)+len(v.Reconnect) > 0 {
 			t.Fatalf("seed %d: all taken back, and still %q", seed, lines(s))
 		}
 	}
@@ -316,38 +339,23 @@ func TestUndo(t *testing.T) {
 func TestUndoHasAnEnd(t *testing.T) {
 	s := small()
 	for i := range 50 + 10 {
-		do(t, &s, Do(SetPort("relay", fmt.Sprint(1000+i))))
+		do(t, s, Do(SetPort("relay", fmt.Sprint(1000+i))))
 	}
 	steps := 0
-	for ; s.View(Health{}, now).CanUndo; steps++ {
-		do(t, &s, (*Space).Undo)
+	for ; view(s).CanUndo; steps++ {
+		do(t, s, (*Space).Undo)
 	}
 	if steps != 50 {
 		t.Errorf("%d steps back", steps)
 	}
-	do(t, &s, Do(Rename("nas", "attic")))
-	if s.View(Health{}, now).CanRedo {
+	do(t, s, Do(Rename("nas", "attic")))
+	if view(s).CanRedo {
 		t.Error("a new edit, and Redo still goes to the old one")
 	}
-	do(t, &s, Do(Rename("nas", "attic")), Do(DropOldAddress("relay")), (*Space).Undo)
-	if s.View(Health{}, now).CanUndo {
+	do(t, s, Do(Rename("nas", "attic")), Do(DropOldAddress("relay")), (*Space).Undo)
+	if view(s).CanUndo {
 		t.Error("an edit that changed nothing is a step")
 	}
-}
-
-// reread is the space saved and read.
-func reread(t *testing.T, s Space) (again Space) {
-	t.Helper()
-	body, err := json.Marshal(s)
-	if err == nil {
-		err = json.Unmarshal(body, &again)
-	}
-	again.Maps, again.Name = s.Maps, s.Name // the folder's
-	again.Maps = s.Maps
-	if err != nil {
-		t.Fatal(err)
-	}
-	return again
 }
 
 // whole checks that nothing in the network names what isn't there.
@@ -391,22 +399,22 @@ func TestWhereTrafficLeaves(t *testing.T) {
 			t.Errorf("%s: %q", id, got)
 		}
 	}
-	do(t, &s, Do(SetExit("nas", "relay")), Do(SetExit("laptop", "")), Do(RemoveSite("relay", "example.org")))
+	do(t, s, Do(SetExit("nas", "relay")), Do(SetExit("laptop", "")), Do(RemoveSite("relay", "example.org")))
 	for id, want := range map[NodeID]string{"nas": "via relay", "laptop": "direct", "relay-home": "exit for 1", "relay": "exit for 1"} {
 		if got := node(t, s, Health{}, id).Overlay; got != want {
 			t.Errorf("%s: %q", id, got)
 		}
 	}
-	v := s.View(Health{}, now)
-	want := []Exit{
-		{Server: "relay-home", Sites: []string{}, State: Live}, {Server: "relay", Sites: []string{}, State: New},
-		{Server: "relay", Sites: []string{"example.com"}, State: Changed},
+	v := view(s)
+	want := []edit.Exit{
+		{Server: "relay-home", Sites: []string{}, State: edit.Live}, {Server: "relay", Sites: []string{}, State: edit.New},
+		{Server: "relay", Sites: []string{"example.com"}, State: edit.Changed},
 	}
 	if !reflect.DeepEqual(v.Exits, want) {
 		t.Errorf("%+v", v.Exits)
 	}
 	for _, r := range v.Routes {
-		if r.Device == "laptop" && !r.Sites && r.State != Gone || r.Device == "nas" && !r.Sites && r.State != New {
+		if r.Device == "laptop" && !r.Sites && r.State != edit.Gone || r.Device == "nas" && !r.Sites && r.State != edit.New {
 			t.Errorf("%+v", r)
 		}
 	}
@@ -414,15 +422,15 @@ func TestWhereTrafficLeaves(t *testing.T) {
 
 func TestWhatWasTakenOutComesBackWhole(t *testing.T) {
 	s := small()
-	do(t, &s, Do(Remove("relay")), func(s *Space) error { return s.TakeBack("node:relay") })
+	do(t, s, Do(Remove("relay")), func(s *Space) error { return s.TakeBack("node:relay") })
 	wantLines(t, s)
-	do(t, &s, Do(Unlink(Between("nas", "relay"))), func(s *Space) error { return s.Pull(Physical, "nas", "relay") })
+	do(t, s, Do(Unlink(Between("nas", "relay"))), func(s *Space) error { return s.Pull(Physical, "nas", "relay") })
 	wantLines(t, s)
 }
 
 func TestADeviceJoins(t *testing.T) {
 	s := small()
-	id := add(t, &s)
+	id := add(t, s)
 	h := Health{Codes: map[string]string{}}
 	says := func(want string) {
 		t.Helper()
@@ -441,11 +449,11 @@ func TestADeviceJoins(t *testing.T) {
 	if !yes || device.ID != id || server.ID != "relay" {
 		t.Fatalf("%v, %v, %v", device, server, yes)
 	}
-	do(t, &s, func(s *Space) error {
+	do(t, s, func(s *Space) error {
 		return s.Invited(id, "relay", Invite{Name: "laptop-2", Place: "abc", URL: "thinkpol://x"})
 	})
 	says("waiting")
-	if s.View(h, now).CanUndo {
+	if edit.NewView(s, h, now).CanUndo {
 		t.Error("undo leaves a link that works")
 	}
 	if err := s.Pull(Physical, id, "relay-home"); reason(err) != "one link until it joins" {
@@ -455,108 +463,203 @@ func TestADeviceJoins(t *testing.T) {
 	if n := node(t, s, h, id); n.Code != "123 456" || n.Invite != "opened" {
 		t.Fatalf("%+v", n)
 	}
-	do(t, &s, Do(SetExit(id, "relay")))
+	do(t, s, Do(SetExit(id, "relay")))
 	for _, back := range []Action{(*Space).TakeAllBack, func(s *Space) error { return s.Restore(1) }} {
-		do(t, &s, back)
+		do(t, s, back)
 		if n := node(t, s, h, id); !n.Waiting || n.Exit != "relay" || n.Invite != "opened" {
 			t.Errorf("%+v", n)
 		}
 	}
-	if n := s.Draft.Joined(); len(n.Nodes) != 4 || len(n.Links) != 5 {
+	if n := s.Snapshot().Draft.Joined(); len(n.Nodes) != 4 || len(n.Links) != 5 {
 		t.Errorf("%+v", n)
 	}
-	do(t, &s, (*Space).Undo)
+	do(t, s, (*Space).Undo)
 
-	place := s.Places[id]
-	s.Draft.Nodes[len(s.Draft.Nodes)-1].Invite.Over = true
-	says("link expired")
-	s.Joined(id, "abc")
-	if s.Places["abc"] != place || len(s.Draft.Nodes) != 5 {
-		t.Errorf("%+v", s)
+	at := s.Snapshot().Positions[id]
+	place := Place{Node: "abc", Until: now.Add(time.Hour)}
+	folder := func(place ...Place) func(*Folder) { return func(f *Folder) { f.Places = place } }
+	s = with(t, s, folder(place))
+	says("")
+	for _, over := range [][]Place{{}, {{Node: "abc", Until: now}}, {{Node: "abc", Until: place.Until, Declined: true}}} {
+		s = with(t, s, folder(over...))
+		says("link expired")
 	}
-	whole(t, s.Draft)
+	place.Approved = true
+	s = with(t, s, folder(place))
+	if state := s.Snapshot(); state.Positions["abc"] != at || len(state.Draft.Nodes) != 5 || len(state.Past) > 0 {
+		t.Errorf("%+v", state.Saved)
+	}
+	whole(t, s.Snapshot().Draft)
 }
 
 func TestAnEarlierMap(t *testing.T) {
 	s := small()
-	do(t, &s, func(s *Space) error { return s.Restore(1) })
+	do(t, s, func(s *Space) error { return s.Restore(1) })
 	wantLines(t, s, "− nas")
-	if s.Draft.Source != "one" {
+	if s.Snapshot().Draft.Source != "one" {
 		t.Error("the spec isn't the one it was")
 	}
-	do(t, &s, (*Space).Undo)
+	do(t, s, (*Space).Undo)
 	wantLines(t, s)
-	if s.Draft.Source != "two" {
+	if s.Snapshot().Draft.Source != "two" {
 		t.Error("undo doesn't lead back to the same text")
 	}
 }
 
 func TestWhatTheCanvasDoesNotShowIsAChangeToo(t *testing.T) {
 	s := small()
-	s.Ahead.Unseen = true
+	s = with(t, s, func(f *Folder) { f.Ahead.Unseen = true })
 	wantLines(t, s, "· spec.yaml other settings")
 	take := func(s *Space) error { return s.TakeBack("spec:") }
-	if err := take(&s); reason(err) != "take it back in the file" {
+	if err := take(s); reason(err) != "take it back in the file" {
 		t.Error(err)
 	}
-	s.Ahead.Seen = "plain"
-	if do(t, &s, take); s.Draft.Source != "plain" {
-		t.Errorf("%q", s.Draft.Source)
+	s = with(t, s, func(f *Folder) { f.Ahead = Ahead{Unseen: true, Seen: "plain"} })
+	if do(t, s, take); s.Snapshot().Draft.Source != "plain" {
+		t.Errorf("%q", s.Snapshot().Draft.Source)
 	}
-	s.Broken = "spec.yaml, line 3: what"
+	const broken = "spec.yaml, line 3: what"
+	s = with(t, s, func(f *Folder) { f.Text, f.Broken = "nodes: [", broken })
 	for _, act := range []Action{take, (*Space).Undo, Do(Rename("nas", "attic"))} {
-		if err := act(&s); reason(err) != s.Broken {
+		if err := act(s); reason(err) != broken {
 			t.Error(err)
 		}
 	}
-	do(t, &s, func(s *Space) error { return s.Move("nas", Place{}) })
+	do(t, s, func(s *Space) error { return s.Move("nas", Position{}) })
 }
 
 func TestWhatMayBePublished(t *testing.T) {
 	well := func() Health {
 		return Health{Self: "laptop", Builds: map[NodeID]uint64{"laptop": 210, "relay": 210}}
 	}
-	for want, test := range map[string]func(s *Space, h *Health) (anyway bool){
-		"nothing to publish":                 func(s *Space, _ *Health) bool { return s.Undo() != nil },
-		"<nil>":                              func(*Space, *Health) bool { return false },
-		"thinkpol is off":                    func(_ *Space, h *Health) bool { h.Problem = "thinkpol is off"; return true },
-		"this machine isn't connected":       func(_ *Space, h *Health) bool { h.Self = ""; return true },
-		"a map is on its way":                func(_ *Space, h *Health) bool { h.Sent, h.Builds["relay"] = now, 100; return true },
-		"no path":                            func(s *Space, _ *Health) bool { s.Ahead.Problem = "no path"; return true },
-		"this machine would leave the space": func(s *Space, _ *Health) bool { return s.Edit(Remove("laptop")) == nil },
-		"this machine would be cut off": func(s *Space, _ *Health) bool {
-			s.Ahead.CutOff = []CutOff{{ID: "desktop"}, {ID: "laptop"}}
-			return true
-		},
-		"it would cut off desktop, attic": func(s *Space, _ *Health) bool {
-			s.Ahead.CutOff = []CutOff{{ID: "desktop"}, {ID: "nas"}}
-			return false
-		},
+	cutOff := func(ids ...NodeID) func(*Folder) {
+		return func(f *Folder) {
+			for _, id := range ids {
+				f.Ahead.CutOff = append(f.Ahead.CutOff, CutOff{ID: id})
+			}
+		}
+	}
+	for want, test := range map[string]struct {
+		act    Action
+		folder func(*Folder)
+		health func(*Health)
+		anyway bool
+	}{
+		"<nil>":                              {},
+		"nothing to publish":                 {act: (*Space).Undo},
+		"thinkpol is off":                    {health: func(h *Health) { h.Problem = "thinkpol is off" }, anyway: true},
+		"this machine isn't connected":       {health: func(h *Health) { h.Self = "" }, anyway: true},
+		"a map is on its way":                {health: func(h *Health) { h.Sent, h.Builds["relay"] = now, 100 }, anyway: true},
+		"no path":                            {folder: func(f *Folder) { f.Ahead.Problem = "no path" }, anyway: true},
+		"line 3: what":                       {folder: func(f *Folder) { f.Broken = "line 3: what" }, anyway: true},
+		"this machine would leave the space": {act: Do(Remove("laptop")), anyway: true},
+		"this machine would be cut off":      {folder: cutOff("desktop", "laptop"), anyway: true},
+		"it would cut off desktop, attic":    {folder: cutOff("desktop", "nas")},
 	} {
 		s, h := small(), well()
-		do(t, &s, Do(Rename("nas", "attic")))
-		anyway := test(&s, &h)
-		if err := s.CheckPublish(h, now, anyway); reason(err) != want {
+		do(t, s, Do(Rename("nas", "attic")))
+		if test.act != nil {
+			do(t, s, test.act)
+		}
+		if test.folder != nil {
+			s = with(t, s, test.folder)
+		}
+		if test.health != nil {
+			test.health(&h)
+		}
+		if err := s.CheckPublish(h, now, test.anyway); reason(err) != want {
 			t.Errorf("%q, want %q", reason(err), want)
 		}
 	}
 	s, h := small(), well()
-	do(t, &s, Do(Rename("nas", "attic")))
-	s.Ahead.CutOff = []CutOff{{ID: "nas"}}
-	if err := s.CheckPublish(h, now, true); err != nil {
+	do(t, s, Do(Rename("nas", "attic")))
+	if err := with(t, s, cutOff("nas")).CheckPublish(h, now, true); err != nil {
 		t.Errorf("anyway: %v", reason(err))
 	}
 	// the last map was never sent, so that is what Publish does
-	s, h = small(), well()
 	h.Builds["laptop"] = 205
-	if err := s.CheckPublish(h, now, false); err != nil || !s.View(h, now).Unsent {
+	if err := small().CheckPublish(h, now, false); err != nil || !edit.NewView(s, h, now).Unsent {
 		t.Errorf("%v", reason(err))
+	}
+	// one that the folder doesn't say any more is not what was looked at
+	s = reread(t, s)
+	state := s.Snapshot()
+	if s.CheckUnchanged(state.Text, "") != nil || s.CheckUnchanged("another", "") == nil || s.CheckUnchanged(state.Text, "gone") == nil {
+		t.Error("a map of another spec than the one that was checked")
+	}
+}
+
+func TestTheOldAddressBesideTheNewOne(t *testing.T) {
+	s := small()
+	do(t, s, Do(SetAddress("relay", "203.0.113.1")))
+	s = with(t, s, func(f *Folder) { f.Ahead.CutOff = []CutOff{{ID: "nas", Reason: "relay moved"}} })
+	if v := view(s); !v.MovedAway || node(t, s, Health{}, "nas").Network != "relay moved" {
+		t.Errorf("%+v", v)
+	}
+	do(t, s, (*Space).KeepOldAddresses)
+	wantLines(t, s, "· relay address 203.0.113.1 and 198.51.100.7")
+	do(t, s, func(s *Space) error { return s.TakeBack("address:relay") })
+	wantLines(t, s)
+}
+
+// Somebody else's text wins, and what is asked meanwhile is refused once.
+func TestTheFolderSaysSomethingElse(t *testing.T) {
+	s := small()
+	id := add(t, s)
+	do(t, s, Do(Rename("nas", "attic")))
+	s = with(t, s, func(f *Folder) { f.Text, f.Shown = "one", f.Maps[1].Network })
+	if v := view(s); v.CanUndo || !slices.Equal(lines(s), []string{"− nas"}) || !node(t, s, Health{}, id).Waiting {
+		t.Errorf("%q, %+v", lines(s), v)
+	}
+	if err := s.CheckSeen(); reason(err) != "spec.yaml was changed, look again" {
+		t.Error(err)
+	}
+	if err := reread(t, s).CheckSeen(); err != nil {
+		t.Error(err)
+	}
+	// with a text that says no network the last draft stays
+	do(t, s, Do(Remove("desktop")))
+	s = with(t, s, func(f *Folder) { f.Text, f.Broken, f.Shown = "nodes: [", "what", f.Maps[1].Network })
+	if v := view(s); !v.CanUndo || v.CantBuild != "what" || !slices.Equal(lines(s), []string{"− desktop", "− nas"}) || s.CheckSeen() != nil {
+		t.Errorf("%q, %+v", lines(s), v)
+	}
+	if _, err := s.NameInMap("relay"); reason(err) != "what" {
+		t.Error(err) // the link would be lost
+	}
+}
+
+func TestAServerThatADeviceJoinsBy(t *testing.T) {
+	s := small()
+	do(t, s, Do(Rename("relay", "far")))
+	for id, want := range map[NodeID]string{"relay-home": "<nil>", "relay": "publish far first", "x": "not_found"} {
+		if name, err := s.NameInMap(id); reason(err) != want || err == nil && name != string(id) {
+			t.Errorf("%s: %q, %v", id, name, reason(err))
+		}
+	}
+}
+
+func TestWhatChangesTheSpaceIsAnEvent(t *testing.T) {
+	s := small()
+	s.PopEvents()
+	for name, act := range map[string]Action{
+		"edit": Do(Rename("nas", "attic")), "undo": (*Space).Undo, "redo": (*Space).Redo, "move": func(s *Space) error { return s.Move("nas", Position{}) },
+		"arrange": edit.Arrange, "add": edit.Add(nil, new(NodeID)), "published": (*Space).Published, "take in": (*Space).TakeIn,
+	} {
+		s := small()
+		do(t, s, Do(SetPort("relay", "8443")), Do(SetPort("relay", "8444")), (*Space).Undo)
+		s.PopEvents()
+		if do(t, s, act); len(s.PopEvents()) == 0 {
+			t.Errorf("%s: no event", name)
+		}
+	}
+	if do(t, s, Do(Rename("nas", "nas")), (*Space).Undo); len(s.PopEvents()) > 0 {
+		t.Error("an event, and nothing changed")
 	}
 }
 
 func TestOnlyWhatThisMachineKnowsIsShown(t *testing.T) {
 	s := small()
-	v := s.View(Health{Problem: "thinkpol is off"}, now)
+	v := edit.NewView(s, Health{Problem: "thinkpol is off"}, now)
 	if v.Machines != 5 || v.Known+v.Online+v.UpToDate+len(v.Alarms) != 0 || v.Problem == "" {
 		t.Errorf("%+v", v)
 	}
@@ -565,7 +668,7 @@ func TestOnlyWhatThisMachineKnowsIsShown(t *testing.T) {
 		Self: "laptop", Builds: map[NodeID]uint64{"laptop": 205, "relay": 100, "relay-home": 999},
 		Links: map[Pair]LinkHealth{mine: {Up: true, Transport: "udp"}, other: {Since: now}},
 	}
-	v = s.View(h, now)
+	v = edit.NewView(s, h, now)
 	if v.Known != 3 || v.Online != 2 || v.UpToDate != 2 {
 		t.Errorf("known %d, online %d, up to date %d", v.Known, v.Online, v.UpToDate)
 	}
@@ -585,24 +688,34 @@ func TestOnlyWhatThisMachineKnowsIsShown(t *testing.T) {
 	}
 }
 
-func TestPlaces(t *testing.T) {
+func TestPositions(t *testing.T) {
 	s := small()
-	do(t, &s, func(s *Space) error { return s.Move("nas", Place{X: 5, Y: 6}) }, Do(Remove("nas")))
+	do(t, s, func(s *Space) error { return s.Move("nas", Position{X: 5, Y: 6}) }, Do(Remove("nas")))
 	for range 20 {
-		add(t, &s)
+		add(t, s)
 	}
-	do(t, &s, (*Space).Arrange)
-	seen := map[Place]NodeID{}
-	for _, n := range s.Draft.Nodes {
-		if other, taken := seen[s.Places[n.ID]]; taken {
+	do(t, s, edit.Arrange)
+	seen := map[Position]NodeID{}
+	for _, n := range view(s).Nodes {
+		at := Position{X: n.X, Y: n.Y}
+		if other, taken := seen[at]; taken && n.State != edit.Gone {
 			t.Errorf("%s and %s lie on each other", n.ID, other)
 		}
-		seen[s.Places[n.ID]] = n.ID
+		seen[at] = n.ID
 	}
 	for range 21 {
-		do(t, &s, (*Space).Undo)
+		do(t, s, (*Space).Undo)
 	}
 	if n := node(t, s, Health{}, "nas"); n.X != 5 || n.Y != 6 {
 		t.Errorf("it came back at %v, %v", n.X, n.Y)
+	}
+	// Below the last card there is room for one that the spec brings, as far as it is.
+	do(t, s, func(s *Space) error { return s.Move("nas", Position{Y: 1_000_000}) })
+	s = with(t, s, func(f *Folder) {
+		f.Shown.Nodes = append(f.Shown.Nodes, Node{ID: "camera", Name: "camera", Kind: Device})
+	})
+	edit.FillPositions(s)
+	if n := node(t, s, Health{}, "camera"); n.Y <= 1_000_000 {
+		t.Errorf("the camera is at %v, %v", n.X, n.Y)
 	}
 }

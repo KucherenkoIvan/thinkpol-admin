@@ -6,6 +6,7 @@ import (
 
 	"github.com/KucherenkoIvan/go-kernel/httpapi"
 
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/edit"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
 )
 
@@ -56,9 +57,9 @@ func (h *Handlers) do(ctx context.Context, r ActionRequest) (added domain.NodeID
 
 func (r ActionRequest) action(added *domain.NodeID) (domain.Action, bool) {
 	node, pair := domain.NodeID(r.On), domain.ParsePair(r.On)
-	var place *domain.Place
+	var at *domain.Position
 	if r.Place != nil {
-		place = &domain.Place{X: r.Place.X, Y: r.Place.Y}
+		at = &domain.Position{X: r.Place.X, Y: r.Place.Y}
 	}
 	edits := map[string]domain.Edit{
 		"rename":           domain.Rename(node, r.To),
@@ -72,11 +73,11 @@ func (r ActionRequest) action(added *domain.NodeID) (domain.Action, bool) {
 		"add-site":         domain.AddSite(node, r.To),
 		"remove-site":      domain.RemoveSite(node, r.To),
 	}
-	if edit, ok := edits[r.Do]; ok {
-		return domain.Do(edit), true
+	if e, ok := edits[r.Do]; ok {
+		return domain.Do(e), true
 	}
 	actions := map[string]domain.Action{
-		"arrange":            (*domain.Space).Arrange,
+		"arrange":            edit.Arrange,
 		"undo":               (*domain.Space).Undo,
 		"redo":               (*domain.Space).Redo,
 		"take-back":          func(s *domain.Space) error { return s.TakeBack(r.On) },
@@ -86,16 +87,10 @@ func (r ActionRequest) action(added *domain.NodeID) (domain.Action, bool) {
 			version, _ := strconv.Atoi(r.On)
 			return s.Restore(version)
 		},
-		"add": func(s *domain.Space) (err error) {
-			*added, err = s.Add(place)
-			return err
-		},
-		"move": func(s *domain.Space) error {
-			if place == nil {
-				return &domain.NotFoundError{}
-			}
-			return s.Move(node, *place)
-		},
+		"add": edit.Add(at, added),
+	}
+	if at != nil {
+		actions["move"] = func(s *domain.Space) error { return s.Move(node, *at) }
 	}
 	action, ok := actions[r.Do]
 	return action, ok

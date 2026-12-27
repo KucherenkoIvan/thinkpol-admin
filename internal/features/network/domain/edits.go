@@ -28,7 +28,7 @@ func (n Network) checkNames() error {
 	seen := map[string]bool{}
 	for _, o := range n.Nodes {
 		if seen[o.Name] {
-			return refuse("there would be two machines named " + o.Name)
+			return Refuse("there would be two machines named " + o.Name)
 		}
 		seen[o.Name] = true
 	}
@@ -43,7 +43,7 @@ var (
 
 func onNode(id NodeID, edit func(n *Network, node *Node) error) Edit {
 	return func(n *Network) error {
-		node := n.node(id)
+		node := n.Node(id)
 		if node == nil {
 			return &NotFoundError{}
 		}
@@ -55,7 +55,7 @@ func onNode(id NodeID, edit func(n *Network, node *Node) error) Edit {
 func onServer(id NodeID, edit func(n *Network, server *Node) error) Edit {
 	return onNode(id, func(n *Network, node *Node) error {
 		if node.Kind != Server || len(node.Endpoints) == 0 {
-			return refuse("only a server has this")
+			return Refuse("only a server has this")
 		}
 		return edit(n, node)
 	})
@@ -63,7 +63,7 @@ func onServer(id NodeID, edit func(n *Network, server *Node) error) Edit {
 
 func onLink(p Pair, edit func(n *Network, link *Link) error) Edit {
 	return func(n *Network) error {
-		link := n.link(p)
+		link := n.Link(p)
 		if link == nil {
 			return &NotFoundError{}
 		}
@@ -74,7 +74,7 @@ func onLink(p Pair, edit func(n *Network, link *Link) error) Edit {
 func Rename(id NodeID, name string) Edit {
 	return onNode(id, func(_ *Network, node *Node) error {
 		if !nodeName.MatchString(name) {
-			return refuse("a name is lowercase letters, digits and dashes")
+			return Refuse("a name is lowercase letters, digits and dashes")
 		}
 		node.Name = name
 		return nil
@@ -93,7 +93,7 @@ func SetAddress(id NodeID, text string) Edit {
 	return onServer(id, func(_ *Network, server *Node) error {
 		addr, err := netip.ParseAddr(text)
 		if err != nil || addr.Zone() != "" || addr.Is4In6() || addr.IsUnspecified() {
-			return refuse("an address is an IP address")
+			return Refuse("an address is an IP address")
 		}
 		was := server.Endpoints[0].Addr
 		server.moveEndpoints(func(e *Endpoint) {
@@ -107,7 +107,7 @@ func SetAddress(id NodeID, text string) Edit {
 
 func DropOldAddress(id NodeID) Edit {
 	return onServer(id, func(_ *Network, server *Node) error {
-		if all := server.addresses(); len(all) > 1 {
+		if all := server.Addresses(); len(all) > 1 {
 			server.Endpoints = slices.DeleteFunc(server.Endpoints, func(e Endpoint) bool { return e.Addr == all[1] })
 		}
 		return nil
@@ -118,12 +118,12 @@ func SetPort(id NodeID, text string) Edit {
 	return onServer(id, func(_ *Network, server *Node) error {
 		port, err := strconv.ParseUint(text, 10, 16)
 		if err != nil || port == 0 {
-			return refuse("a port is 1 to 65535")
+			return Refuse("a port is 1 to 65535")
 		}
-		if server.OwnListen && uint16(port) != server.port() {
-			return refuse("its listen is set in the spec")
+		if server.OwnListen && uint16(port) != server.Port() {
+			return Refuse("its listen is set in the spec")
 		}
-		was := server.port()
+		was := server.Port()
 		server.moveEndpoints(func(e *Endpoint) {
 			if e.Port == was {
 				e.Port = uint16(port)
@@ -169,18 +169,18 @@ func SwitchTransport(p Pair, name string) Edit {
 			return 1
 		})
 		if link.Transports[0].Off {
-			return refuse("one has to stay on")
+			return Refuse("one has to stay on")
 		}
 		return nil
 	})
 }
 
 func (n Network) letsOut(server NodeID) error {
-	switch s := n.node(server); {
+	switch s := n.Node(server); {
 	case s == nil || s.Kind != Server:
 		return &NotFoundError{}
 	case !s.Egress:
-		return refuse(s.Name + " lets no traffic out")
+		return Refuse(s.Name + " lets no traffic out")
 	}
 	return nil
 }
@@ -190,7 +190,7 @@ func (n Network) letsOut(server NodeID) error {
 func SetExit(device, server NodeID) Edit {
 	return onNode(device, func(n *Network, d *Node) error {
 		if d.Kind != Device {
-			return refuse("only a device's traffic goes out")
+			return Refuse("only a device's traffic goes out")
 		}
 		if server != "" {
 			if err := n.letsOut(server); err != nil {
@@ -204,15 +204,15 @@ func SetExit(device, server NodeID) Edit {
 
 func SwitchTalk(p Pair) Edit {
 	return func(n *Network) error {
-		a, b := n.node(p.A), n.node(p.B)
+		a, b := n.Node(p.A), n.Node(p.B)
 		if a == nil || b == nil {
 			return &NotFoundError{}
 		}
 		if p.A == p.B || a.Kind != Device || b.Kind != Device {
-			return refuse("only two devices talk")
+			return Refuse("only two devices talk")
 		}
 		if a.Invite != nil || b.Invite != nil {
-			return refuse("it hasn't joined")
+			return Refuse("it hasn't joined")
 		}
 		if i := slices.Index(n.Talks, p); i >= 0 {
 			n.Talks = slices.Delete(n.Talks, i, i+1)
@@ -227,10 +227,10 @@ func AddSite(server NodeID, site string) Edit {
 	return onServer(server, func(n *Network, _ *Node) error {
 		site = strings.ToLower(strings.TrimSpace(site))
 		if !siteName.MatchString(site) {
-			return refuse("a site is a name like example.com")
+			return Refuse("a site is a name like example.com")
 		}
 		if r := find(n.Rules, func(r Rule) bool { return r.Site == site }); r != nil {
-			return refuse("it already goes through " + n.node(r.Server).Name)
+			return Refuse("it already goes through " + n.Node(r.Server).Name)
 		}
 		n.Rules = append(n.Rules, Rule{site, server})
 		return n.letsOut(server)

@@ -108,6 +108,7 @@ func newRouter(addr net.Addr, session *web.Session, devUI string, page http.Hand
 	r := httpapi.NewRouter(
 		httpapi.WithAllowedHosts(addr.String()),
 		httpapi.WithErrorStatus("not_found", http.StatusNotFound),
+		httpapi.WithErrorStatus("failed", http.StatusInternalServerError),
 	)
 	r.RedirectTrailingSlash = false // gin redirects before any middleware runs
 	r.Use(web.Headers(devUI), session.SameOrigin)

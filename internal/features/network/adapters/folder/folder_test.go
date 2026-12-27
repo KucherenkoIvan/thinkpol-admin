@@ -15,9 +15,11 @@ import (
 	"time"
 
 	"github.com/KucherenkoIvan/go-kernel/ddd"
+	kernelsqlite "github.com/KucherenkoIvan/go-kernel/sqlite"
 
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/example"
 	sqliteadapter "github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/adapters/sqlite"
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/edit"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/shared/infra/storage"
 )
@@ -25,6 +27,7 @@ import (
 type owner struct {
 	t   *testing.T
 	dir string
+	db  *kernelsqlite.Client
 	*Folder
 }
 
@@ -39,14 +42,14 @@ func newOwner(t *testing.T, spec string) *owner {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	f, err := New(dir, sqliteadapter.NewSpaceRepository(db), nil)
+	f, err := New(dir, sqliteadapter.New(db), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &owner{t, dir, f}
+	return &owner{t, dir, db, f}
 }
 
-func (o *owner) get() domain.Space {
+func (o *owner) get() *domain.Space {
 	o.t.Helper()
 	s, err := o.Get(context.Background(), ddd.NoTransaction)
 	if err != nil {
@@ -58,7 +61,7 @@ func (o *owner) get() domain.Space {
 func (o *owner) try(act domain.Action) error {
 	o.t.Helper()
 	s := o.get()
-	if err := act(&s); err != nil {
+	if err := act(s); err != nil {
 		return err
 	}
 	return o.Save(context.Background(), ddd.NoTransaction, s)
@@ -101,8 +104,7 @@ func (o *owner) write(text string) {
 
 func (o *owner) id(name string) domain.NodeID {
 	o.t.Helper()
-	s := o.get()
-	for _, n := range slices.Concat(s.Draft.Nodes, s.Maps[0].Network.Nodes) {
+	for _, n := range o.view().Nodes {
 		if n.Name == name {
 			return n.ID
 		}
@@ -111,11 +113,39 @@ func (o *owner) id(name string) domain.NodeID {
 	return ""
 }
 
-func (o *owner) lines() []string {
+// view is what the page shows.
+func (o *owner) view() edit.View {
 	o.t.Helper()
 	s := o.get()
+	edit.FillPositions(s)
+	return edit.NewView(s, domain.Health{}, time.Now())
+}
+
+func (o *owner) node(id domain.NodeID) edit.NodeView {
+	o.t.Helper()
+	v := o.view()
+	i := slices.IndexFunc(v.Nodes, func(n edit.NodeView) bool { return n.ID == id })
+	if i < 0 {
+		o.t.Fatalf("no %s", id)
+	}
+	return v.Nodes[i]
+}
+
+// unseen says that the draft has more than the canvas shows.
+func (o *owner) unseen() bool { return slices.Contains(o.lines(), "· spec.yaml other settings") }
+
+// wantBuildable fails when no map can be made of the draft, or it has more than the canvas shows.
+func (o *owner) wantBuildable(what string) {
+	o.t.Helper()
+	if v := o.view(); v.CantBuild != "" || o.unseen() {
+		o.t.Errorf("%s: %q, %q\n%s", what, v.CantBuild, o.lines(), o.text())
+	}
+}
+
+func (o *owner) lines() []string {
+	o.t.Helper()
 	all := []string{}
-	for _, c := range s.View(domain.Health{}, time.Now()).Changes {
+	for _, c := range o.view().Changes {
 		line := c.Sign
 		for _, w := range c.Words {
 			line += " " + w.Text
@@ -134,12 +164,11 @@ func (o *owner) wantLines(want ...string) {
 
 func TestTheFolderIsWhatTheCanvasShows(t *testing.T) {
 	o := newOwner(t, example.Spec)
-	s := o.get()
+	v := o.view()
 	o.wantLines()
-	if s.Ahead.Problem != "" || len(s.Ahead.CutOff)+len(s.Ahead.Reconnect) > 0 || s.Name != "example" || len(s.Maps) != 1 {
-		t.Errorf("%+v", s)
+	if v.CantBuild != "" || len(v.CutOff)+len(v.Reconnect) > 0 || v.Name != "example" || len(v.Maps) != 1 {
+		t.Errorf("%+v", v)
 	}
-	v := s.View(domain.Health{}, time.Now())
 	if len(v.Nodes) != 5 || len(v.Links) != 7 || len(v.Talks) != 3 || v.Nodes[0].IPv4 == "" {
 		t.Errorf("%+v", v)
 	}
@@ -179,7 +208,7 @@ func TestAnEditChangesItsLinesOnly(t *testing.T) {
 			t.Errorf("%s: %q", name, o.lines())
 		}
 		// taken back line by line, nothing is left of it
-		o.do(func(s *domain.Space) error { return s.TakeBack(s.View(domain.Health{}, time.Now()).Changes[0].ID) })
+		o.do(func(s *domain.Space) error { return s.TakeBack(o.view().Changes[0].ID) })
 		if got := o.text(); got != example.Spec {
 			t.Fatalf("%s, taken back:\n%s", name, got)
 		}
@@ -229,15 +258,15 @@ func TestEditsKeepAP2PLink(t *testing.T) {
 	o := newOwner(t, spec)
 	o.wantLines()
 	o.write(strings.Replace(spec, `stun: ["198.51.100.9:3478"]`, "stun: off", 1))
-	if s := o.get(); !s.Ahead.Unseen || s.Ahead.Problem != "" {
-		t.Errorf("without the STUN server: %+v", s.Ahead)
+	if v := o.view(); !o.unseen() || v.CantBuild != "" {
+		t.Errorf("without the STUN server: %q, %q", v.CantBuild, o.lines())
 	}
 	o.write(spec)
 	laptop, relay := o.id("laptop"), o.id("relay")
 	o.do(domain.Do(domain.SetAddress(relay, "203.0.113.1")), domain.Do(domain.RaiseTransport(domain.Between(laptop, relay), "reality")))
 	want := strings.NewReplacer("198.51.100.7", "203.0.113.1", "p2p, reality, udp", "reality, p2p, udp").Replace(spec)
-	if s := o.get(); o.text() != want || s.Ahead.Problem != "" {
-		t.Errorf("%+v\n%s", s.Ahead, o.text())
+	if v := o.view(); o.text() != want || v.CantBuild != "" {
+		t.Errorf("%q\n%s", v.CantBuild, o.text())
 	}
 }
 
@@ -267,9 +296,7 @@ func TestEditsKeepWhatAMemberMayPick(t *testing.T) {
 				t.Errorf("%s: no %q in\n%s", what, text, o.text())
 			}
 		}
-		if s := o.get(); s.Ahead.Problem != "" || s.Ahead.Unseen {
-			t.Errorf("%s: %+v", what, s.Ahead)
-		}
+		o.wantBuildable(what)
 	}
 	const fallback = "transports: [reality], fallback: [udp]}"
 	o.do(domain.Do(domain.SetExit(nas, relay)), domain.Do(domain.Rename(relay, "far-away")))
@@ -302,8 +329,8 @@ func TestEditsKeepWhatAMemberMayPick(t *testing.T) {
 	// The canvas shows neither, so it says that the draft has more.
 	for _, edit := range []*strings.Replacer{strings.NewReplacer("exits: [far]", "exits: [home]"), strings.NewReplacer("[reality], fallback: [udp]", "[reality, udp]"), strings.NewReplacer(", by_exit_interface: [reality]", "")} {
 		o.write(edit.Replace(picks))
-		if s := o.get(); !s.Ahead.Unseen || s.Ahead.Problem != "" {
-			t.Errorf("%+v", s.Ahead)
+		if v := o.view(); !o.unseen() || v.CantBuild != "" {
+			t.Errorf("%q, %q", v.CantBuild, o.lines())
 		}
 	}
 }
@@ -311,9 +338,12 @@ func TestEditsKeepWhatAMemberMayPick(t *testing.T) {
 func TestARuleOfAnotherKind(t *testing.T) {
 	o := newOwner(t, kinds)
 	home, relay := o.id("relay-home"), o.id("relay")
-	want := []domain.Rule{{Site: "cidr:203.0.113.0/24", Server: relay}, {Site: "domain:www.example.net", Server: home}, {Site: "example.com", Server: relay}, {Site: "example.org", Server: relay}}
-	if got := o.get().Draft.Rules; !slices.Equal(got, want) {
-		t.Errorf("%+v", got)
+	sites := map[domain.NodeID][]string{}
+	for _, e := range o.view().Exits {
+		sites[e.Server] = append(sites[e.Server], e.Sites...)
+	}
+	if want := (map[domain.NodeID][]string{relay: {"cidr:203.0.113.0/24", "example.com", "example.org"}, home: {"domain:www.example.net"}}); !reflect.DeepEqual(sites, want) {
+		t.Errorf("%+v", sites)
 	}
 	// all of example.net but that one name: the first match wins
 	o.do(domain.Do(domain.AddSite(relay, "example.net")))
@@ -326,8 +356,8 @@ func TestARuleOfAnotherKind(t *testing.T) {
 	}
 	o.wantLines("· example.com, example.org through relay")
 	o.do(domain.Do(domain.Remove(relay)))
-	if strings.Contains(o.text(), "chain:far") || !strings.Contains(o.text(), "domain:www.example.net -> chain:home") || o.get().Ahead.Problem != "" {
-		t.Errorf("%s\n%s", o.get().Ahead.Problem, o.text())
+	if strings.Contains(o.text(), "chain:far") || !strings.Contains(o.text(), "domain:www.example.net -> chain:home") || o.view().CantBuild != "" {
+		t.Errorf("%s\n%s", o.view().CantBuild, o.text())
 	}
 	o.do((*domain.Space).TakeAllBack)
 	if o.text() != kinds {
@@ -343,13 +373,13 @@ func TestALinkStaysInTheMapWithoutItsExit(t *testing.T) {
 	if o.text() != moved {
 		t.Errorf("%s", o.text())
 	}
-	if ahead := o.get().Ahead; len(ahead.CutOff) > 0 || ahead.Problem != "" {
-		t.Errorf("%+v", ahead)
+	if v := o.view(); len(v.CutOff) > 0 || v.CantBuild != "" {
+		t.Errorf("%q, %q", v.CutOff, v.CantBuild)
 	}
 	o.wantLines("· nas internet through relay")
 	o.do(domain.Do(domain.Unlink(domain.Between(nas, home)))) // its chain needs a path
-	if s := o.get(); len(s.Ahead.CutOff) != 1 || s.Ahead.Problem != "" || strings.Contains(o.text(), "chains: [home]") {
-		t.Errorf("%+v\n%s", s.Ahead, o.text())
+	if v := o.view(); len(v.CutOff) != 1 || v.CantBuild != "" || strings.Contains(o.text(), "chains: [home]") {
+		t.Errorf("%q, %q\n%s", v.CutOff, v.CantBuild, o.text())
 	}
 	o.do((*domain.Space).Undo, domain.Do(domain.SetExit(nas, home)))
 	if o.text() != sparse {
@@ -362,8 +392,8 @@ func TestALinkStaysInTheMapWithoutItsExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	o.do(domain.Do(domain.SetExit(nas, home)), domain.Do(domain.RemoveSite(relay, "example.com")))
-	if s := o.get(); len(s.Ahead.CutOff) > 0 || s.Ahead.Unseen || strings.Count(o.text(), "far]") != 3 {
-		t.Errorf("%+v\n%s", s.Ahead, o.text())
+	if v := o.view(); len(v.CutOff) > 0 || o.unseen() || strings.Count(o.text(), "far]") != 3 {
+		t.Errorf("%q, %q\n%s", v.CutOff, o.lines(), o.text())
 	}
 	// a link drawn anew is one in the map
 	o.do(domain.Do(domain.Unlink(domain.Between(desktop, relay))))
@@ -381,17 +411,17 @@ func TestADeviceWhoseExitGoesTakesTheSpaces(t *testing.T) {
 	spec = strings.Replace(spec, "  - [nas, relay-home]\n", "", 1)
 	o := newOwner(t, spec)
 	nas, home, relay := o.id("nas"), o.id("relay-home"), o.id("relay")
-	exit := func() domain.NodeID { n, _ := node(o.get().Draft, nas); return n.Exit }
+	exit := func() domain.NodeID { return o.node(nas).Exit }
 	o.do(domain.Do(domain.Remove(relay)))
-	if exit() != home || strings.Contains(o.text(), "tunnel: false") || o.get().Ahead.Problem != "" {
-		t.Errorf("%q, %s\n%s", exit(), o.get().Ahead.Problem, o.text())
+	if exit() != home || strings.Contains(o.text(), "tunnel: false") || o.view().CantBuild != "" {
+		t.Errorf("%q, %s\n%s", exit(), o.view().CantBuild, o.text())
 	}
 	o.do(func(s *domain.Space) error { return s.TakeBack("node:" + string(relay)) })
 	if exit() != relay || o.text() != spec {
 		t.Errorf("%q\n%s", exit(), o.text())
 	}
 	o.do(domain.Do(domain.Remove(home))) // the space's own
-	if desktop, _ := node(o.get().Draft, o.id("desktop")); exit() != relay || desktop.Exit != "" {
+	if desktop := o.node(o.id("desktop")); exit() != relay || desktop.Exit != "" {
 		t.Errorf("%q, %+v", exit(), desktop)
 	}
 	o.do((*domain.Space).TakeAllBack)
@@ -410,8 +440,8 @@ func TestAnEarlierMapBringsItsVariables(t *testing.T) {
 		t.Fatal(err)
 	}
 	o.do(func(s *domain.Space) error { return s.Restore(1) })
-	if s := o.get(); s.Broken != "" || o.text() != spec {
-		t.Errorf("%q\n%s", s.Broken, o.text())
+	if v := o.view(); v.CantBuild != "" || o.text() != spec {
+		t.Errorf("%q\n%s", v.CantBuild, o.text())
 	}
 	o.wantLines("· relay address 198.51.100.7")
 }
@@ -431,8 +461,9 @@ func TestRandomEdits(t *testing.T) {
 			o := newOwner(t, spec)
 			texts, done := []string{o.text()}, 0
 			for range 40 {
-				s := o.get()
-				pick := func() domain.NodeID { return s.Draft.Nodes[r.IntN(len(s.Draft.Nodes))].ID }
+				v := o.view()
+				there := slices.DeleteFunc(v.Nodes, func(n edit.NodeView) bool { return n.State == edit.Gone })
+				pick := func() domain.NodeID { return there[r.IntN(len(there))].ID }
 				a, b := pick(), pick()
 				acts := map[string]domain.Action{
 					"remove": domain.Do(domain.Remove(a)), "unlink": domain.Do(domain.Unlink(domain.Between(a, b))),
@@ -447,10 +478,10 @@ func TestRandomEdits(t *testing.T) {
 					"raise":     domain.Do(domain.RaiseTransport(domain.Between(a, b), "udp")),
 					"link":      func(s *domain.Space) error { return s.Pull(domain.Physical, a, b) },
 					"pull":      func(s *domain.Space) error { return s.Pull(domain.Overlay, a, b) },
-					"device":    func(s *domain.Space) error { _, err := s.Add(nil); return err },
+					"device":    edit.Add(nil, new(domain.NodeID)),
 					"back": func(s *domain.Space) error {
-						if c := s.View(domain.Health{}, time.Now()).Changes; len(c) > 0 {
-							return s.TakeBack(c[r.IntN(len(c))].ID)
+						if len(v.Changes) > 0 {
+							return s.TakeBack(v.Changes[r.IntN(len(v.Changes))].ID)
 						}
 						return nil
 					},
@@ -462,7 +493,7 @@ func TestRandomEdits(t *testing.T) {
 				slices.Sort(names)
 				name := names[r.IntN(len(names))]
 				before := o.text()
-				if len(s.Draft.Nodes) < 3 && name == "remove" {
+				if len(there) < 3 && name == "remove" {
 					continue
 				}
 				err := o.try(acts[name])
@@ -480,8 +511,8 @@ func TestRandomEdits(t *testing.T) {
 				if err != nil {
 					t.Fatalf("%s: %v", name, err)
 				}
-				now := o.get()
-				if now.Broken != "" || now.Reread {
+				now := o.get().Snapshot()
+				if now.Broken != "" || o.get().CheckSeen() != nil {
 					t.Fatalf("%s: %+v", name, now)
 				}
 				if len(now.Past) > done {
@@ -518,12 +549,17 @@ func TestRandomEdits(t *testing.T) {
 	}
 }
 
+// nobody listens to the events.
+type nobody struct{}
+
+func (nobody) Publish(context.Context, ddd.Transaction, ...ddd.DomainEvent) error { return nil }
+
 func TestAHandEditWins(t *testing.T) {
 	o := newOwner(t, example.Spec)
 	nas := o.id("nas")
 	o.do(domain.Do(domain.Rename(nas, "attic")))
 	s := o.get()
-	if err := domain.Do(domain.Rename(nas, "cellar"))(&s); err != nil {
+	if err := domain.Do(domain.Rename(nas, "cellar"))(s); err != nil {
 		t.Fatal(err)
 	}
 	byHand := strings.Replace(o.text(), "# rented until May", "# rented until June", 1)
@@ -531,10 +567,17 @@ func TestAHandEditWins(t *testing.T) {
 	if err := o.Save(context.Background(), ddd.NoTransaction, s); err == nil || o.text() != byHand {
 		t.Fatalf("%v\n%s", err, o.text())
 	}
-	if s = o.get(); !s.Reread || len(s.Past) > 0 {
-		t.Errorf("reread %v, %d to undo", s.Reread, len(s.Past))
+	if s = o.get(); s.CheckSeen() == nil || o.view().CanUndo {
+		t.Errorf("reread %v, undo %v", s.CheckSeen(), o.view().CanUndo)
 	}
-	o.do(func(*domain.Space) error { return nil }, domain.Do(domain.Rename(nas, "cellar")))
+	// an act meant for what was there before is refused once
+	acts, rename := edit.NewCommands(o.db, o, o, nil, nobody{}), domain.Do(domain.Rename(nas, "cellar"))
+	if err := acts.Act(t.Context(), rename); reason(err) != "spec.yaml was changed, look again" || o.text() != byHand {
+		t.Errorf("%v\n%s", err, o.text())
+	}
+	if err := acts.Act(t.Context(), rename); err != nil {
+		t.Error(err)
+	}
 	if got := o.text(); got != strings.ReplaceAll(strings.ReplaceAll(byHand, "attic", "cellar"), "in the cellar", "in the attic") {
 		t.Errorf("%s", got)
 	}
@@ -543,13 +586,13 @@ func TestAHandEditWins(t *testing.T) {
 	o.do((*domain.Space).TakeAllBack)
 	o.write(strings.Replace(o.text(), "    relay: true\n", "    relay: true\n    link_mtu: 1400\n", 1))
 	o.wantLines("· spec.yaml other settings")
-	o.do(func(*domain.Space) error { return nil }, func(s *domain.Space) error { return s.TakeBack("spec:") })
+	o.do((*domain.Space).TakeIn, func(s *domain.Space) error { return s.TakeBack("spec:") })
 	if o.text() != example.Spec {
 		t.Errorf("%s", o.text())
 	}
 	// a comment is no change, and what says nothing new is left where it is
 	o.write("# mine\n" + strings.Replace(o.text(), "{name: desktop, ", "{name: desktop, chains: [home], ", 1))
-	o.do(func(*domain.Space) error { return nil }, domain.Do(domain.Rename(nas, "attic")))
+	o.do((*domain.Space).TakeIn, domain.Do(domain.Rename(nas, "attic")))
 	if !strings.Contains(o.text(), "chains: [home]") {
 		t.Errorf("%s", o.text())
 	}
@@ -562,29 +605,26 @@ func TestABrokenSpec(t *testing.T) {
 	good := o.text()
 	broken := strings.Replace(good, "ingress: true", "ingress: perhaps", 1)
 	o.write(broken)
-	s := o.get()
-	if !strings.HasPrefix(s.Broken, "spec.yaml, line 13: ") || strings.Contains(s.Broken, "\n") || len(s.Draft.Nodes) != 5 {
-		t.Fatalf("%q, %d machines", s.Broken, len(s.Draft.Nodes))
+	v := o.view()
+	if !strings.HasPrefix(v.CantBuild, "spec.yaml, line 13: ") || strings.Contains(v.CantBuild, "\n") || len(v.Nodes) != 5 {
+		t.Fatalf("%q, %d machines", v.CantBuild, len(v.Nodes))
 	}
-	if err := o.try(domain.Do(domain.Rename(nas, "cellar"))); reason(err) != s.Broken {
+	if err := o.try(domain.Do(domain.Rename(nas, "cellar"))); reason(err) != v.CantBuild {
 		t.Error(err)
 	}
-	if _, err := o.Invite(t.Context(), domain.Node{Name: "tablet"}, domain.Node{ID: o.id("relay")}); reason(err) != s.Broken {
-		t.Error(err) // its link would be lost
-	}
-	o.do(func(s *domain.Space) error { return s.Move(nas, domain.Place{X: 7}) })
+	o.do(func(s *domain.Space) error { return s.Move(nas, domain.Position{X: 7}) })
 	if o.text() != broken {
 		t.Error("moving a card wrote the spec")
 	}
 	if err := os.Remove(filepath.Join(o.dir, "spec.yaml")); err != nil {
 		t.Fatal(err)
 	}
-	if s = o.get(); s.Broken == "" || strings.Contains(s.Broken, o.dir) {
-		t.Errorf("%q", s.Broken)
+	if v = o.view(); v.CantBuild == "" || strings.Contains(v.CantBuild, o.dir) {
+		t.Errorf("%q", v.CantBuild)
 	}
 	o.write(good)
-	if s = o.get(); s.Broken != "" || s.Places[nas].X != 7 {
-		t.Errorf("%+v", s)
+	if v = o.view(); v.CantBuild != "" || o.node(nas).X != 7 {
+		t.Errorf("%+v", v)
 	}
 }
 
@@ -595,8 +635,8 @@ func TestARenameMovesThePublicFileOnly(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(o.dir, "keys/nas.pub")); err == nil || o.file("keys/nas.key") != key || o.id("attic") != nas {
 		t.Errorf("%v", err)
 	}
-	if o.get().Ahead.Problem != "" {
-		t.Error(o.get().Ahead.Problem)
+	if o.view().CantBuild != "" {
+		t.Error(o.view().CantBuild)
 	}
 	o.do((*domain.Space).Undo)
 	if got := o.file("keys/nas.pub"); !reflect.DeepEqual(strings.Split(got, "\n")[1:], strings.Split(public, "\n")[1:]) {

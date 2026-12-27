@@ -20,6 +20,17 @@ linters:
           allow:
             - $gostd
             - github.com/KucherenkoIvan/go-kernel/ddd
+        # the use cases reach the outside through their ports only
+        application-without-adapters:
+          list-mode: strict
+          files:
+            - "**/application/**"
+            - "!**/*_test.go"
+          allow:
+            - $gostd
+            - github.com/KucherenkoIvan/go-kernel/ddd
+            - github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain
+            - github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/ports
 
 formatters:
   enable:

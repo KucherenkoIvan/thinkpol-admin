@@ -33,9 +33,15 @@ import (
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/links"
 )
 
+// store keeps what the folder has no place for.
+type store interface {
+	Get(ctx context.Context, tx ddd.Transaction) (domain.Saved, error)
+	Save(ctx context.Context, tx ddd.Transaction, s domain.Saved) error
+}
+
 type Folder struct {
 	dir   string
-	saved ports.SpaceRepository
+	saved store
 	links links.Space
 
 	mu   sync.Mutex
@@ -57,12 +63,12 @@ type reading struct {
 	maps   []domain.Map // the live one first
 	past   []source     // theirs
 	known  map[domain.NodeID]devmap.NodePublic
-	places []devmap.Place
+	places []domain.Place
 	live   ports.Live
 }
 
 // New reads the folder once, to say at once what is missing.
-func New(dir string, saved ports.SpaceRepository, thinkpol localapiv1.LocalServiceClient) (*Folder, error) {
+func New(dir string, saved store, thinkpol localapiv1.LocalServiceClient) (*Folder, error) {
 	f := &Folder{dir: dir, saved: saved}
 	f.links = links.Space{KeysDir: f.path("keys"), Map: f.path("map.bin"), Spec: f.path("spec.yaml"), Thinkpol: thinkpol}
 	_, err := f.read()
@@ -154,7 +160,12 @@ func (f *Folder) readMaps(r *reading) error {
 	if err != nil {
 		return err
 	}
-	r.places, r.known, r.maps, r.past = published.Places(), map[domain.NodeID]devmap.NodePublic{}, nil, nil
+	r.places, r.known, r.maps, r.past = nil, map[domain.NodeID]devmap.NodePublic{}, nil, nil
+	for _, p := range published.Places() {
+		r.places = append(r.places, domain.Place{
+			Node: domain.NodeID(p.Node), Approved: p.Decision == devmap.Approved, Declined: p.Decision == devmap.Declined, Until: p.Until,
+		})
+	}
 	for i, m := range all {
 		for _, pub := range m.Nodes {
 			r.known[domain.NodeID(pub.ID.String())] = pub
@@ -235,10 +246,8 @@ func (f *Folder) lookAhead(r *reading) {
 		r.ahead.Reconnect = append(r.ahead.Reconnect, domain.Between(domain.NodeID(l[0].String()), domain.NodeID(l[1].String())))
 	}
 	for id, at := range p.IPv4 {
-		for i, n := range r.shown.Nodes {
-			if n.ID == domain.NodeID(id.String()) {
-				r.shown.Nodes[i].IPv4 = at
-			}
+		if n := r.shown.Node(domain.NodeID(id.String())); n != nil {
+			n.IPv4 = at
 		}
 	}
 	// What the canvas shows of the draft, written into the live map's spec, is the
@@ -329,79 +338,67 @@ func (f *Folder) line(err error) string {
 	return strings.ReplaceAll(text, f.dir+string(filepath.Separator), "")
 }
 
-func (f *Folder) refusal(err error) error {
-	if err == nil || ddd.IsDomainError(err) {
-		return err
+// outcome tells what the builder refuses from what went wrong on this machine.
+func (f *Folder) outcome(err error) error {
+	var refused *devmap.Refusal
+	var spec *devmap.Error
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &refused), errors.As(err, &spec):
+		return domain.Refuse(f.line(err))
 	}
-	return domain.Refuse(f.line(err))
+	return &domain.Failure{Reason: f.line(err)}
 }
 
-func (f *Folder) Get(ctx context.Context, tx ddd.Transaction) (domain.Space, error) {
+func (f *Folder) Get(ctx context.Context, tx ddd.Transaction) (*domain.Space, error) {
 	r, err := f.read()
 	if err != nil {
-		return domain.Space{}, err
+		return nil, err
 	}
-	s, err := f.saved.Get(ctx, tx)
+	saved, err := f.saved.Get(ctx, tx)
 	if err != nil {
-		return s, err
+		return nil, f.outcome(err)
 	}
-	s.Name, s.Maps, s.Ahead, s.Read, s.Broken = r.draft.SpaceName, r.maps, r.ahead, r.text, r.broken
-	if s.Broken == "" && s.Draft.Source != r.text {
-		s.Reread = s.Draft.Source != ""
-		s.Past, s.Future = nil, nil
-	}
-	if s.Broken == "" || s.Draft.Source == "" {
-		waiting := s.Draft
-		s.Draft = r.shown.Clone()
-		s.Draft.KeepWaiting(waiting)
-	}
-	s.Placed()
-	f.settle(&s, r.places)
-	return s, nil
-}
-
-// settle looks at what became of the invites, here or by the link commands.
-func (f *Folder) settle(s *domain.Space, places []devmap.Place) {
-	for _, n := range slices.Clone(s.Draft.Nodes) {
-		if n.Invite == nil || n.Invite.URL == "" {
-			continue
-		}
-		i := slices.IndexFunc(places, func(p devmap.Place) bool { return p.Node == string(n.Invite.Place) })
-		if i >= 0 && places[i].Decision == devmap.Approved {
-			s.Joined(n.ID, n.Invite.Place)
-			continue
-		}
-		n.Invite.Over = i < 0 || places[i].Decision == devmap.Declined || !time.Now().Before(places[i].Until)
-	}
+	return domain.RestoreSpace(domain.SpaceSnapshot{Saved: saved, Folder: domain.Folder{
+		Name: r.draft.SpaceName, Text: r.text, Broken: r.broken, Shown: r.shown, Maps: r.maps, Places: r.places, Ahead: r.ahead,
+	}}, time.Now()), nil
 }
 
 // Save writes the files last: if saving fails after that, the spec counts as
 // written by somebody else.
-func (f *Folder) Save(ctx context.Context, tx ddd.Transaction, s domain.Space) error {
+func (f *Folder) Save(ctx context.Context, tx ddd.Transaction, space *domain.Space) error {
+	s := space.Snapshot()
 	if s.Broken != "" {
-		return f.saved.Save(ctx, tx, s)
+		return f.outcome(f.saved.Save(ctx, tx, s.Saved))
 	}
-	r, err := f.read()
+	r, err := f.readFor(space)
 	if err != nil {
 		return err
-	}
-	if r.text != s.Read {
-		return domain.Refuse("spec.yaml was changed meanwhile")
 	}
 	want := s.Draft.Joined()
 	if s.Draft.Source == "" {
 		if s.Draft.Source, err = compose(r, want); err != nil {
-			return f.refusal(err)
+			return domain.Refuse(f.line(err))
 		}
 	}
 	missing, err := f.publicFiles(r, want)
 	if err != nil {
 		return err
 	}
-	if err := f.saved.Save(ctx, tx, s); err != nil || s.Draft.Source == r.text && len(missing) == 0 {
-		return err
+	if err := f.saved.Save(ctx, tx, s.Saved); err != nil || s.Draft.Source == r.text && len(missing) == 0 {
+		return f.outcome(err)
 	}
-	return f.write(r, s.Draft.Source, want, missing)
+	return f.outcome(f.write(r, s.Draft.Source, want, missing))
+}
+
+// readFor reads what the space was made of, or fails.
+func (f *Folder) readFor(space *domain.Space) (reading, error) {
+	r, err := f.read()
+	if err != nil {
+		return r, err
+	}
+	return r, space.CheckUnchanged(r.text, r.broken)
 }
 
 // compose starts from the live map's spec if that leads to the draft, so that
@@ -432,15 +429,14 @@ func (f *Folder) publicFiles(r reading, want domain.Network) (map[string]devmap.
 		}
 		if ours {
 			owner := r.draft.ids[n.Name]
-			_, stays := node(want, owner)
-			if _, kept := r.known[owner]; !stays && !kept {
-				return nil, domain.Refuse("keys/" + keyfile.NodePublicFile(n.Name) + " is another machine's")
+			if _, kept := r.known[owner]; !kept && want.Node(owner) == nil {
+				return nil, domain.KeyTaken("keys/" + keyfile.NodePublicFile(n.Name))
 			}
 		} else {
 			if there, err := devmap.ReadNodePublic(f.publicFile(n.Name)); err == nil && there == pub {
 				continue
 			} else if !errors.Is(err, fs.ErrNotExist) {
-				return nil, domain.Refuse("keys/" + keyfile.NodePublicFile(n.Name) + " is another machine's")
+				return nil, domain.KeyTaken("keys/" + keyfile.NodePublicFile(n.Name))
 			}
 		}
 		missing[n.Name] = pub
@@ -467,9 +463,9 @@ func (f *Folder) write(r reading, text string, want domain.Network, missing map[
 	files, err := filepath.Glob(f.publicFile("*"))
 	for _, file := range files {
 		pub, rerr := devmap.ReadNodePublic(file)
-		of, ours := node(want, domain.NodeID(pub.ID.String()))
+		of := want.Node(domain.NodeID(pub.ID.String()))
 		under := func(n domain.Node) bool { return f.publicFile(n.Name) == file }
-		if rerr == nil && ours && !under(of) && !slices.ContainsFunc(want.Nodes, under) {
+		if rerr == nil && of != nil && !under(*of) && !slices.ContainsFunc(want.Nodes, under) {
 			err = errors.Join(err, os.Remove(file)) // its name before
 		}
 	}

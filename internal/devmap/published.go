@@ -167,7 +167,7 @@ func (p *Published) Place(name string) (*Place, error) {
 			return &p.secrets.places[i], nil
 		}
 	}
-	return nil, fmt.Errorf("no link was made for %s", name)
+	return nil, Refuse("no link was made for %s", name)
 }
 
 // ServerName is false for a server that is gone from the space.
@@ -183,10 +183,10 @@ func (p *Published) ServerName(id string) (string, bool) {
 func (p *Published) ServerID(name string) (string, error) {
 	i := p.Spec.node(name)
 	if i < 0 {
-		return "", fmt.Errorf("the space's last map has no server %s", name)
+		return "", Refuse("the space's last map has no server %s", name)
 	}
 	if n := p.Spec.Nodes[i]; !n.Ingress || !slices.ContainsFunc(n.Endpoints, Address.Known) {
-		return "", fmt.Errorf("devices can't connect to %s: a link needs a server with ingress: true and reality or udp endpoints", name)
+		return "", Refuse("devices can't connect to %s: a link needs a server with ingress: true and reality or udp endpoints", name)
 	}
 	return p.keys.Nodes[name].ID.String(), nil
 }
@@ -243,7 +243,7 @@ func (p *Published) Approve(pl *Place, d Device, wireGuard netmap.WireGuardKey, 
 	}
 	spec, unreachable, err := p.Spec.AddDevice(d)
 	if err != nil {
-		return pub, nil, err
+		return pub, nil, &Refusal{Err: err}
 	}
 	p.Spec, p.keys.Nodes[d.Name] = spec, pub
 	pl.Name, pl.Decision, pl.Until = d.Name, Approved, p.secrets.now.Add(LinkLife).Truncate(time.Second)

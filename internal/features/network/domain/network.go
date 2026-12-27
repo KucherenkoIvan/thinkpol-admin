@@ -64,7 +64,7 @@ type Invite struct {
 	Place   NodeID // the id that the device will have
 	URL     string
 	Expires time.Time
-	Over    bool `json:"-"` // declined, or too late
+	Over    bool // declined, or too late
 }
 
 type Endpoint struct {
@@ -107,27 +107,27 @@ func ParsePair(s string) Pair {
 }
 
 func (p Pair) String() string     { return string(p.A) + "~" + string(p.B) }
-func (p Pair) has(id NodeID) bool { return p.A == id || p.B == id }
+func (p Pair) Has(id NodeID) bool { return p.A == id || p.B == id }
 
-func (p Pair) other(id NodeID) NodeID {
+func (p Pair) Other(id NodeID) NodeID {
 	if p.A == id {
 		return p.B
 	}
 	return p.A
 }
 
-// first is the transport tried first.
-func (l Link) first() string {
+// First is the transport tried first.
+func (l Link) First() string {
 	if len(l.Transports) == 0 {
 		return ""
 	}
 	return l.Transports[0].Name
 }
 
-func (l Link) equal(o Link) bool { return slices.Equal(l.Transports, o.Transports) }
+func (l Link) Equal(o Link) bool { return slices.Equal(l.Transports, o.Transports) }
 
-// addresses has the one used first, and those of its family beside it.
-func (n Node) addresses() []netip.Addr {
+// Addresses has the one used first, and those of its family beside it.
+func (n Node) Addresses() []netip.Addr {
 	var all []netip.Addr
 	for _, e := range n.Endpoints {
 		if e.Addr.Is4() == n.Endpoints[0].Addr.Is4() && !slices.Contains(all, e.Addr) {
@@ -137,7 +137,7 @@ func (n Node) addresses() []netip.Addr {
 	return all
 }
 
-func (n Node) port() uint16 {
+func (n Node) Port() uint16 {
 	if len(n.Endpoints) == 0 {
 		return 0
 	}
@@ -169,7 +169,7 @@ func (n Network) Clone() (c Network) {
 
 // Joined is the network without the devices that wait to join.
 func (n Network) Joined() Network {
-	waiting := func(id NodeID) bool { o := n.node(id); return o != nil && o.Invite != nil }
+	waiting := func(id NodeID) bool { o := n.Node(id); return o != nil && o.Invite != nil }
 	c := n.Clone()
 	c.Links = slices.DeleteFunc(c.Links, func(l Link) bool { return waiting(l.A) || waiting(l.B) })
 	c.Nodes = slices.DeleteFunc(c.Nodes, func(o Node) bool { return o.Invite != nil })
@@ -183,27 +183,27 @@ func find[T any](all []T, is func(T) bool) *T {
 	return nil
 }
 
-// node points into the network, as link does; nil when there is none.
-func (n Network) node(id NodeID) *Node {
+// Node points into the network, as Link does; nil when there is none.
+func (n Network) Node(id NodeID) *Node {
 	return find(n.Nodes, func(o Node) bool { return o.ID == id })
 }
 
-func (n Network) link(p Pair) *Link { return find(n.Links, func(l Link) bool { return l.Pair == p }) }
+func (n Network) Link(p Pair) *Link { return find(n.Links, func(l Link) bool { return l.Pair == p }) }
 
-func (n Network) both(p Pair) bool { return n.node(p.A) != nil && n.node(p.B) != nil }
+func (n Network) both(p Pair) bool { return n.Node(p.A) != nil && n.Node(p.B) != nil }
 
-func (n Network) linked(id NodeID) bool {
-	return slices.ContainsFunc(n.Links, func(l Link) bool { return l.has(id) })
+func (n Network) Linked(id NodeID) bool {
+	return slices.ContainsFunc(n.Links, func(l Link) bool { return l.Has(id) })
 }
 
-func (n Network) exitFor(device NodeID) NodeID {
-	if d := n.node(device); d != nil {
+func (n Network) ExitFor(device NodeID) NodeID {
+	if d := n.Node(device); d != nil {
 		return d.Exit
 	}
 	return ""
 }
 
-func (n Network) sitesThrough(server NodeID) []string {
+func (n Network) SitesThrough(server NodeID) []string {
 	var sites []string
 	for _, r := range n.Rules {
 		if r.Server == server {
@@ -227,8 +227,8 @@ func (n *Network) setSites(server NodeID, sites []string) {
 // remove takes the node out with everything that needs it.
 func (n *Network) remove(id NodeID) {
 	n.Nodes = slices.DeleteFunc(n.Nodes, func(o Node) bool { return o.ID == id })
-	n.Links = slices.DeleteFunc(n.Links, func(l Link) bool { return l.has(id) })
-	n.Talks = slices.DeleteFunc(n.Talks, func(p Pair) bool { return p.has(id) })
+	n.Links = slices.DeleteFunc(n.Links, func(l Link) bool { return l.Has(id) })
+	n.Talks = slices.DeleteFunc(n.Talks, func(p Pair) bool { return p.Has(id) })
 	n.Rules = slices.DeleteFunc(n.Rules, func(r Rule) bool { return r.Server == id })
 	if n.Default == id {
 		n.Default = ""
@@ -244,36 +244,36 @@ func (n *Network) remove(id NodeID) {
 // far as the other ends are here.
 func (n *Network) copyNode(from Network, id NodeID) {
 	from = from.Clone()
-	node := *from.node(id)
+	node := *from.Node(id)
 	node.Exit = ""
 	n.Nodes = append(n.Nodes, node)
 	for _, l := range from.Links {
-		if l.has(id) && n.both(l.Pair) && n.link(l.Pair) == nil {
+		if l.Has(id) && n.both(l.Pair) && n.Link(l.Pair) == nil {
 			n.Links = append(n.Links, l)
 		}
 	}
 	for _, p := range from.Talks {
-		if p.has(id) && n.both(p) && !slices.Contains(n.Talks, p) {
+		if p.Has(id) && n.both(p) && !slices.Contains(n.Talks, p) {
 			n.Talks = append(n.Talks, p)
 		}
 	}
 	for _, o := range from.Nodes {
 		// what remove gave the others instead is taken back
-		if now := n.exitFor(o.ID); (o.ID == id || o.Exit == id) && n.node(o.Exit) != nil && n.node(o.ID) != nil && (now == "" || now == n.Default) {
-			n.node(o.ID).Exit = o.Exit
+		if now := n.ExitFor(o.ID); (o.ID == id || o.Exit == id) && n.Node(o.Exit) != nil && n.Node(o.ID) != nil && (now == "" || now == n.Default) {
+			n.Node(o.ID).Exit = o.Exit
 		}
 	}
 	if from.Default == id {
 		n.Default = id
 	}
-	if sites := from.sitesThrough(id); len(sites) > 0 {
+	if sites := from.SitesThrough(id); len(sites) > 0 {
 		n.setSites(id, sites)
 	}
 }
 
-// ends are in the order shown: a device before its server.
-func (n Network) ends(p Pair) (first, second NodeID) {
-	a, b := n.node(p.A), n.node(p.B)
+// Ends are in the order shown: a device before its server.
+func (n Network) Ends(p Pair) (first, second NodeID) {
+	a, b := n.Node(p.A), n.Node(p.B)
 	if a != nil && b != nil && a.Kind > b.Kind {
 		return p.B, p.A
 	}

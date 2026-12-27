@@ -15,28 +15,37 @@ import (
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
 )
 
-// SpaceRepository saves the space whole: it is small, and always read whole.
-type SpaceRepository struct{ db *kernelsqlite.Client }
+// Spaces saves what there is whole: it is small, and always read whole.
+type Spaces struct{ db *kernelsqlite.Client }
 
-func NewSpaceRepository(db *kernelsqlite.Client) *SpaceRepository { return &SpaceRepository{db: db} }
+func New(db *kernelsqlite.Client) *Spaces { return &Spaces{db: db} }
 
-func (r *SpaceRepository) Get(ctx context.Context, tx ddd.Transaction) (space domain.Space, err error) {
-	var body []byte
-	err = r.db.Resolve(tx).QueryRowContext(ctx, `SELECT body FROM space`).Scan(&body)
-	if errors.Is(err, sql.ErrNoRows) {
-		return space, nil // empty to begin with
-	}
-	if err == nil {
-		err = json.Unmarshal(body, &space)
-	}
-	if err != nil {
-		return space, fmt.Errorf("reading the space: %w", err)
-	}
-	return space, nil
+// row is domain.Saved as it is written.
+type row struct {
+	Draft        domain.Network
+	Past, Future []domain.Network
+	Positions    map[domain.NodeID]domain.Position `json:"Places"`
+	Added        int
 }
 
-func (r *SpaceRepository) Save(ctx context.Context, tx ddd.Transaction, space domain.Space) error {
-	body, err := json.Marshal(space)
+func (r *Spaces) Get(ctx context.Context, tx ddd.Transaction) (domain.Saved, error) {
+	var body []byte
+	var saved row
+	err := r.db.Resolve(tx).QueryRowContext(ctx, `SELECT body FROM space`).Scan(&body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Saved{}, nil // empty to begin with
+	}
+	if err == nil {
+		err = json.Unmarshal(body, &saved)
+	}
+	if err != nil {
+		return domain.Saved{}, fmt.Errorf("reading the space: %w", err)
+	}
+	return domain.Saved(saved), nil
+}
+
+func (r *Spaces) Save(ctx context.Context, tx ddd.Transaction, saved domain.Saved) error {
+	body, err := json.Marshal(row(saved))
 	if err == nil {
 		_, err = r.db.Resolve(tx).ExecContext(ctx, `
 			INSERT INTO space (id, body) VALUES (1, $1)
