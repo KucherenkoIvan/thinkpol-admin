@@ -3,7 +3,7 @@
 GOBIN := $(shell go env GOPATH)/bin
 BIN := ui/node_modules/.bin
 VITE := http://127.0.0.1:5173
-ARCHCHECK := github.com/KucherenkoIvan/go-kernel/archcheck/cmd/archcheck@v0.1.0
+ARCHCHECK := github.com/KucherenkoIvan/go-kernel/archcheck/cmd/archcheck@v0.2.0
 
 PLAY := go run ./internal/example/play bin/tpol-admin # the app on a new example space, in a temporary folder
 
