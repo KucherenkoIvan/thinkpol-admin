@@ -5,6 +5,7 @@ package setup
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"github.com/KucherenkoIvan/go-kernel/ddd"
@@ -16,6 +17,8 @@ import (
 // Editor changes the space.
 type Editor interface {
 	Act(ctx context.Context, act domain.Action) error
+	// SendFirst gives this computer the first map, if that is due.
+	SendFirst(ctx context.Context) error
 }
 
 type Commands struct {
@@ -311,17 +314,24 @@ func (c *Commands) Forget(ctx context.Context, id domain.NodeID) {
 }
 
 // Published brings the machines what a new map asks for, where nothing else does: the
-// first map of a node, and a config.json that allows no more than it has to.
-func (c *Commands) Published(ctx context.Context, _ ddd.DomainEvent) error {
+// first map of a node, each one until this computer is a node, and a config.json that allows
+// no more than it has to.
+func (c *Commands) Published(ctx context.Context, event ddd.DomainEvent) error {
+	published, _ := event.(domain.MapPublishedEvent)
 	space, err := c.spaces.Get(ctx, ddd.NoTransaction)
 	if err != nil {
 		return ports.Meant(err)
 	}
 	state := space.Snapshot()
+	var toBring []domain.NodeID
+	if published.Data.First {
+		toBring = state.Last().ToBring(state.Machines)
+	}
 	for id, m := range state.Machines {
 		live := space.Live().Node(id)
 		much := m.TooMuch(id, space.Live(), state.Draft)
-		if live == nil || m.HasMap && much == (domain.Switches{}) {
+		has := m.HasMap > 0 && !slices.Contains(toBring, id)
+		if live == nil || has && much == (domain.Switches{}) {
 			continue
 		}
 		c.mu.Lock()
@@ -330,7 +340,7 @@ func (c *Commands) Published(ctx context.Context, _ ddd.DomainEvent) error {
 		c.mu.Unlock()
 		switch {
 		case busy: // it looks for this at its end
-		case m.HasMap:
+		case has:
 			c.narrow(id, m.SSH, m.Allows.Without(much))
 		default:
 			c.start(id, SettingUp, func(ctx context.Context) { c.bringMap(ctx, id) })

@@ -140,6 +140,9 @@ func Plan(s *Spec, k Keys, version uint64, secrets *Secrets) (netmap.Contents, N
 	if version == 0 || version > netmap.MaxVersion {
 		return netmap.Contents{}, nil, fmt.Errorf("map version %d: must be from 1 to %d", version, uint64(netmap.MaxVersion))
 	}
+	if len(s.Nodes) == 0 {
+		return netmap.Contents{}, nil, &Error{File: s.File, Msg: "no nodes"}
+	}
 	s = s.withNeededPaths()
 	p := &planner{s: s, k: k, secrets: secrets}
 	// Each phase needs what the one before it built.

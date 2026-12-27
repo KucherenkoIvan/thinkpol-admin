@@ -589,16 +589,16 @@ func TestWhatMayBePublished(t *testing.T) {
 		health func(*Health)
 		anyway bool
 	}{
-		"<nil>":                              {},
-		"nothing to publish":                 {act: (*Space).Undo},
-		"thinkpol is off":                    {health: func(h *Health) { h.Problem = "thinkpol is off" }, anyway: true},
-		"this machine isn't connected":       {health: func(h *Health) { h.Self = "" }, anyway: true},
-		"a map is on its way":                {health: func(h *Health) { h.Sent, h.Builds["relay"] = now, 100 }, anyway: true},
-		"no path":                            {folder: func(f *Folder) { f.Ahead.Problem = "no path" }, anyway: true},
-		"line 3: what":                       {folder: func(f *Folder) { f.Broken = "line 3: what" }, anyway: true},
-		"this machine would leave the space": {act: Do(Remove("laptop")), anyway: true},
-		"this machine would be cut off":      {folder: cutOff("desktop", "laptop"), anyway: true},
-		"it would cut off desktop, attic":    {folder: cutOff("desktop", "nas")},
+		"<nil>":                               {},
+		"nothing to publish":                  {act: (*Space).Undo},
+		"thinkpol is off":                     {health: func(h *Health) { h.Problem = "thinkpol is off" }, anyway: true},
+		"this computer isn't connected":       {health: func(h *Health) { h.Self = "" }, anyway: true},
+		"a map is on its way":                 {health: func(h *Health) { h.Sent, h.Builds["relay"] = now, 100 }, anyway: true},
+		"no path":                             {folder: func(f *Folder) { f.Ahead.Problem = "no path" }, anyway: true},
+		"line 3: what":                        {folder: func(f *Folder) { f.Broken = "line 3: what" }, anyway: true},
+		"this computer would leave the space": {act: Do(Remove("laptop")), anyway: true},
+		"this computer would be cut off":      {folder: cutOff("desktop", "laptop"), anyway: true},
+		"it would cut off desktop, attic":     {folder: cutOff("desktop", "nas")},
 	} {
 		s, h := small(), well()
 		do(t, s, Do(Rename("nas", "attic")))
@@ -690,7 +690,7 @@ func TestWhatChangesTheSpaceIsAnEvent(t *testing.T) {
 	s.PopEvents()
 	for name, act := range map[string]Action{
 		"edit": Do(Rename("nas", "attic")), "undo": (*Space).Undo, "redo": (*Space).Redo, "move": func(s *Space) error { return s.Move("nas", Position{}) },
-		"arrange": edit.Arrange, "add": edit.Add(nil, new(NodeID)), "published": (*Space).Published, "take in": (*Space).TakeIn,
+		"arrange": edit.Arrange, "add": edit.Add(nil, new(NodeID)), "published": Published(MapPublished{}), "take in": (*Space).TakeIn,
 	} {
 		s := small()
 		do(t, s, Do(SetPort("relay", "8443")), Do(SetPort("relay", "8444")), (*Space).Undo)

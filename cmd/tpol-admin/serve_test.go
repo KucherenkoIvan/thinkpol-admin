@@ -252,7 +252,7 @@ func TestOnlyTheAdminsBrowserGetsIn(t *testing.T) {
 	routes := []struct{ method, path string }{
 		{"GET", "/"}, {"GET", "/index.html"}, {"GET", "/nowhere"}, {"GET", api}, {"GET", "/api/view/"}, {"POST", post}, {"POST", "/open"},
 		{"GET", "/api/pulls/network/laptop?key=" + admin.key}, {"GET", "/api/samples/laptop~relay?key=" + admin.key},
-		{"GET", "/api/addresses?key=" + admin.key},
+		{"GET", "/api/addresses?key=" + admin.key}, {"GET", "/api/recovery-key?key=" + admin.key},
 	}
 	for _, r := range routes {
 		if code := stranger.do(r.method, r.path, move, nil).StatusCode; code != http.StatusUnauthorized {
@@ -265,7 +265,7 @@ func TestOnlyTheAdminsBrowserGetsIn(t *testing.T) {
 		}
 	}
 
-	for _, r := range []struct{ method, path string }{{"GET", "/api/view"}, {"POST", "/api/actions?key=guess"}} {
+	for _, r := range []struct{ method, path string }{{"GET", "/api/view"}, {"GET", "/api/recovery-key"}, {"POST", "/api/actions?key=guess"}} {
 		if code := admin.do(r.method, r.path, move, nil).StatusCode; code != http.StatusUnauthorized {
 			t.Errorf("%s %s with the cookie but not the key: %d", r.method, r.path, code)
 		}
@@ -437,7 +437,7 @@ func TestPublish(t *testing.T) {
 	b.ok(`{"do":"publish","to":"anyway"}`)
 	until(t, next, func(v edit.View) bool { return v.Version == 4 && !v.Publishing })
 	b.ok(h.say(`{"do":"remove","on":"<laptop>"}`))
-	if _, body := b.act(`{"do":"publish","to":"anyway"}`); !strings.Contains(body, "this machine would leave the space") {
+	if _, body := b.act(`{"do":"publish","to":"anyway"}`); !strings.Contains(body, "this computer would leave the space") {
 		t.Error(body)
 	}
 	b.ok(`{"do":"undo"}`)
@@ -499,7 +499,7 @@ func TestAMapThatIsNotOut(t *testing.T) {
 	}
 
 	h.Off()
-	until(t, next, func(v edit.View) bool { return v.Problem == "thinkpol is off on this machine" && v.Online == 0 })
+	until(t, next, func(v edit.View) bool { return v.Problem == "thinkpol is off on this computer" && v.Online == 0 })
 	if _, body := b.act(`{"do":"publish"}`); !strings.Contains(body, "thinkpol is off") || h.Handed != 2 {
 		t.Error(body)
 	}
@@ -631,25 +631,51 @@ func TestADeviceJoinsOnTheCanvas(t *testing.T) {
 	}
 }
 
-func TestServeSaysWhatIsMissing(t *testing.T) {
+func TestServeSaysWhatIsWrongWithTheFolder(t *testing.T) {
 	h := newHome(t)
 	start(t, h.cfg)
-	for want, dir := range map[string]string{"is open in another tpol-admin": h.cfg.dir, "spec.yaml: no such file": t.TempDir()} {
-		err := serve(t.Context(), config{dir: dir, noOpen: true}, io.Discard)
-		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "\n") {
-			t.Errorf("%q, want %q", err, want)
-		}
-		if files, _ := os.ReadDir(dir); dir != h.cfg.dir && len(files) > 0 {
-			t.Errorf("it left %v", files)
+	remove := func(files ...string) func(dir string) {
+		return func(dir string) {
+			for _, f := range files {
+				if err := os.RemoveAll(filepath.Join(dir, f)); err != nil {
+					t.Fatal(err)
+				}
+			}
 		}
 	}
-	unbuilt := newHome(t).cfg
-	unbuilt.noOpen = true
-	if err := os.Remove(filepath.Join(unbuilt.dir, "keys", devmap.SecretsFile)); err != nil {
+	space := func(without ...string) string {
+		dir := newHome(t).cfg.dir
+		remove(append(without, "api")...)(dir)
+		return dir
+	}
+	holiday := t.TempDir()
+	if err := os.WriteFile(filepath.Join(holiday, "photo.jpg"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := serve(t.Context(), unbuilt, io.Discard); err == nil || !strings.Contains(err.Error(), "tpol-admin map build") {
-		t.Errorf("a folder without a map: %v", err)
+	readOnly := t.TempDir()
+	if err := os.Chmod(readOnly, 0o500); err != nil { //nolint:gosec // a folder
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct{ dir, want string }{
+		"open already":               {h.cfg.dir, "is open in another tpol-admin"},
+		"no folder":                  {filepath.Join(t.TempDir(), "none"), "no such file"},
+		"something else's":           {holiday, "isn't empty"},
+		"not writable":               {readOnly, "permission denied"},
+		"without the spec":           {space("spec.yaml"), "has no spec.yaml"},
+		"without its keys":           {space("keys"), "space.key is missing"},
+		"without the signing key":    {space("keys/space.key"), "space.key: no such file"},
+		"without the public keys":    {space("keys/space.pub"), "space.pub: no such file"},
+		"without the secrets":        {space("keys/link-secrets.json"), "tpol-admin map build"},
+		"with neither spec nor keys": {space("spec.yaml", "keys"), "has no spec.yaml"},
+	} {
+		before, _ := os.ReadDir(c.dir)
+		err := serve(t.Context(), config{dir: c.dir, noOpen: true}, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "\n") {
+			t.Errorf("%s: %q, want %q", name, err, c.want)
+		}
+		if after, _ := os.ReadDir(c.dir); len(after) != len(before) {
+			t.Errorf("%s: it left %v", name, after)
+		}
 	}
 }
 

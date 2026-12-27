@@ -80,7 +80,7 @@ func (s *Space) Invited(device, server NodeID, invite Invite) error {
 	if err != nil {
 		return err
 	}
-	return s.Published()
+	return Published(MapPublished{})(s)
 }
 
 // NameInMap is a server's name in the last map. A device that joins goes into the

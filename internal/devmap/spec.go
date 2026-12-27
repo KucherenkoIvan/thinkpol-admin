@@ -4,7 +4,9 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/netip"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -50,6 +52,27 @@ type Spec struct {
 	// Lists all go into the map's header, and into the sections of the nodes
 	// that name them.
 	Lists []List
+}
+
+// NewSpecText is the spec of a space that has a name at most.
+func NewSpecText(name string) string {
+	if name == "" {
+		return "space: {}\n"
+	}
+	return fmt.Sprintf("space:\n  name: %q\n", name) // or a name like null is none
+}
+
+// WriteNewSpec replaces no file.
+func WriteNewSpec(path, name string) error {
+	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%s exists", path)
+	}
+	s, err := stage(path, []byte(NewSpecText(name)))
+	if err != nil {
+		return err
+	}
+	defer s.discard()
+	return s.commit()
 }
 
 // Order is of the transports that the link between two nodes tries; it leaves
@@ -510,9 +533,6 @@ func (c *checker) spec(raw *rawSpec) *Spec {
 	s.STUN = c.servers("stun", raw.Space.STUN, publicSTUN, checkSTUN)
 	s.Nostr = c.servers("nostr", raw.Space.Nostr, publicNostr, checkNostr)
 	listByName := c.lists(s, raw.Lists)
-	if len(raw.Nodes) == 0 {
-		c.errorf(Pos{}, "no nodes")
-	}
 	byName := map[string]int{}
 	ipv4s, ipv6s := map[netip.Addr]string{}, map[netip.Addr]string{}
 	for _, rn := range raw.Nodes {

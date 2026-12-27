@@ -36,7 +36,6 @@ func TestSpecErrorsNameTheirLocation(t *testing.T) {
 		{"syntax", "nodes: [\n", []string{"spec.yaml:1:"}},
 		{"unknown field", "nodes:\n  - name: a\n    colour: red\n", []string{`spec.yaml:3:5: unknown field "colour"`}},
 		{"unknown top-level field", "nodez: []\n", []string{`spec.yaml:1:1: unknown field "nodez"`}},
-		{"no nodes", "paths: []\n", []string{"spec.yaml: no nodes"}},
 		{"node without a name", "nodes:\n  - {}\n", []string{"spec.yaml:2:5: node without a name"}},
 		{"bad name", "nodes:\n  - name: Dev_A\n", []string{`spec.yaml:2:11: node name "Dev_A"`}},
 		{"reserved name", "nodes:\n  - name: space\n", []string{`spec.yaml:2:11: node name "space" is reserved`}},

@@ -27,6 +27,7 @@ type row struct {
 	Positions    map[domain.NodeID]domain.Position `json:"Places"`
 	Added        int
 	Machines     map[domain.NodeID]domain.Machine
+	Computer     domain.NodeID
 }
 
 func (r *Spaces) Get(ctx context.Context, tx ddd.Transaction) (domain.Saved, error) {

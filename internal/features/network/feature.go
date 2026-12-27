@@ -20,6 +20,7 @@ import (
 	sqliteadapter "github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/adapters/sqlite"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/adapters/ssh"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/adapters/thinkpol"
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/begin"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/edit"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/setup"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
@@ -35,8 +36,11 @@ type Feature struct {
 	shell    *ssh.Shell
 }
 
-// New wires port → adapter, then use-cases, then transport. It fails when dir is
-// no space's folder.
+// Check says what is wrong with a folder before anything is written there: it is no space's
+// and no space can begin in it.
+func Check(dir string) error { return folder.Check(dir) }
+
+// New wires port → adapter, then use-cases, then transport. It fails as Check does.
 // sshConfig is a file for ssh to use instead of the admin's own settings, or empty.
 func New(dir, sshConfig string, db *kernelsqlite.Client, pub *events.ChannelPublisher, api localapiv1.LocalServiceClient) (*Feature, error) {
 	spaces, err := folder.New(dir, sqliteadapter.New(db), api)
@@ -51,7 +55,7 @@ func New(dir, sshConfig string, db *kernelsqlite.Client, pub *events.ChannelPubl
 	setups := setup.NewCommands(spaces, commands, shell, spaces, builds.Builds{}, outside.Outside{}, changes.Tell)
 	pub.Subscribe(events.Handler{Name: "setup", Events: []string{domain.MapPublishedEventName}, Handle: setups.Published})
 	return &Feature{
-		handlers: rest.NewHandlers(commands, edit.NewQueries(spaces, machines), setups, setup.NewQueries(spaces, setups), changes),
+		handlers: rest.NewHandlers(begin.NewCommands(spaces, spaces, spaces, machines, commands, changes.Tell), commands, edit.NewQueries(spaces, machines), setups, setup.NewQueries(spaces, setups), changes),
 		changes:  changes, folder: spaces, machines: machines, commands: commands, setups: setups, shell: shell,
 	}, nil
 }

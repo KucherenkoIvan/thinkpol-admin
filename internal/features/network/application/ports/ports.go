@@ -17,6 +17,26 @@ type SpaceRepository interface {
 	Save(ctx context.Context, tx ddd.Transaction, space *domain.Space) error
 }
 
+// NewSpace is a folder in which a space begins.
+type NewSpace interface {
+	// Begin gives the space its name.
+	Begin(ctx context.Context, name string) error
+	// RecoveryKey is of keys that are kept nowhere yet: another one after the app was closed.
+	RecoveryKey() (RecoveryKey, error)
+	// KeepKeys keeps the other keys, once the admin has the recovery key of that space. It
+	// isn't here any more then.
+	KeepKeys(space string) error
+}
+
+// RecoveryKey is the file for the admin to keep away from this computer.
+type RecoveryKey struct {
+	Space, File string
+	Text        []byte
+}
+
+func (k RecoveryKey) String() string   { return "RecoveryKey(" + k.Space + ", redacted)" }
+func (k RecoveryKey) GoString() string { return k.String() }
+
 type CanvasReader interface {
 	Canvas(ctx context.Context, tx ddd.Transaction) (domain.CanvasReadModel, error)
 }
@@ -54,7 +74,11 @@ type Machines interface {
 	// Samples are the last hour's delays in milliseconds, the newest last, 0 where
 	// nothing came through.
 	Samples(ctx context.Context, link domain.Pair) ([]float64, error)
+	// Send gives this computer the last map. In no space yet, it becomes a node with it.
 	Send(ctx context.Context) error
+	// MakeKeys returns the public file of the node that this computer is to be. Asked again
+	// it is the same one.
+	MakeKeys(ctx context.Context) ([]byte, error)
 	// Sent is for a map that the Builder sent.
 	Sent()
 }
@@ -70,6 +94,8 @@ type Live struct {
 type LiveMap interface {
 	Live() Live
 	MapFile() string
+	// Trust is the space's public file.
+	Trust() ([]byte, error)
 	// Codes are the join codes of the machines that ask to join, by the places they ask for:
 	// sealed is what they left at the servers.
 	Codes(sealed map[string][]byte) (map[string]string, error)

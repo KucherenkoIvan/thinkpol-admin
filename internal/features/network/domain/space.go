@@ -34,20 +34,41 @@ type Saved struct {
 	Added int
 	// Machines stay when their node goes, as Positions do.
 	Machines map[NodeID]Machine
+	// Computer is the node that this computer was put into the draft as, to begin the space.
+	Computer NodeID
 }
 
 // Folder is what the space's folder says.
 type Folder struct {
-	Name string
-	Text string // the spec's
+	// Lacks is what a new space's folder has to get next; nothing else is there yet.
+	Lacks Part
+	Name  string
+	Text  string // the spec's
 	// Broken is why the text says no network. Shown is what the last one that did says.
 	Broken string
 	Shown  Network
-	// Maps are the published ones, the live one first.
+	// Maps are the published ones, the live one first. A new space has none (Last).
 	Maps   []Map
 	Places []Place
 	// Ahead is what a map of the draft would do.
 	Ahead Ahead
+}
+
+// Part is one that a space gets as it begins.
+type Part string
+
+const (
+	ItsName      Part = "name"
+	ItsKeys      Part = "keys"
+	ThisComputer Part = "computer"
+)
+
+// Last is the live map. Before the first it is one of nothing, with the version 0.
+func (f Folder) Last() Map {
+	if len(f.Maps) == 0 {
+		return Map{}
+	}
+	return f.Maps[0]
 }
 
 type Map struct {
@@ -138,7 +159,7 @@ func (s *Space) TakeIn() error {
 // Action changes the space or refuses, and then leaves it alone.
 type Action func(*Space) error
 
-func (s *Space) Live() Network { return s.state.Maps[0].Network }
+func (s *Space) Live() Network { return s.state.Last().Network }
 
 func (s *Space) changes() []Change {
 	all := Changes(s.Live(), s.state.Draft)

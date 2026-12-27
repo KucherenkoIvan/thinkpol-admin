@@ -8,4 +8,5 @@ type CanvasReadModel struct {
 	CanUndo, CanRedo bool // from that draft
 	Positions        map[NodeID]Position
 	Machines         map[NodeID]Machine
+	Computer         NodeID
 }

@@ -1,4 +1,5 @@
-// Command play runs the app on the example space (make play). On its input it
+// Command play runs the app on the example space (make play), or with -new in an empty
+// folder. On its input it
 // takes what happens there: down <server>, off, up, join <link>, restart,
 // spec <words>, by which somebody else writes the spec, and machine <name> <file> <words>,
 // which is how a machine reached over SSH is (see example.Machine).
@@ -25,13 +26,18 @@ func main() {
 }
 
 func run(program string, flags []string) error {
-	dir, err := os.MkdirTemp("", "tp") // short: a socket's path has a limit
+	root, err := os.MkdirTemp("", "tp") // short: a socket's path has a limit
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
-	socket := filepath.Join(dir, "api")
-	if err := example.New(dir, example.Spec); err != nil {
+	defer func() { _ = os.RemoveAll(root) }()
+	socket, dir := filepath.Join(root, "api"), filepath.Join(root, "space")
+	if len(flags) > 0 && flags[0] == "-new" {
+		flags, err = flags[1:], os.Mkdir(dir, 0o700)
+	} else {
+		err = example.New(dir, example.Spec)
+	}
+	if err != nil {
 		return err
 	}
 	thinkpol, srv, err := example.Listen(dir, socket)
@@ -39,7 +45,7 @@ func run(program string, flags []string) error {
 		return err
 	}
 	defer srv.Stop()
-	ssh, err := example.Machines(dir)
+	ssh, err := example.Machines(root)
 	if err != nil {
 		return err
 	}
@@ -61,7 +67,7 @@ func run(program string, flags []string) error {
 		}
 		ended := make(chan error, 1)
 		go func() { ended <- app.Wait() }()
-		again, err := follow(words, ended, thinkpol, dir)
+		again, err := follow(words, ended, thinkpol, root)
 		_ = app.Process.Signal(os.Interrupt)
 		if <-ended; err != nil || !again { // what went wrong in the app it said itself
 			return err
@@ -71,7 +77,7 @@ func run(program string, flags []string) error {
 
 // follow does what the words say until they or the app end, or the app is to
 // start again.
-func follow(words <-chan string, ended chan error, thinkpol *example.Thinkpol, dir string) (again bool, err error) {
+func follow(words <-chan string, ended chan error, thinkpol *example.Thinkpol, root string) (again bool, err error) {
 	for {
 		select {
 		case err := <-ended:
@@ -97,13 +103,13 @@ func follow(words <-chan string, ended chan error, thinkpol *example.Thinkpol, d
 				}
 				fmt.Println("join code", code)
 			case word == "spec": // somebody else writes it
-				if err := os.WriteFile(filepath.Join(dir, "spec.yaml"), []byte(strings.ReplaceAll(example.Spec, "# rented until May", about)), 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(root, "space", "spec.yaml"), []byte(strings.ReplaceAll(example.Spec, "# rented until May", about)), 0o600); err != nil {
 					return false, err
 				}
 			case word == "machine":
 				name, about, _ := strings.Cut(about, " ")
 				file, words, _ := strings.Cut(about, " ")
-				if err := example.MachineAt(dir, name).Set(file, words); err != nil {
+				if err := example.MachineAt(root, name).Set(file, words); err != nil {
 					return false, err
 				}
 			}

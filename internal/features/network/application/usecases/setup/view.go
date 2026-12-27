@@ -103,7 +103,7 @@ func (q *Queries) views(canvas domain.CanvasReadModel, jobs map[domain.NodeID]jo
 }
 
 func (q *Queries) view(canvas domain.CanvasReadModel, m domain.Machine, node domain.Node, j job) MachineView {
-	live := canvas.Maps[0].Network
+	live := canvas.Last().Network
 	v := MachineView{
 		Node: node.ID, SSH: m.SSH, Stage: j.stage, Says: j.says, System: j.found.system, Bare: node.Bare, Switches: []SwitchView{},
 		Asks: m.Picked.Ingress, Port: strconv.Itoa(int(m.Port)), Site: m.Site, PortCheck: j.port, SiteCheck: j.site,
@@ -124,7 +124,7 @@ func (q *Queries) view(canvas domain.CanvasReadModel, m domain.Machine, node dom
 		v.Switches = append(v.Switches, s)
 	}
 	if there := live.Node(node.ID); v.Stage == Idle && !node.Bare && there != nil {
-		if lacks := there.ToAllow().Without(m.Allows).Names(); !m.HasMap {
+		if lacks := there.ToAllow().Without(m.Allows).Names(); m.HasMap == 0 {
 			v.Stage, v.Says = Stopped, "it has no map yet"
 		} else if len(lacks) > 0 {
 			v.Stage, v.Says = Stopped, "its config.json doesn't allow "+string(lacks[0])

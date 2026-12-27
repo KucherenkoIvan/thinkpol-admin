@@ -321,7 +321,7 @@ describe('the page', { concurrency: 3 }, () => {
     await o.changes(0)
 
     o.say('off')
-    await page.getByText('thinkpol is off on this machine').waitFor()
+    await page.getByText('thinkpol is off on this computer').waitFor()
     await o.undo()
     o.say('up')
     await page.getByText('3 online', { exact: true }).waitFor()

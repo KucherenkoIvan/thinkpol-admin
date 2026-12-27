@@ -40,10 +40,22 @@ func (n Network) MovedFrom(live Network) []NodeID {
 	return moved
 }
 
-// Unsent says that the last map was built and this machine doesn't have it.
+// Unsent says that the last map was built and this computer doesn't have it.
 func (m Map) Unsent(h Health, now time.Time) bool {
 	build, known := h.Builds[h.Self]
-	return known && build < m.Last && !m.OnItsWay(h, now)
+	return known && build < m.Last && m.Network.Node(h.Self) != nil && !m.OnItsWay(h, now)
+}
+
+// ToBring are the machines that need it over SSH: before this computer is in the space
+// nobody else brings it to them.
+func (m Map) ToBring(machines map[NodeID]Machine) []NodeID {
+	var all []NodeID
+	for _, n := range m.Network.Nodes {
+		if there, known := machines[n.ID]; known && there.HasMap < m.Last {
+			all = append(all, n.ID)
+		}
+	}
+	return all
 }
 
 // OnItsWay lasts until every machine that is known has the last map, a minute at
@@ -60,7 +72,21 @@ func (m Map) OnItsWay(h Health, now time.Time) bool {
 	return false
 }
 
-func (s *Space) Unsent(h Health, now time.Time) bool { return s.state.Maps[0].Unsent(h, now) }
+// Unsent is not so for a first map that is out of date: the next one takes its place.
+func (s *Space) Unsent(h Health, now time.Time) bool {
+	return s.state.Last().Unsent(h, now) && (!h.NoSpace || len(s.changes()) == 0)
+}
+
+// CanSendFirst says that this computer may have the first map: every machine that was to
+// get it over SSH has it. After that ssh may not reach one.
+func (s *Space) CanSendFirst(h Health, now time.Time) bool {
+	return h.NoSpace && s.Unsent(h, now) && len(s.state.Last().ToBring(s.state.Machines)) == 0
+}
+
+// HealthWithComputer is h as this space has it.
+func (s *Space) HealthWithComputer(h Health) Health {
+	return h.WithComputer(s.state.Computer, s.state.Last())
+}
 
 // CheckPublish refuses a map that the admin wouldn't want. Anyway is their answer
 // to who would be cut off.
@@ -68,9 +94,11 @@ func (s *Space) CheckPublish(h Health, now time.Time, anyway bool) error {
 	switch {
 	case h.Problem != "":
 		return Refuse(h.Problem)
+	case h.NoSpace && s.state.Draft.Node(h.Self) == nil:
+		return Refuse("add this computer first")
 	case h.Self == "":
-		return Refuse("this machine isn't connected")
-	case s.state.Maps[0].OnItsWay(h, now):
+		return Refuse("this computer isn't connected")
+	case s.state.Last().OnItsWay(h, now):
 		return Refuse("a map is on its way")
 	case s.Unsent(h, now):
 		return nil
@@ -81,12 +109,17 @@ func (s *Space) CheckPublish(h Health, now time.Time, anyway bool) error {
 	case len(s.changes()) == 0:
 		return Refuse("nothing to publish")
 	case s.state.Draft.Node(h.Self) == nil:
-		return Refuse("this machine would leave the space")
+		return Refuse("this computer would leave the space")
+	}
+	if h.NoSpace {
+		if err := s.checkFirst(h.Self); err != nil {
+			return err
+		}
 	}
 	var names []string
 	for _, c := range s.state.Ahead.CutOff {
 		if c.ID == h.Self {
-			return Refuse("this machine would be cut off")
+			return Refuse("this computer would be cut off")
 		}
 		names = append(names, s.state.Draft.Node(c.ID).Name)
 	}
@@ -96,11 +129,27 @@ func (s *Space) CheckPublish(h Health, now time.Time, anyway bool) error {
 	return nil
 }
 
-// Published forgets the drafts before.
-func (s *Space) Published() error {
-	s.state.Past, s.state.Future = nil, nil
-	s.state.Machines = s.Live().machinesOf(s.state.Machines)
-	s.changed()
-	s.PushEvent(NewMapPublishedEvent())
+// checkFirst refuses a first map that would leave this computer alone: a server needs it
+// first, and gets it only from here.
+func (s *Space) checkFirst(computer NodeID) error {
+	if !s.state.Draft.Linked(computer) {
+		return Refuse("link this computer to a node first")
+	}
+	for _, n := range s.state.Draft.Nodes {
+		if _, known := s.state.Machines[n.ID]; n.ClosedOff && n.InSpace() && !known {
+			return Refuse("set up " + n.Name + " here first")
+		}
+	}
 	return nil
+}
+
+// Published forgets the drafts before.
+func Published(p MapPublished) Action {
+	return func(s *Space) error {
+		s.state.Past, s.state.Future = nil, nil
+		s.state.Machines = s.Live().machinesOf(s.state.Machines)
+		s.changed()
+		s.PushEvent(NewMapPublishedEvent(p))
+		return nil
+	}
 }

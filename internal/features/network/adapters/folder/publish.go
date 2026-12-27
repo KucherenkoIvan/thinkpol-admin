@@ -45,7 +45,7 @@ func (f *Folder) Invite(ctx context.Context, device, server string) (*domain.Inv
 	return &domain.Invite{Name: device, Place: domain.NodeID(place.Node), URL: url, Expires: place.Until}, f.unsent(err)
 }
 
-// taken waits for this machine to run the last map, which it looks for every few
+// taken waits for this computer to run the last map, which it looks for every few
 // seconds. The next is refused before, with the reason if it never does.
 func (f *Folder) taken(ctx context.Context) {
 	r, _ := f.read() // what it said last, if it fails

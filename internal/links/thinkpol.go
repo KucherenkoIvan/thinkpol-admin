@@ -46,6 +46,28 @@ func HandIn(ctx context.Context, api localapiv1.LocalServiceClient, env []byte) 
 	return resp.GetVersion(), Explain(err)
 }
 
+// MakeKeys returns the public file of the node that the installed thinkpol is to be, while it
+// is in no space.
+func MakeKeys(ctx context.Context, api localapiv1.LocalServiceClient) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, answerTime)
+	defer cancel()
+	resp, err := api.MakeKeys(ctx, &localapiv1.MakeKeysRequest{})
+	return resp.GetNodePublic(), Explain(err)
+}
+
+// HandInFirst is HandIn for a thinkpol in no space, which joins that of the public file
+// trust.
+func HandInFirst(ctx context.Context, api localapiv1.LocalServiceClient, trust, env []byte) error {
+	ctx, cancel := context.WithTimeout(ctx, answerTime)
+	defer cancel()
+	_, err := api.HandInFirstMap(ctx, &localapiv1.HandInFirstMapRequest{SpacePublic: trust, Map: env})
+	var refused *grpckit.RemoteDomainError
+	if errors.As(err, &refused) && refused.Code == "map_refused" {
+		return errors.New("this computer's keys aren't in the map: remove it and add it again")
+	}
+	return Explain(err)
+}
+
 // WaitHere returns once the installed thinkpol runs the map of that version or a
 // newer one: it only saves a map when it is handed in.
 func WaitHere(ctx context.Context, api localapiv1.LocalServiceClient, version uint64) error {
@@ -110,6 +132,9 @@ func Explain(err error) error {
 			"map_not_newer": "it has a newer map",
 			"closed_off":    "it runs closed off, and this needs a node that doesn't",
 			"unknown_node":  "its map has no path to that server",
+
+			"already_in_space": "it is in a space",
+			"config_differs":   "its config.json has none of the map's transports",
 		}[refused.Code]
 		return fmt.Errorf("thinkpol on this machine refused: %s", cmp.Or(why, strconv.Quote(refused.Code)))
 	}
