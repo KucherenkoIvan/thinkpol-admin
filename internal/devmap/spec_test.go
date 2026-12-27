@@ -11,6 +11,17 @@ import (
 	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
 )
 
+const twoServers = `nodes:
+  - {name: a, kind: server, relay: true}
+  - name: b
+    kind: server
+    endpoints: ['udp://192.0.2.2:443', 'reality://192.0.2.2:443', {transport: pigeon, address: '192.0.2.2:443'}]
+    reality: {target: 192.0.2.80:443, server_names: [www.example.net]}
+paths:
+  - [a, b]
+links:
+`
+
 func TestSpecErrorsNameTheirLocation(t *testing.T) {
 	const nodes = "nodes:\n  - name: s\n    kind: server\n    endpoints: [udp://192.0.2.1:4500]\n    ingress: true\n  - {name: d, kind: device}\n"
 	const entryList = "nodes:\n  - {name: d, kind: device}\n  - {name: s1, kind: server, ingress: true, relay: true}\n  - {name: s2, kind: server, ingress: true}\n" +
@@ -118,6 +129,12 @@ func TestSpecErrorsNameTheirLocation(t *testing.T) {
 		{"server with exits", nodes + "  - {name: b, kind: server, exits: [nl]}\n", []string{"b: a server has no exits setting"}},
 		{"only a fallback", nodes + "paths:\n  - [d, s]\nlinks:\n  - {between: [d, s], fallback: [udp]}\n", []string{"spec.yaml:10:6: links: transports is missing"}},
 		{"a transport that is its own fallback", nodes + "paths:\n  - [d, s]\nlinks:\n  - {between: [d, s], transports: [udp], fallback: [udp]}\n", []string{"links: udp is there twice"}},
+		{"a device by an exit interface", nodes + "paths:\n  - [d, s]\nlinks:\n  - {between: [d, s], transports: [udp], by_exit_interface: [udp]}\n", []string{"spec.yaml:10:62: links: d dials, and only a server has an exit interface"}},
+		{"udp by an exit interface without link_mtu", twoServers + "  - {between: [a, b], transports: [udp], by_exit_interface: [udp]}\n", []string{"needs link_mtu on a"}},
+		{"by an exit interface twice", twoServers + "  - {between: [a, b], transports: [reality], by_exit_interface: [reality, reality]}\n", []string{"links: reality is there twice"}},
+		{"by an exit interface with no such endpoint", twoServers + "  - {between: [a, b], transports: [udp], by_exit_interface: [tls]}\n", []string{"links: b has no tls endpoint"}},
+		{"a plugin by an exit interface", twoServers + "  - {between: [a, b], transports: [udp], by_exit_interface: [pigeon]}\n", []string{"links: pigeon can't leave by the exit interface"}},
+		{"one address by both ways", twoServers + "  - {between: [a, b], transports: [reality], by_exit_interface: [reality]}\n", []string{"links: reality leaves by the exit interface and pigeon doesn't, both to 192.0.2.2:443"}},
 		{"chain exit unknown", nodes + "chains:\n  - {name: nl, exit: x}\n", []string{`spec.yaml:8:22: chain nl: unknown node "x"`}},
 		{"chain without an exit", nodes + "chains:\n  - {name: nl}\n", []string{"spec.yaml:8:6: chain nl: exit is missing"}},
 		{"preset unknown list", nodes + "presets:\n  domestic: ru\n", []string{"spec.yaml:8:13: presets: no list ru"}},

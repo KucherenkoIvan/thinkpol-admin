@@ -56,6 +56,9 @@ type Order struct {
 	Transports []string
 	// Fallback come after Transports; a device's member can't put them first.
 	Fallback []string
+	// ByExitInterface are those that the dialing server sends out by its
+	// server.egress.interface; one that is off keeps its place here.
+	ByExitInterface []string
 }
 
 type Chain struct {
@@ -227,6 +230,8 @@ type rawOrder struct {
 	Between    []scalar `yaml:"between"`
 	Transports []scalar `yaml:"transports"`
 	Fallback   []scalar `yaml:"fallback"`
+
+	ByExitInterface []scalar `yaml:"by_exit_interface"`
 }
 
 func (o *rawOrder) UnmarshalYAML(node ast.Node) error {
@@ -1083,7 +1088,45 @@ func (c *checker) orders(s *Spec, raw []rawOrder, byName map[string]int) {
 		if len(ro.Transports) == 0 {
 			c.errorf(ro.pos, "links: transports is missing: the ones to use, in this order")
 		}
+		c.byExitInterface(s, links[i], &o, ro.ByExitInterface)
 		s.Orders = append(s.Orders, o)
+	}
+}
+
+func (c *checker) byExitInterface(s *Spec, l Link, o *Order, raw []scalar) {
+	from, dialed := s.Nodes[l.From], s.Nodes[l.To]
+	for _, v := range raw {
+		name, ok := c.value(v)
+		if !ok {
+			continue
+		}
+		at := slices.IndexFunc(dialed.Endpoints, func(a Address) bool { return a.Transport == name })
+		switch {
+		case from.Kind != netmap.NodeServer:
+			c.errorf(v.pos, "links: %s dials, and only a server has an exit interface", from.Name)
+		case at < 0:
+			c.errorf(v.pos, "links: %s has no %s endpoint", dialed.Name, name)
+		case name != linksettings.UDP && name != linksettings.Reality:
+			c.errorf(v.pos, "links: %s can't leave by the exit interface: only udp and reality can", name)
+		case slices.Contains(o.ByExitInterface, name):
+			c.errorf(v.pos, "links: %s is there twice", name)
+		case name == linksettings.UDP && linkMTU(from, dialed) == 0:
+			c.errorf(v.pos, "links: udp by the exit interface needs link_mtu on %s: the interface's MTU, plus 20 if %s's address is IPv4", from.Name, dialed.Name)
+		default:
+			o.ByExitInterface = append(o.ByExitInterface, name)
+		}
+	}
+	// The server tells its packets by address, protocol and port alone, and which
+	// protocol another transport takes isn't known here.
+	for _, a := range dialed.Endpoints {
+		if !slices.Contains(o.ByExitInterface, a.Transport) {
+			continue
+		}
+		for _, b := range dialed.Endpoints {
+			if b.Transport != a.Transport && b.AddrPort == a.AddrPort && b.Transport != linksettings.UDP && b.Transport != linksettings.Reality {
+				c.errorf(raw[0].pos, "links: %s leaves by the exit interface and %s doesn't, both to %s", a.Transport, b.Transport, a.AddrPort)
+			}
+		}
 	}
 }
 
