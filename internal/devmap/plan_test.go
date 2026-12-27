@@ -873,8 +873,8 @@ paths:
 	}
 }
 
-// Relaying is explicit: a server inside a path needs relay: true, and its
-// section then carries the role with its routes; a server only at paths'
+// Relaying is explicit: a node inside a path needs relay: true, and its
+// section then has the switch on and its routes; a node only at paths'
 // ends has neither.
 func TestRelayIsExplicit(t *testing.T) {
 	spec := `nodes:
