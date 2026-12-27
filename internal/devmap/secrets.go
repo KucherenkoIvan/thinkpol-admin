@@ -170,6 +170,8 @@ type BuildOptions struct {
 	Force bool
 	// AllowCutOff builds a map that cuts nodes off from the network.
 	AllowCutOff bool
+	// Lookup nil: the system's DNS.
+	Lookup Lookup
 }
 
 type Built struct {
@@ -184,6 +186,8 @@ type Built struct {
 	// Removed are the last map's nodes that aren't in the spec any more, CutOff
 	// those that need this map by hand (AllowCutOff).
 	Removed, CutOff []string
+	// Unresolved are STUN servers and Nostr relays the map doesn't have: they have no address.
+	Unresolved []string
 }
 
 // BuildFile builds the space's next map and writes it with its secrets. The
@@ -220,6 +224,9 @@ func BuildFile(s *Spec, k Keys, o BuildOptions) (Built, error) {
 		}
 	}
 
+	if b.Unresolved, err = s.resolveOutside(o.Lookup); err != nil {
+		return Built{}, err
+	}
 	env, err := Build(s, k, b.Version, secrets)
 	if err != nil {
 		return Built{}, err

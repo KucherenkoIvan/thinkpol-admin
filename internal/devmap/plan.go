@@ -168,6 +168,7 @@ func Plan(s *Spec, k Keys, version uint64, secrets *Secrets) (netmap.Contents, N
 	if err := p.addLinkSecrets(); err != nil {
 		return netmap.Contents{}, nil, err
 	}
+	p.addOutside()
 	if err := p.addPlaces(); err != nil {
 		return netmap.Contents{}, nil, err
 	}
