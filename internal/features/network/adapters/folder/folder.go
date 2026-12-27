@@ -33,15 +33,15 @@ import (
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/links"
 )
 
-// saved keeps what the folder has no place for.
-type saved interface {
+// store keeps what the folder has no place for.
+type store interface {
 	Get(ctx context.Context, tx ddd.Transaction) (domain.Saved, error)
 	Save(ctx context.Context, tx ddd.Transaction, s domain.Saved) error
 }
 
 type Folder struct {
 	dir   string
-	saved saved
+	saved store
 	links links.Space
 
 	mu   sync.Mutex
@@ -68,7 +68,7 @@ type reading struct {
 }
 
 // New reads the folder once, to say at once what is missing.
-func New(dir string, saved saved, thinkpol localapiv1.LocalServiceClient) (*Folder, error) {
+func New(dir string, saved store, thinkpol localapiv1.LocalServiceClient) (*Folder, error) {
 	f := &Folder{dir: dir, saved: saved}
 	f.links = links.Space{KeysDir: f.path("keys"), Map: f.path("map.bin"), Spec: f.path("spec.yaml"), Thinkpol: thinkpol}
 	_, err := f.read()

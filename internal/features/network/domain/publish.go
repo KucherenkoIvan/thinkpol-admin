@@ -45,7 +45,7 @@ func (s *Space) Unsent(h Health, now time.Time) bool {
 	return known && build < s.state.Maps[0].Last && !s.OnItsWay(h, now)
 }
 
-// onItsWay lasts until every machine that is known has the last map, a minute at
+// OnItsWay lasts until every machine that is known has the last map, a minute at
 // most.
 func (s *Space) OnItsWay(h Health, now time.Time) bool {
 	if now.Sub(h.Sent) > SpreadTime {
@@ -64,29 +64,29 @@ func (s *Space) OnItsWay(h Health, now time.Time) bool {
 func (s *Space) CheckPublish(h Health, now time.Time, anyway bool) error {
 	switch {
 	case h.Problem != "":
-		return refuse(h.Problem)
+		return Refuse(h.Problem)
 	case h.Self == "":
-		return refuse("this machine isn't connected")
+		return Refuse("this machine isn't connected")
 	case s.OnItsWay(h, now):
-		return refuse("a map is on its way")
+		return Refuse("a map is on its way")
 	case s.Unsent(h, now):
 		return nil
 	case s.CantBuild() != "":
-		return refuse(s.CantBuild())
+		return Refuse(s.CantBuild())
 	case len(s.Changes()) == 0:
-		return refuse("nothing to publish")
+		return Refuse("nothing to publish")
 	case s.state.Draft.Node(h.Self) == nil:
-		return refuse("this machine would leave the space")
+		return Refuse("this machine would leave the space")
 	}
 	var names []string
 	for _, c := range s.state.Ahead.CutOff {
 		if c.ID == h.Self {
-			return refuse("this machine would be cut off")
+			return Refuse("this machine would be cut off")
 		}
 		names = append(names, s.state.Draft.Node(c.ID).Name)
 	}
 	if len(names) > 0 && !anyway {
-		return refuse("it would cut off " + strings.Join(names, ", "))
+		return Refuse("it would cut off " + strings.Join(names, ", "))
 	}
 	return nil
 }

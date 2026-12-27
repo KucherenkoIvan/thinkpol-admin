@@ -98,7 +98,7 @@ internal/
 ui/                          the page: React, TypeScript, Vite, React Flow
 ```
 
-The rules are in `features/network/domain`: a network is one value, an edit makes the next one or refuses with a reason. The page draws what it is given and asks.
+The rules are in `features/network/domain`: a network is one value, an edit makes the next one or refuses with a reason. What the page draws is made of it in `application/usecases/edit`; the page draws what it is given and asks.
 
 All colours, fonts, borders and line widths are variables in `ui/src/look.css`.
 

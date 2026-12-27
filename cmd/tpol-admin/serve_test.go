@@ -604,7 +604,7 @@ func TestADeviceJoinsOnTheCanvas(t *testing.T) {
 		t.Fatal(err)
 	}
 	until(t, next, func(v edit.View) bool { return device(v, "n1").Code == code })
-	if _, body := b.act(`{"do":"approve","on":"n1","to":"000 000"}`); !strings.Contains(body, "shows another code") {
+	if code, body := b.act(`{"do":"approve","on":"n1","to":"000 000"}`); code != http.StatusBadRequest || !strings.Contains(body, "shows another code") {
 		t.Error(body)
 	}
 	b.ok(h.say(`{"do":"rename","on":"<relay-home>","to":"home"}`))

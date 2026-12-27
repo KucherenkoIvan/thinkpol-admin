@@ -22,7 +22,7 @@ func (s *Space) Move(id NodeID, to Position) error {
 func (s *Space) Arrange(positions map[NodeID]Position) error {
 	for _, to := range positions {
 		if math.Abs(to.X) > maxDistance || math.Abs(to.Y) > maxDistance {
-			return refuse("too far")
+			return Refuse("too far")
 		}
 	}
 	maps.Copy(s.state.Positions, positions)

@@ -141,7 +141,7 @@ func (s *Space) Changes() []Change {
 	if s.state.Ahead.Unseen {
 		all = append(all, Change{ID: "spec:", Sign: "·", Words: words("spec.yaml", "other settings"), takeBack: func(n *Network) error {
 			if s.state.Ahead.Seen == "" {
-				return refuse("take it back in the file")
+				return Refuse("take it back in the file")
 			}
 			n.Source = s.state.Ahead.Seen
 			return nil
@@ -151,9 +151,8 @@ func (s *Space) Changes() []Change {
 }
 
 // Title says what a map changed.
-func Title(was, now Network) string { return title(changes(was, now)) }
-
-func title(changes []Change) string {
+func Title(was, now Network) string {
+	changes := changes(was, now)
 	if len(changes) == 0 {
 		return "other settings"
 	}
@@ -170,7 +169,7 @@ func title(changes []Change) string {
 // Edit makes the next draft; the one before is what Undo goes back to.
 func (s *Space) Edit(edit Edit) error {
 	if s.state.Broken != "" {
-		return refuse(s.state.Broken)
+		return Refuse(s.state.Broken)
 	}
 	next, err := s.state.Draft.with(edit)
 	if err != nil {
@@ -200,7 +199,7 @@ func (s *Space) Redo() error { return s.step(&s.state.Future, &s.state.Past) }
 
 func (s *Space) step(from, to *[]Network) error {
 	if s.state.Broken != "" {
-		return refuse(s.state.Broken)
+		return Refuse(s.state.Broken)
 	}
 	if len(*from) == 0 {
 		return nil // the key was pressed once more

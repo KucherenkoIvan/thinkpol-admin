@@ -55,17 +55,16 @@ func ends(n domain.Network, p domain.Pair) (domain.Node, domain.Node) {
 }
 
 func order(n domain.Network, p domain.Pair) (names []string, linked bool) {
-	for _, l := range n.Links {
-		if l.Pair == p {
-			for _, t := range l.Transports {
-				if !t.Off {
-					names = append(names, t.Name)
-				}
-			}
-			return names, true
+	l := n.Link(p)
+	if l == nil {
+		return nil, false
+	}
+	for _, t := range l.Transports {
+		if !t.Off {
+			names = append(names, t.Name)
 		}
 	}
-	return nil, false
+	return names, true
 }
 
 // wanted is order in want. A new link there doesn't name the transports that the
@@ -75,9 +74,7 @@ func wanted(is, want domain.Network, p domain.Pair) []string {
 	should, _ := order(want, p)
 	var named, unnamed []string
 	for _, name := range now {
-		if slices.ContainsFunc(want.Links, func(l domain.Link) bool {
-			return l.Pair == p && slices.ContainsFunc(l.Transports, func(t domain.Transport) bool { return t.Name == name })
-		}) {
+		if l := want.Link(p); l != nil && slices.ContainsFunc(l.Transports, func(t domain.Transport) bool { return t.Name == name }) {
 			named = append(named, name)
 		} else {
 			unnamed = append(unnamed, name)

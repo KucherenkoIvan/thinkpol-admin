@@ -150,7 +150,7 @@ func changes(old, now Network) []Change {
 		}
 		takeBack := func(n *Network) error {
 			if was != "" && n.Node(was) == nil {
-				return refuse(name(was) + " is removed")
+				return Refuse(name(was) + " is removed")
 			}
 			n.Node(o.ID).Exit = was
 			return nil
@@ -181,7 +181,7 @@ func changes(old, now Network) []Change {
 		}
 		takeBack := func(n *Network) error {
 			if n.Node(s.ID) == nil {
-				return refuse(s.Name + " is removed")
+				return Refuse(s.Name + " is removed")
 			}
 			n.setSites(s.ID, was)
 			return nil

@@ -78,7 +78,7 @@ type NodeView struct {
 	CutOff   bool          `json:"cutOff"`
 	Has      int           `json:"has"`      // the version of its map, 0 if that is unknown
 	UpToDate bool          `json:"upToDate"` // with the newest one, even while it is going out
-	// domain.Network and Overlay are what the card says in each layer.
+	// Network and Overlay are what the card says in each layer.
 	Network    string        `json:"network"`
 	Overlay    string        `json:"overlay"`
 	Hostname   string        `json:"hostname"`

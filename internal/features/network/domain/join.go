@@ -43,14 +43,14 @@ func (s *Space) Waiting(id NodeID) (device, server Node, err error) {
 			return *d, *s.state.Draft.Node(l.Other(id)), nil
 		}
 	}
-	return *d, server, refuse("no link to a server")
+	return *d, server, Refuse("no link to a server")
 }
 
 // Ends are the open invites whose device an edit takes away or leaves without its
 // link: nobody would see them any more.
 func (s *Space) Ends(edit Edit) ([]Invite, error) {
 	if s.state.Broken != "" {
-		return nil, refuse(s.state.Broken)
+		return nil, Refuse(s.state.Broken)
 	}
 	next, err := s.state.Draft.with(edit)
 	if err != nil {
@@ -87,7 +87,7 @@ func (s *Space) Invited(device, server NodeID, invite Invite) error {
 // map and into the spec, so both have to call its servers the same.
 func (s *Space) NameInMap(server NodeID) (string, error) {
 	if s.state.Broken != "" {
-		return "", refuse(s.state.Broken)
+		return "", Refuse(s.state.Broken)
 	}
 	now, live := s.state.Draft.Node(server), s.Live().Node(server)
 	if now == nil {

@@ -37,7 +37,7 @@ func (s *Space) Pull(layer Layer, from, to NodeID) error {
 	}
 	says, edit := s.pull(layer, from, to)
 	if edit == nil {
-		return refuse(says)
+		return Refuse(says)
 	}
 	return s.Edit(edit)
 }
