@@ -77,7 +77,7 @@ func Links(s *Spec) ([]Link, error) {
 					l = Link{From: l.To, To: l.From}
 				}
 				links = append(links, l)
-				if s.Nodes[l.From].Kind == netmap.NodeDevice && slices.Contains(s.orderOf(l).all(), linksettings.P2P) {
+				if slices.Contains(s.orderOf(l).all(), linksettings.P2P) {
 					continue
 				}
 				errs = append(errs, &Error{File: s.File, Pos: p.Hops[k], Msg: fmt.Sprintf(
