@@ -24,14 +24,16 @@ type SpaceSnapshot struct {
 
 // Saved is what the folder has no place for.
 type Saved struct {
-	// Draft is with the devices that wait to join.
+	// Draft is with the nodes that aren't in the space yet.
 	Draft        Network
 	Past, Future []Network // the drafts Undo and Redo go to, the nearest last
 	// Positions stay when a node goes, for when it comes back. They are no part
 	// of a change, and undo leaves them alone.
 	Positions map[NodeID]Position
-	// Added counts the devices added here, to name the next.
+	// Added counts the nodes added here, to name the next.
 	Added int
+	// Machines stay when their node goes, as Positions do.
+	Machines map[NodeID]Machine
 }
 
 // Folder is what the space's folder says.
@@ -91,6 +93,9 @@ func RestoreSpace(state SpaceSnapshot, now time.Time) *Space {
 	if s.state.Positions == nil {
 		s.state.Positions = map[NodeID]Position{}
 	}
+	if s.state.Machines = maps.Clone(state.Machines); s.state.Machines == nil {
+		s.state.Machines = map[NodeID]Machine{}
+	}
 	if s.state.Draft.Settle(state.Places, s.state.Positions, now) {
 		s.state.Past, s.state.Future = nil, nil // they don't have the device
 	}
@@ -100,7 +105,7 @@ func RestoreSpace(state SpaceSnapshot, now time.Time) *Space {
 // Snapshot is a copy. The networks in it are shared: no edit changes one in place.
 func (s *Space) Snapshot() SpaceSnapshot {
 	state := s.state
-	state.Positions = maps.Clone(state.Positions)
+	state.Positions, state.Machines = maps.Clone(state.Positions), maps.Clone(state.Machines)
 	state.Past, state.Future = slices.Clone(state.Past), slices.Clone(state.Future)
 	return state
 }
@@ -216,7 +221,7 @@ func (s *Space) Restore(version int) error {
 	return s.Edit(s.goBack(m.Network))
 }
 
-// goBack leaves the devices that wait to join: they are in no map.
+// goBack leaves the nodes that aren't in the space yet: they are in no map.
 func (s *Space) goBack(to Network) Edit {
 	return edit(func(n *Network) { *n = to.WithWaiting(s.state.Draft) })
 }

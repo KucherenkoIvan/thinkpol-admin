@@ -3,6 +3,7 @@
 package ports
 
 import (
+	"cmp"
 	"context"
 	"net/netip"
 
@@ -72,6 +73,68 @@ type LiveMap interface {
 	// Codes are the join codes of the machines that ask to join, by the places they ask for:
 	// sealed is what they left at the servers.
 	Codes(sealed map[string][]byte) (map[string]string, error)
+}
+
+// SpaceFiles are what a machine that is set up needs of the space. Nothing in them is secret.
+type SpaceFiles interface {
+	// Trust is the space's public file.
+	Trust() ([]byte, error)
+	// LastMap is as it was sent to the nodes.
+	LastMap() (sealed []byte, version uint64, err error)
+	// NodeOf is the id in a node's public file.
+	NodeOf(public []byte) (domain.NodeID, error)
+	// AddPublic keeps the public file of a node under its name.
+	AddPublic(name string, public []byte) error
+	// CanRun is an error where thinkpol doesn't run these switches together.
+	CanRun(switches domain.Switches) error
+}
+
+// Shell runs commands on other machines, as the admin's own ssh does.
+type Shell interface {
+	// Addresses are those that the admin's computer has a name for.
+	Addresses() []string
+	// Run returns what the command printed. It fails with a ShellError.
+	Run(ctx context.Context, address string, command Command) (string, error)
+	// Accept takes in the key of a machine that wasn't known, if it is still that one.
+	Accept(ctx context.Context, address, fingerprint string) error
+}
+
+type Command struct {
+	Script string   // for sh, never put together from anything
+	Args   []string // $1 and on in it
+	Input  []byte
+}
+
+// ShellError is why a command didn't end well.
+type ShellError struct {
+	Kind ShellErrorKind
+	// Says is one line: a new key's fingerprint, or what ssh or the command said.
+	Says string
+}
+
+func (e *ShellError) Error() string { return cmp.Or(e.Says, string(e.Kind)) }
+
+type ShellErrorKind string
+
+const (
+	NewHostKey     ShellErrorKind = "it isn't known yet"
+	ChangedHostKey ShellErrorKind = "its host key has changed"
+	NoKeyThere     ShellErrorKind = "it doesn't know your ssh key"
+	NotReached     ShellErrorKind = "not reached"
+	CommandFailed  ShellErrorKind = "the command failed"
+)
+
+// Builds are the thinkpol binaries for other machines.
+type Builds interface {
+	Thinkpol(arch string) ([]byte, error)
+}
+
+// Outside is what this computer sees of a machine, as any other would.
+type Outside interface {
+	// Reached says whether anything answers at a port, a refusal too.
+	Reached(ctx context.Context, at netip.AddrPort) bool
+	// AnswersAs fails unless a visitor would take it for the site.
+	AnswersAs(ctx context.Context, at netip.AddrPort, site string) error
 }
 
 type EventProducer interface {

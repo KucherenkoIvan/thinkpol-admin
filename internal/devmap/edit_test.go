@@ -172,6 +172,18 @@ func TestAnEditChangesOnlyItsLines(t *testing.T) {
 		}, `
 -  endpoints: ["udp://${ADDR}:4500", 'reality://${ADDR}:443'] # both
 +  endpoints: [udp://192.0.2.11:4500, reality://192.0.2.11:443, "udp://${ADDR}:4500", 'reality://${ADDR}:443'] # both`},
+		"a node": {func(s *Spec) (*Spec, error) {
+			return s.AddNode("new", netmap.Switches{Ingress: true, Egress: true}, Listening{
+				[]Address{{Transport: "reality", AddrPort: ap("[2001:db8::7]:443")}}, ap("[2001:db8::80]:443"), "www.example.net",
+			})
+		}, `
++- name: new
++  tunnel: false
++  endpoints: ["reality://[2001:db8::7]:443"]
++  reality: {target: "[2001:db8::80]:443", server_names: [www.example.net]}`},
+		"a node on the LAN": {func(s *Spec) (*Spec, error) { return s.AddNode("new", netmap.Switches{LAN: true}, Listening{}) }, `
++- name: new
++  tunnel: false`},
 		"a server copied back": {func(s *Spec) (*Spec, error) {
 			without, err := s.Remove("server-1")
 			if err != nil {
@@ -195,6 +207,38 @@ func TestAnEditChangesOnlyItsLines(t *testing.T) {
 		} else if got := diff(s.Source, out.Source); got != strings.TrimPrefix(test.want, "\n") {
 			t.Errorf("%s:\n%s", name, got)
 		}
+	}
+}
+
+func TestTheSwitchesOfANodeThatWasAdded(t *testing.T) {
+	s := editFixture(t)
+	at := Listening{[]Address{{Transport: "reality", AddrPort: ap("[2001:db8::7]:443")}}, ap("[2001:db8::80]:443"), "www.example.net"}
+	begun, err := s.AddNode("new", netmap.Switches{Relay: true}, Listening{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := begun.Source
+	for _, step := range []struct{ on, off string }{
+		{"ingress", ""}, {"egress", "relay"}, {"relay", "ingress"}, {"", "egress"},
+	} {
+		n := begun.Nodes[len(begun.Nodes)-1]
+		now := n.Switches
+		for _, o := range []struct {
+			name string
+			is   *bool
+		}{{"ingress", &now.Ingress}, {"relay", &now.Relay}, {"egress", &now.Egress}} {
+			*o.is = *o.is && o.name != step.off || o.name == step.on
+		}
+		if begun, err = begun.SetSwitches("new", now, at); err != nil {
+			t.Fatalf("%+v: %v", step, err)
+		}
+		n = begun.Nodes[len(begun.Nodes)-1]
+		if n.Switches != now || (len(n.Endpoints) > 0) != now.Ingress || strings.Contains(begun.Source[strings.Index(begun.Source, "name: new"):], "2001:db8::80") != now.Ingress {
+			t.Errorf("%+v: %+v\n%s", step, n, begun.Source)
+		}
+	}
+	if begun.Source != text {
+		t.Error(diff(text, begun.Source))
 	}
 }
 

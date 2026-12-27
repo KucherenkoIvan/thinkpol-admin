@@ -2,11 +2,12 @@ package folder
 
 import (
 	"errors"
-	"fmt"
 	"maps"
 	"net/netip"
 	"reflect"
 	"slices"
+
+	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
 
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/devmap"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
@@ -126,8 +127,12 @@ func (s *source) setNodes(want domain.Network, before []source) error {
 			continue
 		}
 		i := slices.IndexFunc(before, func(b source) bool { return b.name(o.ID) != "" })
-		if i < 0 {
-			return fmt.Errorf("%s is in no map", o.Name)
+		if i < 0 { // a machine that was just set up
+			if err := s.take(s.AddNode(o.Name, netmap.Switches(o.Switches), listening(o))); err != nil {
+				return err
+			}
+			s.ids[o.Name] = o.ID
+			continue
 		}
 		name := before[i].name(o.ID)
 		if err := s.take(s.CopyNode(before[i].Spec, name)); err != nil {
@@ -140,18 +145,28 @@ func (s *source) setNodes(want domain.Network, before []source) error {
 	}
 	for _, o := range want.Nodes {
 		now := s.network().Node(o.ID)
+		if now.ToAllow() != o.ToAllow() {
+			if err := s.take(s.SetSwitches(o.Name, netmap.Switches(o.ToAllow()), listening(o))); err != nil {
+				return err
+			}
+			now = s.network().Node(o.ID)
+		}
 		if slices.Equal(now.Endpoints, o.Endpoints) {
 			continue
 		}
-		var endpoints []devmap.Address
-		for _, e := range o.Endpoints {
-			endpoints = append(endpoints, devmap.Address{Transport: e.Transport, AddrPort: netip.AddrPortFrom(e.Addr, e.Port)})
-		}
-		if err := s.take(s.SetEndpoints(o.Name, endpoints)); err != nil {
+		if err := s.take(s.SetEndpoints(o.Name, listening(o).Endpoints)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func listening(o domain.Node) devmap.Listening {
+	l := devmap.Listening{Target: o.Target, ServerName: o.Camouflage}
+	for _, e := range o.Endpoints {
+		l.Endpoints = append(l.Endpoints, devmap.Address{Transport: e.Transport, AddrPort: netip.AddrPortFrom(e.Addr, e.Port)})
+	}
+	return l
 }
 
 // rename gives the nodes their names; two that swap them need a third one.
@@ -280,7 +295,7 @@ func (s *source) check(want domain.Network) error {
 		n.Nodes = slices.Clone(n.Nodes)
 		for i := range n.Nodes {
 			o := &n.Nodes[i]
-			*o = domain.Node{ID: o.ID, Name: o.Name, ClosedOff: o.ClosedOff, Endpoints: o.Endpoints, ExitNode: o.ExitNode}
+			*o = domain.Node{ID: o.ID, Name: o.Name, ClosedOff: o.ClosedOff, Switches: o.ToAllow(), Endpoints: o.Endpoints, ExitNode: o.ExitNode}
 		}
 	}
 	otherLink := func(l domain.Link) bool {

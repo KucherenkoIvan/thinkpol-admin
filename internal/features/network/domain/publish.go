@@ -99,6 +99,8 @@ func (s *Space) CheckPublish(h Health, now time.Time, anyway bool) error {
 // Published forgets the drafts before.
 func (s *Space) Published() error {
 	s.state.Past, s.state.Future = nil, nil
+	s.state.Machines = s.Live().machinesOf(s.state.Machines)
 	s.changed()
+	s.PushEvent(NewMapPublishedEvent())
 	return nil
 }

@@ -9,7 +9,7 @@ import type { View } from './api.gen'
 import { Canvas } from './Canvas'
 import { type Desk, type Hands, HandsContext, isPair, keep } from './desk'
 import { CARD, type Places, type Point } from './drawing'
-import { Alarm, Menu, type MenuAt, Panel, showLayer, Tools, TopBar, toPublish } from './Panels'
+import { Alarm, type Kind, Menu, type MenuAt, Panel, showLayer, Tools, TopBar, toPublish } from './Panels'
 import { Windows } from './Windows'
 
 const clean: Desk = { layer: 'network', selected: '', windows: [], panel: '', renaming: '' }
@@ -107,11 +107,15 @@ function App() {
   }, [act, change, desk.layer, desk.selected])
 
   const { screenToFlowPosition } = useReactFlow()
-  const add = async (at?: Point) => {
+  const add = async (kind: Kind, at?: Point) => {
     const spot = at && screenToFlowPosition(at)
     const place = spot && { x: spot.x - CARD.width / 2, y: spot.y - CARD.height / 2 }
-    const id = await act({ do: 'add', place })
-    if (id) change(() => ({ selected: id, renaming: id, windows: [], panel: '' }))
+    const id = await act({ do: kind === 'node' ? 'add-machine' : 'add', place })
+    if (id) change(() => ({ selected: id, renaming: kind === 'device' ? id : '', windows: [], panel: '' }))
+    if (id && kind === 'node') {
+      change((desk) => showLayer(desk, 'network'))
+      hands.open('node', id)
+    }
   }
   const closeMenu = useCallback(() => setMenu(undefined), [])
 

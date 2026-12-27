@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -17,6 +18,9 @@ import (
 	"github.com/KucherenkoIvan/go-kernel/ddd"
 	kernelsqlite "github.com/KucherenkoIvan/go-kernel/sqlite"
 
+	"github.com/KucherenkoIvan/thinkpol-vpn/keyfile"
+
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/devmap"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/example"
 	sqliteadapter "github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/adapters/sqlite"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/ports"
@@ -671,5 +675,77 @@ func TestARenameMovesThePublicFileOnly(t *testing.T) {
 	err := edit.NewCommands(o.db, o, o, nil, nobody{}).Act(t.Context(), domain.Do(domain.Rename(nas, "old")))
 	if code, _ := ddd.DomainErrorCode(err); code != "key_taken" || reason(err) != "keys/old.pub is another machine's" {
 		t.Errorf("%s, %s", code, reason(err))
+	}
+}
+
+// A machine that was set up is a node like those that the admin wrote.
+func TestAMachineInTheSpec(t *testing.T) {
+	o := newAdmin(t, example.Spec)
+	setUp := func(name string, on domain.Switches) domain.NodeID {
+		t.Helper()
+		var bare domain.NodeID
+		o.do(edit.AddMachine(nil, &bare))
+		o.do(domain.Do(domain.Rename(bare, name)))
+		before := o.text()
+		o.do(domain.SetMachine(bare, func(m *domain.Machine) error {
+			m.Picked, m.Address, m.Site, m.Target = on, netip.MustParseAddr("2001:db8::5"), "www.example.net", netip.MustParseAddrPort("[2001:db8::80]:443")
+			return nil
+		}))
+		if o.text() != before {
+			t.Errorf("a machine that isn't set up is in the spec\n%s", o.text())
+		}
+		k := keyfile.NewNodeKeys()
+		dir := t.TempDir()
+		if err := devmap.WriteNodePublic(dir, name, devmap.NodePublic{ID: k.ID, Map: k.Map.Public(), WireGuard: k.WireGuard.Public()}); err != nil {
+			t.Fatal(err)
+		}
+		file, err := os.ReadFile(filepath.Join(dir, keyfile.NodePublicFile(name)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, err := o.NodeOf(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 2 { // again is the same
+			if err := o.AddPublic(name, file); err != nil {
+				t.Fatal(err)
+			}
+		}
+		o.do(domain.SetUp(bare, id, on))
+		o.wantBuildable(name)
+		return id
+	}
+	hidden := setUp("hidden", domain.Switches{Relay: true})
+	o.wantLines("+ hidden server")
+	server := setUp("server", domain.Switches{Ingress: true, Relay: true, Egress: true})
+	setUp("home", domain.Switches{LAN: true})
+	if err := o.AddPublic("server", []byte(o.file("keys/relay.pub"))); err == nil {
+		t.Error("another machine's keys went into a file that is taken")
+	}
+
+	laptop := o.id("laptop")
+	o.do(func(s *domain.Space) error { return s.Pull(domain.Physical, laptop, server) })
+	o.wantBuildable("a link")
+	if err := o.try(domain.Do(domain.SwitchOff(server, "ingress"))); err == nil || reason(err) != "devices are still linked to server" {
+		t.Errorf("ingress off: %v", reason(err))
+	}
+	for _, name := range []domain.Switch{"relay", "egress"} {
+		o.do(domain.Do(domain.SwitchOff(server, name)))
+		o.wantBuildable(string(name) + " off")
+	}
+	if err := o.try(domain.Do(domain.SwitchOff(hidden, "relay"))); err == nil || reason(err) != "one has to stay on" {
+		t.Errorf("the last switch: %v", reason(err))
+	}
+	for off, want := range map[domain.Switch]string{
+		"ingress": "devices are still linked to relay", "relay": "devices still talk through relay", "egress": "traffic still goes out through relay",
+	} {
+		if err := o.try(domain.Do(domain.SwitchOff(o.id("relay"), off))); err == nil || reason(err) != want {
+			t.Errorf("%s off: %s", off, reason(err))
+		}
+	}
+	for len(o.get().Snapshot().Past) > 0 {
+		o.do((*domain.Space).Undo)
+		o.wantBuildable("undone")
 	}
 }

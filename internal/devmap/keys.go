@@ -224,6 +224,10 @@ func readKeyFile(path string, private bool, layout keyfile.File) (keyFields, err
 	if err != nil {
 		return nil, err
 	}
+	return parseKeyFile(path, data, layout)
+}
+
+func parseKeyFile(path string, data []byte, layout keyfile.File) (keyFields, error) {
 	var f keyFields
 	if err := yaml.UnmarshalWithOptions(data, &f); err != nil {
 		return nil, decodeError(path, err)
@@ -405,7 +409,16 @@ func parseNodeID(path string, f keyFields) (netmap.NodeID, error) {
 }
 
 func ReadNodePublic(path string) (NodePublic, error) {
-	f, err := readKeyFile(path, false, keyfile.NodePublic())
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return NodePublic{}, err
+	}
+	return ParseNodePublic(path, data)
+}
+
+// ParseNodePublic takes a public file's text; path is for its errors.
+func ParseNodePublic(path string, data []byte) (NodePublic, error) {
+	f, err := parseKeyFile(path, data, keyfile.NodePublic())
 	if err != nil {
 		return NodePublic{}, err
 	}

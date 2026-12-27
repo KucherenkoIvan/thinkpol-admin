@@ -2,9 +2,12 @@ package devmap
 
 import (
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 
+	"github.com/KucherenkoIvan/thinkpol-vpn/keyfile"
+	"github.com/KucherenkoIvan/thinkpol-vpn/linksettings"
 	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
 )
 
@@ -234,6 +237,90 @@ func (s *Spec) CopyNode(from *Spec, name string) (*Spec, error) {
 		}
 	}
 	return with.edit(func(t *specText) { t.insert(len(s.Nodes), lines, "nodes") })
+}
+
+// Listening is where a node with ingress is reached, and the site that its reality
+// endpoints look like.
+type Listening struct {
+	Endpoints  []Address
+	Target     netip.AddrPort
+	ServerName string
+}
+
+// fields are as the spec has them; quoted, since an IPv6 address has brackets.
+func (l Listening) fields() (names, values []string) {
+	var endpoints []string
+	reality := false
+	for _, a := range l.Endpoints {
+		endpoints = append(endpoints, `"`+a.String()+`"`)
+		reality = reality || a.Transport == linksettings.Reality
+	}
+	if endpoints != nil {
+		names, values = []string{"endpoints"}, []string{"[" + strings.Join(endpoints, ", ") + "]"}
+	}
+	if reality {
+		names = append(names, "reality")
+		values = append(values, fmt.Sprintf(`{target: "%s", server_names: [%s]}`, l.Target, l.ServerName))
+	}
+	return names, values
+}
+
+// AddNode adds one that isn't linked to anything yet.
+func (s *Spec) AddNode(name string, on netmap.Switches, l Listening) (*Spec, error) {
+	if err := keyfile.CheckName(name); err != nil {
+		return nil, err
+	}
+	item := []string{"name: " + name}
+	if !on.LAN {
+		item = append(item, "lan: false")
+	}
+	if !on.Tunnel {
+		item = append(item, "tunnel: false")
+	}
+	fields, values := l.fields()
+	for i, field := range fields {
+		item = append(item, field+": "+values[i])
+	}
+	for _, o := range granted(on) {
+		if o.on {
+			item = append(item, o.field+": true")
+		}
+	}
+	return s.edit(func(t *specText) { t.insert(len(s.Nodes), item, "nodes") })
+}
+
+type grantedSwitch struct {
+	field string
+	on    bool
+}
+
+func granted(s netmap.Switches) []grantedSwitch {
+	return []grantedSwitch{{"ingress", s.Ingress}, {"relay", s.Relay}, {"egress", s.Egress}}
+}
+
+// SetSwitches changes ingress, relay and egress; a node listens where it has ingress.
+func (s *Spec) SetSwitches(name string, now netmap.Switches, l Listening) (*Spec, error) {
+	node := s.node(name)
+	n := s.Nodes[node]
+	return s.edit(func(t *specText) {
+		for i, was := range granted(n.Switches) {
+			if o := granted(now)[i]; o.on && !was.on {
+				t.put(o.field, "true", "nodes", node)
+			} else if was.on && !o.on {
+				t.remove("nodes", node, o.field)
+			}
+		}
+		if n.Ingress && !now.Ingress {
+			for _, field := range []string{"endpoints", "reality", "listen"} {
+				t.drop(field, "nodes", node)
+			}
+		} else if now.Ingress && !n.Ingress && len(n.Endpoints) == 0 {
+			fields, values := l.fields()
+			for i, field := range fields {
+				t.put(field, values[i], "nodes", node)
+			}
+		}
+	})
 }
 
 // SetEndpoints sets those of the transports known here; the others stay where they are.

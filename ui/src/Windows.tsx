@@ -4,7 +4,8 @@ import { getSamples } from './api'
 import type { LinkView, NodeView, Samples, View } from './api.gen'
 import { cx, type Desk, ends, isPair, known, nameOf, type OpenWindow, useHands } from './desk'
 import { CARD, freeSpot, type Places } from './drawing'
-import { Age, Field, Icon, left } from './parts'
+import { MachineWindow } from './Machine'
+import { Age, Copy, Field, Icon, left, Section, Switch } from './parts'
 
 type WindowProps = { window: OpenWindow; view: View; desk: Desk }
 
@@ -31,7 +32,7 @@ export function Windows({ view, desk, places }: { view: View; desk: Desk; places
 
 type FrameProps = WindowProps & { places: RefObject<Places>; taken: Map<number, DOMRect>; children: ReactNode }
 
-function Frame({ window: { key, kind, on, tab }, view, places, taken, children }: FrameProps) {
+function Frame({ window: { key, kind, on, tab }, view, desk: { layer }, places, taken, children }: FrameProps) {
   const { act, change } = useHands()
   const flow = useReactFlow()
   const frame = useRef<HTMLElement>(null)
@@ -60,6 +61,17 @@ function Frame({ window: { key, kind, on, tab }, view, places, taken, children }
     return () => void taken.delete(key)
   }, [flow, key, on, places, taken])
 
+  // One that grows stays in the room.
+  useLayoutEffect(() => {
+    const element = frame.current!
+    const grown = new ResizeObserver(() => {
+      const lowest = Math.max(0, element.parentElement!.clientHeight - element.offsetHeight)
+      setAt((now) => (now.y > lowest ? { ...now, y: lowest } : now))
+    })
+    grown.observe(element)
+    return () => grown.disconnect()
+  }, [])
+
   const drag = (event: PointerEvent<HTMLElement>) => {
     if (event.button || (event.target as Element).closest('input, button')) return
     const bar = event.currentTarget
@@ -78,6 +90,11 @@ function Frame({ window: { key, kind, on, tab }, view, places, taken, children }
   const link = view.links.find((l) => l.id === on)
   const title = link ? `${nameOf(view, link.from)} – ${nameOf(view, link.to)}` : kind === 'sites' ? `Sites through ${node?.name}` : node!.name
   const links = kind === 'sites' ? [] : known(view, on)
+  const machine = kind === 'node' && layer === 'network' ? view.machines.find((m) => m.node === on) : undefined
+  const remove = () => {
+    void act({ do: link ? 'unlink' : 'remove', on })
+    change(() => ({ selected: '' }))
+  }
   const live = links.length > 0
   const show = (next: OpenWindow['tab']) =>
     change(({ windows }) => ({ windows: windows.map((w) => (w.key === key ? { ...w, tab: next } : w)) }))
@@ -110,16 +127,11 @@ function Frame({ window: { key, kind, on, tab }, view, places, taken, children }
         </div>
       )}
       <div className={live ? 'page' : undefined} role={live ? 'tabpanel' : undefined}>
-        {live && tab === 'health' ? <Health view={view} on={on} links={links} /> : children}
-        {kind !== 'sites' && !(live && tab === 'health') && (
+        {live && tab === 'health' ? <Health view={view} on={on} links={links} /> : !machine?.bare && children}
+        {!(live && tab === 'health') && machine && <MachineWindow machine={machine} cancel={remove} />}
+        {kind !== 'sites' && !(live && tab === 'health') && !machine && (
           <footer>
-            <button
-              className="button remove"
-              onClick={() => {
-                void act({ do: link ? 'unlink' : 'remove', on })
-                change(() => ({ selected: '' }))
-              }}
-            >
+            <button className="button remove" onClick={remove}>
               Remove
             </button>
           </footer>
@@ -133,13 +145,6 @@ export const Close = ({ close }: { close: () => void }) => (
   <button className="small" aria-label="Close" onClick={close}>
     ×
   </button>
-)
-
-const Section = ({ title, children }: { title?: string; children: ReactNode }) => (
-  <div className="section">
-    {title && <h4>{title}</h4>}
-    {children}
-  </div>
 )
 
 function NodeWindow({ view, desk, window: { on } }: WindowProps) {
@@ -207,7 +212,6 @@ function NodeOnNetwork({ view, node }: { view: View; node: NodeView }) {
 
 function Invite({ node, linked }: { node: NodeView; linked: boolean }) {
   const { act } = useHands()
-  const [copied, setCopied] = useState(false)
   if (!linked)
     return (
       <Section>
@@ -227,12 +231,7 @@ function Invite({ node, linked }: { node: NodeView; linked: boolean }) {
     )
   return (
     <Section>
-      <div className="copy">
-        <output className="field mono">{node.inviteUrl}</output>
-        <button className="button" onClick={() => navigator.clipboard.writeText(node.inviteUrl).then(() => setCopied(true))}>
-          {copied ? 'Copied' : 'Copy'}
-        </button>
-      </div>
+      <Copy text={node.inviteUrl} />
       <div className="row">
         <span className="mono">{left(node.expires)}</span>
         <span className="mono">works once</span>
@@ -322,10 +321,6 @@ function NodeOnOverlay({ view, node }: { view: View; node: NodeView }) {
     </>
   )
 }
-
-const Switch = ({ label, on, changed, press }: { label: string; on: boolean; changed: boolean; press: () => void }) => (
-  <button className={cx('switch', changed && 'changed')} role="switch" aria-label={label} aria-checked={on} onClick={press} />
-)
 
 function LinkWindow({ view, window: { on } }: WindowProps) {
   const { act } = useHands()

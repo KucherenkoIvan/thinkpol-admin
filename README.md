@@ -9,22 +9,24 @@ bin/tpol-admin serve ~/my-space
 
 The folder is the one the commands below work in: `spec.yaml`, `keys/`, `map.bin`, with a map built. `serve` prints a link, and on macOS opens it in the browser. The link works once; for another browser, restart the program. Run it on one of the space's devices with thinkpol running: new maps go out through it. Without that everything but Publish and joining works.
 
-`make play` opens an example of five nodes in a temporary folder, with a stand-in for thinkpol. Nothing real is touched.
+`make play` opens an example of five nodes in a temporary folder, with stand-ins for thinkpol, `ssh` and the machines it reaches. Nothing real is touched.
 
 | Flag | |
 |---|---|
 | `-no-open` | only print the link |
 | `-socket <path>` | thinkpol's local API, if it isn't in the usual place |
+| `-ssh-config <file>` | settings for `ssh` instead of your own |
 
 ## On the canvas
 
 - **Network** shows what is connected to what, **Overlay** where traffic goes. Pull a line from a card's square to another card: in Network it links a node to a server, in Overlay it sends a device's traffic out through a server or lets two devices talk. A server is a node that runs closed off, a device is any other.
 - Press a card or a link for its settings and its health. Health is what the thinkpol on this machine knows: its own links, and which map it and the servers it reaches run. Right-click a card to rename or remove it.
+- **Node** sets a machine up over SSH: a Linux with systemd and a public address, x86-64 or arm64, that your own `ssh` reaches as root, or with a `sudo` that asks for no password. Say what it is to do and press Set up; Publish brings it its first map. Cut off half way, it goes on where it was, and Set up repairs a node the same way. Its keys are made there and stay there; none of yours goes to it.
 - A new device joins by a join link: send it, compare the join code, press Approve. That puts out a map with only this device added.
 - Everything else waits as a list of changes under **Publish**, with who has to reconnect and who would be cut off. Each line can be taken back. Publish builds the next map and gives it to thinkpol. An earlier map can be restored from the list of maps.
 - Undo and Redo work until a map is published or a join link is made. They survive a restart.
 
-An edit is written into `spec.yaml` at once, and only the lines it is about: comments, order and what the canvas doesn't show stay. A device given another exit node keeps its link to the old one, which the spec then says with `chains:`. The spec may be edited by hand as well, also while the app runs; the canvas follows, and Undo starts anew. A server is added by hand. Cards' places and the history are in `tpol-admin.db` beside the spec.
+An edit is written into `spec.yaml` at once, and only the lines it is about: comments, order and what the canvas doesn't show stay. A device given another exit node keeps its link to the old one, which the spec then says with `chains:`. The spec may be edited by hand as well, also while the app runs; the canvas follows, and Undo starts anew. Cards' places, the history and what the app knows of the machines it set up are in `tpol-admin.db` beside the spec, the host keys you accepted in `known_hosts`.
 
 | Key | |
 |---|---|
@@ -82,7 +84,7 @@ The secrets live in memory and end with the process. The database file is readab
 
 Go, Node and `golangci-lint` (`make tools`).
 
-`make dev` is `make play` with the page from Vite, reloading as you edit. While either runs, typing `down relay`, `up`, `off` or `join <join link>` makes that happen to the example (`internal/example/play`). Requests still go through the Go server and its session. `make test-page` does what an admin would, in the installed Chrome against the real program. `make help` lists the rest. Go work needs no build of the page.
+`make dev` is `make play` with the page from Vite, reloading as you edit. While either runs, typing `down relay`, `up`, `off`, `join <join link>` or `machine rented cut service install` makes that happen to the example (`internal/example/play`). Requests still go through the Go server and its session. `make test-page` does what an admin would, in the installed Chrome against the real program. `make help` lists the rest. Go work needs no build of the page.
 
 ## Layout
 
@@ -94,11 +96,11 @@ internal/
   devmap/                    the map builder: spec, keys, link secrets
   links/                     join links: make, list, approve, decline
   example/                   a space to try the app on, for `make play` and the tests
-  features/network/          domain, ports, use-cases, adapters (folder, thinkpol, sqlite, rest)
+  features/network/          domain, ports, use-cases, adapters (folder, thinkpol, sqlite, rest, ssh, builds, outside)
 ui/                          the page: React, TypeScript, Vite, React Flow
 ```
 
-The rules are in `features/network/domain`: a network is one value, an edit makes the next one or refuses with a reason. What the page draws is made of it in `application/usecases/edit`; the page draws what it is given and asks.
+The rules are in `features/network/domain`: a network is one value, an edit makes the next one or refuses with a reason. Setting a machine up is a list of steps in `application/usecases/setup`; each asks whether it is done before it does anything. What the page draws is made of it in `application/usecases/edit`; the page draws what it is given and asks.
 
 All colours, fonts, borders and line widths are variables in `ui/src/look.css`.
 

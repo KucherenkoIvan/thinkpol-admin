@@ -4,6 +4,7 @@ package network
 
 import (
 	"context"
+	"path/filepath"
 
 	"github.com/KucherenkoIvan/go-kernel/events"
 	kernelsqlite "github.com/KucherenkoIvan/go-kernel/sqlite"
@@ -12,11 +13,15 @@ import (
 
 	localapiv1 "github.com/KucherenkoIvan/thinkpol-vpn/proto/gen/thinkpol/localapi/v1"
 
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/adapters/builds"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/adapters/folder"
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/adapters/outside"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/adapters/rest"
 	sqliteadapter "github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/adapters/sqlite"
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/adapters/ssh"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/adapters/thinkpol"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/edit"
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/setup"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
 )
 
@@ -26,11 +31,14 @@ type Feature struct {
 	folder   *folder.Folder
 	machines *thinkpol.Machines
 	commands *edit.Commands
+	setups   *setup.Commands
+	shell    *ssh.Shell
 }
 
 // New wires port → adapter, then use-cases, then transport. It fails when dir is
 // no space's folder.
-func New(dir string, db *kernelsqlite.Client, pub *events.ChannelPublisher, api localapiv1.LocalServiceClient) (*Feature, error) {
+// sshConfig is a file for ssh to use instead of the admin's own settings, or empty.
+func New(dir, sshConfig string, db *kernelsqlite.Client, pub *events.ChannelPublisher, api localapiv1.LocalServiceClient) (*Feature, error) {
 	spaces, err := folder.New(dir, sqliteadapter.New(db), api)
 	if err != nil {
 		return nil, err
@@ -39,9 +47,12 @@ func New(dir string, db *kernelsqlite.Client, pub *events.ChannelPublisher, api 
 	pub.Subscribe(events.Handler{Name: "changes", Events: []string{domain.SpaceChangedEventName}, Handle: changes.Handle})
 	machines := thinkpol.New(api, spaces, changes.Tell)
 	commands := edit.NewCommands(db, spaces, spaces, machines, pub)
+	shell := ssh.New(sshConfig, filepath.Join(dir, "known_hosts"))
+	setups := setup.NewCommands(spaces, commands, shell, spaces, builds.Builds{}, outside.Outside{}, changes.Tell)
+	pub.Subscribe(events.Handler{Name: "setup", Events: []string{domain.MapPublishedEventName}, Handle: setups.Published})
 	return &Feature{
-		handlers: rest.NewHandlers(commands, edit.NewQueries(spaces, machines), changes),
-		changes:  changes, folder: spaces, machines: machines, commands: commands,
+		handlers: rest.NewHandlers(commands, edit.NewQueries(spaces, machines), setups, setup.NewQueries(spaces, setups), changes),
+		changes:  changes, folder: spaces, machines: machines, commands: commands, setups: setups, shell: shell,
 	}, nil
 }
 
@@ -54,5 +65,9 @@ func (f *Feature) Run(ctx context.Context) error {
 	all.Go(func() error { return f.changes.Run(ctx) })
 	all.Go(func() error { return f.folder.Watch(ctx, f.commands.Refresh) })
 	all.Go(func() error { return f.machines.Run(ctx) })
+	all.Go(func() error {
+		defer f.shell.Close()
+		return f.setups.Run(ctx)
+	})
 	return all.Wait()
 }

@@ -1,17 +1,16 @@
-package edit
+package ports
 
 import (
 	"errors"
 
-	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/ports"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
 )
 
-// meant is what a port's error means to the admin.
-func meant(err error) error {
-	var refused *ports.RefusedError
-	var taken *ports.KeyTakenError
-	var failed *ports.FailedError
+// Meant is what a port's error means to the admin.
+func Meant(err error) error {
+	var refused *RefusedError
+	var taken *KeyTakenError
+	var failed *FailedError
 	switch {
 	case errors.As(err, &refused):
 		return domain.Refuse(refused.Reason)

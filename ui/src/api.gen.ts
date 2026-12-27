@@ -24,6 +24,45 @@ export type View = {
   maps: MapSummary[]
   canUndo: boolean
   canRedo: boolean
+  machines: MachineView[]
+}
+
+export type MachineView = {
+  node: string
+  ssh: string
+  stage: string
+  says: string
+  card: string
+  system: string
+  drops: boolean
+  bare: boolean
+  switches: SwitchView[]
+  asks: boolean
+  address: string
+  port: string
+  site: string
+  portCheck: CheckView
+  siteCheck: CheckView
+  steps: StepView[]
+  canSetUp: boolean
+  allows: string[]
+}
+
+export type SwitchView = {
+  name: string
+  on: boolean
+  cant: string
+}
+
+export type CheckView = {
+  state: string
+  says: string
+}
+
+export type StepView = {
+  name: string
+  state: string
+  says: string
 }
 
 export type Alarm = {

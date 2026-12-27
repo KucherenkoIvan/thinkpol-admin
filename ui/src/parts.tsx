@@ -1,4 +1,4 @@
-import { type InputHTMLAttributes, useEffect, useState } from 'react'
+import { type InputHTMLAttributes, type ReactNode, useEffect, useState } from 'react'
 import { cx, useHands } from './desk'
 import type { Action } from './api'
 
@@ -24,6 +24,8 @@ const marks = {
   ok: 'm4.8 8.2 2.2 2.2 4.2-4.6',
   coming: 'M8 1.6A6.4 6.4 0 0 1 14.4 8',
   broken: 'M8 4v5M8 11v1.4',
+  doubtful: 'M8 4v5M8 11v1.4',
+  off: '',
 }
 
 export const Mark = ({ of }: { of: keyof typeof marks }) => (
@@ -32,6 +34,31 @@ export const Mark = ({ of }: { of: keyof typeof marks }) => (
     <path d={marks[of]} />
   </svg>
 )
+
+export const Section = ({ title, children }: { title?: string; children: ReactNode }) => (
+  <div className="section">
+    {title && <h4>{title}</h4>}
+    {children}
+  </div>
+)
+
+type SwitchProps = { label: string; on: boolean; changed?: boolean; disabled?: boolean; press: () => void }
+
+export const Switch = ({ label, on, changed, disabled, press }: SwitchProps) => (
+  <button className={cx('switch', changed && 'changed')} role="switch" aria-label={label} aria-checked={on} disabled={disabled} onClick={press} />
+)
+
+export function Copy({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <div className="copy">
+      <output className="field mono">{text}</output>
+      <button className="button" onClick={() => navigator.clipboard.writeText(text).then(() => setCopied(true))}>
+        {copied ? 'Copied' : 'Copy'}
+      </button>
+    </div>
+  )
+}
 
 const HOUR = 3_600_000
 

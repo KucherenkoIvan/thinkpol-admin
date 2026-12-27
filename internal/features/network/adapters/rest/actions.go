@@ -35,7 +35,22 @@ func (h *Handlers) do(ctx context.Context, r ActionRequest) (added domain.NodeID
 	switch r.Do {
 	case "pull":
 		return "", h.act.Pull(ctx, domain.Layer(r.Layer), node, domain.NodeID(r.To))
+	case "connect":
+		return "", h.setups.Connect(ctx, node, r.To)
+	case "accept-key":
+		return "", h.setups.Accept(ctx, node, r.To)
+	case "switch":
+		return "", h.setups.Switch(ctx, node, domain.Switch(r.To))
+	case "machine-address":
+		return "", h.setups.Set(ctx, node, domain.SetMachineAddress(r.To))
+	case "machine-port":
+		return "", h.setups.Set(ctx, node, domain.SetMachinePort(r.To))
+	case "machine-site":
+		return "", h.setups.Set(ctx, node, domain.SetSite(r.To))
+	case "set-up":
+		return "", h.setups.SetUp(ctx, node)
 	case "remove":
+		h.setups.Forget(ctx, node)
 		return "", h.act.Cut(ctx, domain.Remove(node))
 	case "unlink":
 		return "", h.act.Cut(ctx, domain.Unlink(domain.ParsePair(r.On)))
@@ -87,7 +102,8 @@ func (r ActionRequest) action(added *domain.NodeID) (domain.Action, bool) {
 			version, _ := strconv.Atoi(r.On)
 			return s.Restore(version)
 		},
-		"add": edit.Add(at, added),
+		"add":         edit.Add(at, added),
+		"add-machine": edit.AddMachine(at, added),
 	}
 	if at != nil {
 		actions["move"] = func(s *domain.Space) error { return s.Move(node, *at) }

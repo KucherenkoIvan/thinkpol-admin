@@ -59,4 +59,5 @@ async function get<T>(path: string): Promise<T | undefined> {
 }
 
 export const getPulls = (layer: string, from: string) => get<Pull[]>(`pulls/${layer}/${from}`)
+export const getAddresses = () => get<string[]>('addresses')
 export const getSamples = (link: string) => get<Samples>(`samples/${link}`)
