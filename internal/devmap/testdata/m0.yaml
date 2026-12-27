@@ -1,4 +1,4 @@
-# Two devices behind one server, over IPv4 and IPv6: a copy of thinkpol-vpn's lab/maps/m0.yaml.
+# Two devices behind one server, over IPv4 and IPv6: thinkpol-vpn's lab/maps/m0.yaml in the space's own networks.
 
 nodes:
   - name: server-1

@@ -29,8 +29,7 @@ type Spec struct {
 	// Source is the text, Vars the ${NAME}s it was read with.
 	Source string
 	Vars   map[string]string
-	// IPv4Network is 100.64.0.0/10 unless the spec narrows it. IPv6Network is
-	// invalid when the spec leaves it to the space's keys.
+	// Both are invalid when the spec leaves them to the space's own.
 	IPv4Network netip.Prefix
 	IPv6Network netip.Prefix
 	// SpaceName makes the zones of the overlay names devices resolve
@@ -471,7 +470,7 @@ func (c *checker) value(s scalar) (string, bool) {
 }
 
 func (c *checker) spec(raw *rawSpec) *Spec {
-	s := &Spec{File: c.file, IPv4Network: netmap.CGNAT}
+	s := &Spec{File: c.file}
 	if v := raw.Space.IPv4; v.set() {
 		if text, ok := c.value(v); ok {
 			p, err := netip.ParsePrefix(text)
@@ -814,6 +813,8 @@ func (c *checker) nodeIPv4(s *Spec, label string, v scalar, ipv4s map[netip.Addr
 	switch {
 	case err != nil || !a.Is4():
 		c.errorf(v.pos, "%s: ipv4 %q is not an IPv4 address", label, text)
+	case !s.IPv4Network.IsValid():
+		c.errorf(v.pos, "%s: a fixed ipv4 needs the space's ipv4 network in the spec", label)
 	case !s.IPv4Network.Contains(a) || a == s.IPv4Network.Addr():
 		c.errorf(v.pos, "%s: ipv4 %v is not a host address in %v", label, a, s.IPv4Network)
 	case ipv4s[a] != "":

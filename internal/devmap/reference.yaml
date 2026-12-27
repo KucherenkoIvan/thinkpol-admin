@@ -17,7 +17,9 @@ space:                        # optional
   # <node>.<space>.tpol.internal. Without it the map holds no names. Only
   # devices' sections hold names.
   name: home
-  # The overlay IPv4 network: 100.64.0.0/10 or a network inside it.
+  # The overlay IPv4 network: 100.64.0.0/10 or a network inside it. Without it,
+  # the space's own random /24, which `tpol-admin space keygen` prints: room for
+  # 254 nodes.
   ipv4: 100.64.0.0/10
   # The overlay IPv6 network: a ULA /48 (inside fd00::/8). Without it, the
   # random /48 `tpol-admin space keygen` made (in space.key) is used.
@@ -51,7 +53,7 @@ nodes:
                               # (no endpoints, no listen: it dials)
     # Overlay addresses: optional. Nodes without one keep the last map's, or
     # get the lowest free host address of the network, in the order listed.
-    # A fixed ipv6 needs space.ipv6.
+    # A fixed one needs the space's network above.
     ipv4: 100.64.0.1
     ipv6: fd12:3456:789a::1
     # Endpoints: where other nodes dial this one, transport://ip:port. IP

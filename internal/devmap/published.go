@@ -250,11 +250,17 @@ func (p *Published) Approve(pl *Place, d Device, wireGuard netmap.WireGuardKey, 
 	return pub, unreachable, nil
 }
 
-// Write builds and writes the next map (BuildFile). It replaces no secrets.
+// Write builds and writes the next map (BuildFile), unless that would cut nodes
+// off. It replaces no secrets.
 func (p *Published) Write() (version uint64, env []byte, err error) {
 	version = max(uint64(max(p.secrets.now.Unix(), 1)), p.Version()+1)
 	if env, err = Build(p.Spec, p.keys, version, p.secrets); err != nil {
 		return 0, nil, err
+	}
+	if p.secrets.last != nil {
+		if cut := p.secrets.last.cutOff(p.secrets.next, p.keys.order(p.Spec)); len(cut) > 0 {
+			return 0, nil, cutOffError(cut)
+		}
 	}
 	p.secrets.published = newPublished(p.Spec, p.keys, version)
 	return version, env, p.secrets.write(p.path, p.out, env)

@@ -28,8 +28,8 @@ func runSpaceKeygen(fs *flag.FlagSet, args []string, stdout, _ io.Writer) error 
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(stdout, "space %v, IPv6 %v\n  %s  signing key (private)\n  %s  public keys, for every node\n  %s  recovery key (private): move it offline, nothing here needs it\n",
-		k.ID, k.IPv6Network, filepath.Join(*dir, devmap.SpaceKeyFile), filepath.Join(*dir, devmap.TrustFile), filepath.Join(*recoveryDir, devmap.RecoveryKeyFile))
+	_, err = fmt.Fprintf(stdout, "space %v, IPv4 %v, IPv6 %v\n  %s  signing key (private)\n  %s  public keys, for every node\n  %s  recovery key (private): move it offline, nothing here needs it\n",
+		k.ID, devmap.IPv4Network(k.ID), k.IPv6Network, filepath.Join(*dir, devmap.SpaceKeyFile), filepath.Join(*dir, devmap.TrustFile), filepath.Join(*recoveryDir, devmap.RecoveryKeyFile))
 	return err
 }
 

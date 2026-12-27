@@ -41,7 +41,7 @@ func TestWhichLinksReconnect(t *testing.T) {
 			if err != nil || len(ahead.Reconnect) != tt.want {
 				t.Errorf("%d reconnect, want %d; %v", len(ahead.Reconnect), tt.want, err)
 			}
-			if ahead.IPv4[b.f.keys.Nodes["s1"].ID].String() != "100.64.0.1" {
+			if ahead.IPv4[b.f.keys.Nodes["s1"].ID].String() != "100.106.230.1" {
 				t.Errorf("%v", ahead.IPv4)
 			}
 			if string(b.file()) != string(file) {

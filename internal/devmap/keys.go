@@ -77,6 +77,17 @@ func NewSpaceKeys(random io.Reader) (SpaceKeys, error) {
 	return k, nil
 }
 
+// IPv4Network is the space's own /24, used unless a spec names a network. It
+// follows from the id, which is random. Never 100.100.100.0/24: another VPN has its
+// DNS server there.
+func IPv4Network(id netmap.SpaceID) netip.Prefix {
+	a := [4]byte{100, 64 | id[0]&63, id[1], 0}
+	if a == [4]byte{100, 100, 100, 0} {
+		a[2]++
+	}
+	return netip.PrefixFrom(netip.AddrFrom4(a), 24)
+}
+
 func orCryptoRand(r io.Reader) io.Reader {
 	if r == nil {
 		return rand.Reader

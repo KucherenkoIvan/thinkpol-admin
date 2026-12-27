@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -76,6 +77,20 @@ func TestGeneratedValuesAreRandom(t *testing.T) {
 	}
 	if !netmap.IsOverlayIPv6(a.IPv6Network) {
 		t.Fatalf("IPv6 network %v", a.IPv6Network)
+	}
+}
+
+func TestASpacesOwnIPv4Network(t *testing.T) {
+	seen := map[netip.Prefix]bool{}
+	for i := range 1 << 16 {
+		p := IPv4Network(netmap.SpaceID{byte(i >> 8), byte(i), 9})
+		if !netmap.IsOverlayIPv4(p) || p.Bits() != 24 || p.Contains(netip.MustParseAddr("100.100.100.100")) {
+			t.Fatalf("%x: %v", i, p)
+		}
+		seen[p] = true
+	}
+	if len(seen) != 1<<14-1 {
+		t.Errorf("%d networks", len(seen))
 	}
 }
 
