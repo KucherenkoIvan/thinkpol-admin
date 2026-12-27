@@ -105,6 +105,7 @@ const edgeTypes = { wire: Wire }
 function cardData(view: View, node: NodeView, desk: Desk, pulling: Pulling | null): CardData {
   const { layer, selected, renaming } = desk
   const gone = node.state === 'gone'
+  const machine = view.machines.find((m) => m.node === node.id)
   const link =
     layer === 'network' && selected && !isPair(selected)
       ? view.links.find((l) => l.state !== 'gone' && [l.from, l.to].includes(selected) && [l.from, l.to].includes(node.id))
@@ -131,8 +132,8 @@ function cardData(view: View, node: NodeView, desk: Desk, pulling: Pulling | nul
   }
   return {
     node: { ...node, x: 0, y: 0 }, // its place is the canvas's business
-    says: node[layer],
-    look: cx(node.closedOff && 'closed-off', node.state, look),
+    says: machine?.card || node[layer],
+    look: cx(node.closedOff && 'closed-off', node.state, ['stopped', 'refused', 'no-key'].includes(machine?.stage ?? '') && 'broken', look),
     chip,
     chipLook,
     version,

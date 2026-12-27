@@ -193,14 +193,16 @@ function Maps({ view }: { view: View }) {
   )
 }
 
-type ToolsProps = { view: View; add: (at?: Point) => void }
+export type Kind = 'device' | 'node'
+type ToolsProps = { view: View; add: (kind: Kind, at?: Point) => void }
 
 export function Tools({ view, add }: ToolsProps) {
   const { act } = useHands()
   return (
     <div className="tools">
       <div className="palette">
-        <Adder add={add} />
+        <Adder add={(at) => add('device', at)} icon="laptop" label="Device" />
+        <Adder add={(at) => add('node', at)} icon="server" label="Node" />
       </div>
       <button className="button square" aria-label="Undo" disabled={!view.canUndo} onClick={() => act({ do: 'undo' })}>
         <Icon name="undo" />
@@ -215,8 +217,8 @@ export function Tools({ view, add }: ToolsProps) {
   )
 }
 
-// Adder adds a device where it is dropped, or in the next free place when pressed.
-function Adder({ add }: Pick<ToolsProps, 'add'>) {
+// Adder adds one where it is dropped, or in the next free place when pressed.
+function Adder({ add, icon, label }: { add: (at?: Point) => void; icon: string; label: string }) {
   const [at, setAt] = useState<Point>()
   const start = useRef<Point | null>(null)
   const dragged = useRef(false)
@@ -244,12 +246,12 @@ function Adder({ add }: Pick<ToolsProps, 'add'>) {
         }}
         onClick={(event) => (!event.detail || !dragged.current) && add()} // no detail: a key
       >
-        <Icon name="laptop" />
-        Device
+        <Icon name={icon} />
+        {label}
       </button>
       {at && (
         <div className="tag" style={{ left: at.x + 12, top: at.y + 12 }}>
-          device
+          {label.toLowerCase()}
         </div>
       )}
     </>

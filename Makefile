@@ -5,6 +5,8 @@ BIN := ui/node_modules/.bin
 VITE := http://127.0.0.1:5173
 ARCHCHECK := github.com/KucherenkoIvan/go-kernel/archcheck/cmd/archcheck@v0.2.0
 
+THINKPOL := github.com/KucherenkoIvan/thinkpol-vpn
+
 PLAY := go run ./internal/example/play bin/tpol-admin # the app on a new example space, in a temporary folder
 
 .PHONY: help play dev build test test-page lint fmt types tools
@@ -28,6 +30,11 @@ dev: ui/node_modules ## the same with the page hot-reloading from Vite
 build: ui/node_modules ## the page and the binary with it, into bin/
 	cd ui && npm run build
 	CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o bin/tpol-admin ./cmd/tpol-admin
+	$(MAKE) bin/thinkpol-linux-amd64 bin/thinkpol-linux-arm64
+
+bin/thinkpol-linux-%: go.mod go.sum ## the thinkpol for the machines it sets up, of the version that go.mod names
+	cd "$$(go list -m -f '{{.Dir}}' $(THINKPOL))" && GOOS=linux GOARCH=$* CGO_ENABLED=0 go build -trimpath \
+		-ldflags "-s -w -X main.version=$$(go list -m -f '{{.Version}}' $(THINKPOL))" -o "$(CURDIR)/$@" ./cmd/thinkpol
 
 test: ## all tests
 	go test ./...

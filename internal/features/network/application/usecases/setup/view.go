@@ -99,7 +99,7 @@ func (q *Queries) view(canvas domain.CanvasReadModel, m domain.Machine, node dom
 	v := MachineView{
 		Node: node.ID, SSH: m.SSH, Stage: j.stage, Says: j.says, System: j.found.system, Bare: node.Bare, Switches: []SwitchView{},
 		Asks: m.Picked.Ingress, Port: strconv.Itoa(int(m.Port)), Site: m.Site, PortCheck: j.port, SiteCheck: j.site,
-		Steps: slices.Concat([]StepView{}, j.steps), Allows: slices.Concat([]domain.Switch{}, m.TooMuch(node.ID, live, canvas.Draft).Names()),
+		Steps: append([]StepView{}, j.steps...), Allows: append([]domain.Switch{}, m.TooMuch(node.ID, live, canvas.Draft).Names()...),
 	}
 	if m.Address.IsValid() {
 		v.Address = m.Address.String()

@@ -37,7 +37,7 @@ type found struct {
 const lookScript = `say() { printf '%s %s\n' "$1" "$2"; }
 say system "$(uname -s)"
 say arch "$(uname -m)"
-say name "$(sed -n 's/^PRETTY_NAME=//p' /etc/os-release 2>/dev/null | tr -d '"')"
+say name "$(sed -n 's/^NAME=//p; s/^VERSION_ID=//p' /etc/os-release 2>/dev/null | tr -d '"' | tr '\n' ' ')"
 if [ -d /run/systemd/system ]; then say systemd yes; fi
 ip -o addr show scope global 2>/dev/null | while read -r _ _ _ address _; do say address "${address%/*}"; done
 if command -v nft >/dev/null; then
@@ -73,7 +73,7 @@ func (c *Commands) look(ctx context.Context, id domain.NodeID) bool {
 	}
 	f.addresses = slices.DeleteFunc(f.addresses, func(a netip.Addr) bool { return !public(a) })
 	slices.SortStableFunc(f.addresses, func(a, b netip.Addr) int { return a.BitLen() - b.BitLen() })
-	f.system, f.drops = line(is["name"]+" "+is["arch"]), is["drops"] == "yes"
+	f.system, f.drops = line(strings.ReplaceAll(is["name"], " GNU/Linux", "")+" "+strings.ReplaceAll(is["arch"], "_", "-")), is["drops"] == "yes"
 	refused := ""
 	switch trust, err := c.files.Trust(); {
 	case err != nil:

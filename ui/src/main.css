@@ -365,6 +365,21 @@ main {
   content: '';
 }
 
+.card.broken {
+  --edge: var(--broken);
+  background: var(--broken-tint);
+  --ring-width: var(--ring);
+}
+
+.card.broken .says {
+  color: var(--broken);
+  font-weight: 700;
+}
+
+.card.broken.closed-off .picture {
+  background: var(--broken);
+}
+
 .card.gone {
   --around: 0 0 transparent;
   outline: 1px dashed var(--new);
@@ -731,6 +746,11 @@ main {
   color: var(--new);
 }
 
+.row .field.port {
+  width: 64px;
+}
+
+.row .field.broken,
 .row .field[aria-invalid='true'] {
   color: var(--broken);
 }
@@ -752,6 +772,14 @@ main {
 
 .switch[aria-checked='true']::after {
   content: '✔';
+}
+
+.switch:disabled {
+  background: none;
+}
+
+.row.cant {
+  color: var(--ink-off);
 }
 
 .switch.changed {
@@ -953,6 +981,44 @@ button.row:hover .mono {
   margin-right: auto;
 }
 
+.section > p {
+  margin: 0;
+}
+
+.section > p + p {
+  margin-top: 6px;
+}
+
+.whole {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.below {
+  margin: -3px 23px 5px 0;
+  text-align: right;
+}
+
+.row.below {
+  justify-content: flex-end;
+  min-height: 18px;
+}
+
+.meter {
+  display: flex;
+  gap: 2px;
+  height: 20px;
+  margin: 9px 11px;
+  padding: 3px;
+  background: var(--paper);
+  box-shadow: var(--sunk);
+}
+
+.meter i {
+  width: 9px;
+  background: var(--chosen);
+}
+
 .chart {
   display: block;
   width: 100%;
@@ -1100,6 +1166,14 @@ button.row:hover .mono {
 .mark.broken circle {
   fill: var(--broken);
   stroke: var(--broken);
+}
+
+.mark.doubtful path {
+  stroke: var(--ink);
+}
+
+.mark.off circle {
+  stroke-dasharray: 2 2;
 }
 
 .mark.coming {
