@@ -750,7 +750,7 @@ func TestAP2PLinkBetweenDevices(t *testing.T) {
 	for name, test := range map[string]struct{ spec, want string }{
 		"no way without it": {strings.Replace(twoDevices, "  - [a, relay, b]\n", "", 1), "b and a find a p2p link"},
 		"no link":           {strings.Replace(twoDevices, "links:\n  - {between: [a, b], transports: [p2p]}\n", "", 1), "neither a nor b has endpoints"},
-		"through a device":  {strings.Replace(twoDevices, "  - [a, b]\n", "  - [a, b]\n  - [a, b, relay]\n", 1), "b"},
+		"through a device":  {strings.Replace(twoDevices, "  - [a, b]\n", "  - [a, b]\n  - [a, b, relay]\n", 1), "b is a device and can't relay"},
 	} {
 		if _, err := ParseSpec("spec.yaml", []byte(test.spec), nil); err != nil {
 			if !strings.Contains(err.Error(), test.want) {
