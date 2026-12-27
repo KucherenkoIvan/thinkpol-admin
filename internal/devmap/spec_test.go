@@ -125,6 +125,9 @@ func TestSpecErrorsNameTheirLocation(t *testing.T) {
 		{"preset unknown list", nodes + "presets:\n  domestic: ru\n", []string{"spec.yaml:8:13: presets: no list ru"}},
 		{"preset unknown chain", nodes + "presets:\n  chain: nl\n", []string{"spec.yaml:8:10: presets: no chain nl"}},
 		{"chain name invalid", nodes + "chains:\n  - {name: NL, exit: s}\n", []string{`spec.yaml:8:12: chain name "NL"`}},
+		{"stun neither on nor off", nodes + "space:\n  stun: maybe\n", []string{`spec.yaml:8:9: space stun is "maybe"`}},
+		{"stun servers without a port", nodes + "space:\n  stun: [stun.example.net, 'stun.example.net:0', ':3478', 'wss://example.net', '[2001:db8::1]:3478']\n", []string{"spec.yaml:8:10: space stun:", "spec.yaml:8:28: space stun:", "spec.yaml:8:50: space stun:", "spec.yaml:8:59: space stun:", "spec.yaml:8:80: space stun:"}},
+		{"nostr relays that are none", nodes + "space:\n  nostr:\n    - ws://relay.example.net\n    - relay.example.net\n    - wss://[2001:db8::1]\n    - wss://example.net\n    - wss://example.net\n", []string{"spec.yaml:9:7: space nostr:", "spec.yaml:10:7: space nostr:", "spec.yaml:11:7: space nostr:", "spec.yaml:13:7: space nostr: wss://example.net is listed twice"}},
 		{"several errors at once", "nodes:\n  - name: a\n    kind: phone\n  - name: b\n", []string{"spec.yaml:3:11: a: kind", "spec.yaml:4:5: b: kind is missing"}},
 	}
 	for _, tt := range tests {

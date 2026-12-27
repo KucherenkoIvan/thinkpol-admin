@@ -111,6 +111,15 @@ func DescribeSection(w io.Writer, s netmap.Section, names Names) error {
 	if len(s.Presets.Exits) > 0 {
 		p.line(0, "exits to pick from: %s", strings.Join(s.Presets.Exits, ", "))
 	}
+	if len(s.Outside.STUN)+len(s.Outside.Relays) > 0 {
+		p.line(0, "help from outside the space:")
+	}
+	for _, a := range s.Outside.STUN {
+		p.line(1, "- stun: %v", a)
+	}
+	for _, r := range s.Outside.Relays {
+		p.line(1, "- nostr: %s at %v", r.URL, r.Address)
+	}
 	return p.err
 }
 

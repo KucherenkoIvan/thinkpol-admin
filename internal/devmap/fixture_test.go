@@ -1,6 +1,7 @@
 package devmap
 
 import (
+	"context"
 	"math/rand/v2"
 	"net/netip"
 	"os"
@@ -29,6 +30,9 @@ func newFixture(t *testing.T, file string, data []byte, vars map[string]string) 
 	if err := ReadLists(s, testList); err != nil {
 		t.Fatal(err)
 	}
+	if missing := s.resolveOutside(testLookup); missing != nil {
+		t.Fatalf("no address: %v", missing)
+	}
 	random := rand.NewChaCha8([32]byte{1})
 	space, err := NewSpaceKeys(random)
 	if err != nil {
@@ -45,6 +49,12 @@ func newFixture(t *testing.T, file string, data []byte, vars map[string]string) 
 		f.keys.Nodes[n.Name] = public(k)
 	}
 	return f
+}
+
+// testLookup knows every name.
+func testLookup(_ context.Context, host string) ([]netip.Addr, error) {
+	last := byte(len(host))
+	return []netip.Addr{netip.AddrFrom4([4]byte{203, 0, 113, last + 100}), netip.AddrFrom4([4]byte{203, 0, 113, last})}, nil
 }
 
 func readFile(t *testing.T, path string) []byte {

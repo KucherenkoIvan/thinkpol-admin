@@ -114,6 +114,9 @@ routes:
     next hops:
       - 9690eaa1b21dbf34 (server-4)
 blobs: none
+help from outside the space:
+  - stun: 203.0.113.16:3478
+  - nostr: wss://relay.example.net at 203.0.113.17:443
 
 # section of server-3
 node: 982fe5e68ec4fe9d (server-3)
@@ -210,6 +213,9 @@ chains:
   - spare: exit 9690eaa1b21dbf34 (server-4)
 presets: domestic "ru", chain "nl"
 exits to pick from: nl
+help from outside the space:
+  - stun: 203.0.113.16:3478
+  - nostr: wss://relay.example.net at 203.0.113.17:443
 
 # section of device-b
 node: dee5d04bbfaf082a (device-b)

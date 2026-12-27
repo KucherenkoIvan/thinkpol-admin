@@ -264,7 +264,7 @@ func (f *Folder) preview(s *devmap.Spec) (devmap.Preview, error) {
 // that says nothing.
 func plain(s *devmap.Spec) map[string]any {
 	name := func(node int) string { return s.Nodes[node].Name }
-	all := map[string]any{"space": s.SpaceName, "presets": s.Presets, "ipv4": s.IPv4Network, "ipv6": s.IPv6Network}
+	all := map[string]any{"space": s.SpaceName, "presets": s.Presets, "ipv4": s.IPv4Network, "ipv6": s.IPv6Network, "stun": s.STUN, "nostr": s.Nostr}
 	for _, l := range s.Lists {
 		l.Pos = devmap.Pos{}
 		all["list "+l.Name] = l
