@@ -15,7 +15,10 @@ const (
 )
 
 // Arrange puts devices on the left and servers beside them.
-func Arrange(s *domain.Space) error { return s.Arrange(arranged(s.Snapshot().Draft.Nodes)) }
+func Arrange(s *domain.Space) error {
+	s.Arrange(arranged(s.Snapshot().Draft.Nodes))
+	return nil
+}
 
 // Add puts a new device at a position, or without one below the others.
 func Add(at *domain.Position, added *domain.NodeID) domain.Action {
@@ -31,7 +34,7 @@ func Add(at *domain.Position, added *domain.NodeID) domain.Action {
 }
 
 // FillPositions gives every node a position that has none yet.
-func FillPositions(s *domain.Space) error {
+func FillPositions(s *domain.Space) {
 	state := s.Snapshot()
 	positions, before := state.Positions, len(state.Positions)
 	if before == 0 {
@@ -42,10 +45,9 @@ func FillPositions(s *domain.Space) error {
 			positions[n.ID] = free(positions, state.Draft.Nodes, n.Kind)
 		}
 	}
-	if len(positions) == before {
-		return nil
+	if len(positions) > before {
+		s.Arrange(positions)
 	}
-	return s.Arrange(positions)
 }
 
 func free(positions map[domain.NodeID]domain.Position, nodes []domain.Node, kind domain.Kind) domain.Position {

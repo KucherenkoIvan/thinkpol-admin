@@ -24,9 +24,7 @@ func (q *Queries) View(ctx context.Context) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	if err := FillPositions(space); err != nil {
-		return View{}, err
-	}
+	FillPositions(space)
 	health, err := q.machines.Health(ctx)
 	if err != nil {
 		return View{}, err

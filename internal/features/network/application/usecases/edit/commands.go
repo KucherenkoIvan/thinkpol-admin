@@ -72,9 +72,7 @@ func (c *Commands) change(ctx context.Context, act domain.Action) error {
 		if err != nil {
 			return err
 		}
-		if err := FillPositions(space); err != nil {
-			return err
-		}
+		FillPositions(space)
 		if err := act(space); err != nil {
 			return err
 		}

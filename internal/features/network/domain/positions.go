@@ -15,26 +15,29 @@ func (s *Space) Move(id NodeID, to Position) error {
 	if s.state.Draft.Node(id) == nil && s.Live().Node(id) == nil {
 		return &NotFoundError{}
 	}
-	return s.Arrange(map[NodeID]Position{id: to})
+	return s.put(id, to)
 }
 
-// Arrange leaves the nodes alone that have no new position.
-func (s *Space) Arrange(positions map[NodeID]Position) error {
-	for _, to := range positions {
-		if math.Abs(to.X) > maxDistance || math.Abs(to.Y) > maxDistance {
-			return Refuse("too far")
-		}
+func (s *Space) put(id NodeID, to Position) error {
+	if math.Abs(to.X) > maxDistance || math.Abs(to.Y) > maxDistance {
+		return Refuse("too far")
 	}
+	s.Arrange(map[NodeID]Position{id: to})
+	return nil
+}
+
+// Arrange leaves the nodes alone that have no new position. It refuses none: a node
+// that the spec brings has to go somewhere.
+func (s *Space) Arrange(positions map[NodeID]Position) {
 	maps.Copy(s.state.Positions, positions)
 	s.changed()
-	return nil
 }
 
 // Add puts a new device on the canvas. It isn't in the space until it joins.
 func (s *Space) Add(at Position) (NodeID, error) {
 	s.state.Added++
 	id := NodeID(fmt.Sprintf("n%d", s.state.Added))
-	if err := s.Arrange(map[NodeID]Position{id: at}); err != nil {
+	if err := s.put(id, at); err != nil {
 		return "", err
 	}
 	node := Node{ID: id, Kind: Device, Icon: "laptop", Name: s.freeName("laptop"), Invite: &Invite{}}

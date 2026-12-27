@@ -50,9 +50,7 @@ func small() *Space {
 	first.Source = "one"
 	folder.Maps = []Map{{Version: 2, First: 200, Last: 210, Network: n}, {Version: 1, First: 100, Last: 100, Network: first}}
 	s := RestoreSpace(SpaceSnapshot{Folder: folder}, now)
-	if err := edit.FillPositions(s); err != nil {
-		panic(err)
-	}
+	edit.FillPositions(s)
 	return s
 }
 
@@ -710,5 +708,14 @@ func TestPositions(t *testing.T) {
 	}
 	if n := node(t, s, Health{}, "nas"); n.X != 5 || n.Y != 6 {
 		t.Errorf("it came back at %v, %v", n.X, n.Y)
+	}
+	// Below the last card there is room for one that the spec brings, as far as it is.
+	do(t, s, func(s *Space) error { return s.Move("nas", Position{Y: 1_000_000}) })
+	s = with(t, s, func(f *Folder) {
+		f.Shown.Nodes = append(f.Shown.Nodes, Node{ID: "camera", Name: "camera", Kind: Device})
+	})
+	edit.FillPositions(s)
+	if n := node(t, s, Health{}, "camera"); n.Y <= 1_000_000 {
+		t.Errorf("the camera is at %v, %v", n.X, n.Y)
 	}
 }

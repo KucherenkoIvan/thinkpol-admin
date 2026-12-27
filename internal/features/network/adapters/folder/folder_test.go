@@ -115,9 +115,7 @@ func (o *owner) id(name string) domain.NodeID {
 func (o *owner) view() edit.View {
 	o.t.Helper()
 	s := o.get()
-	if err := edit.FillPositions(s); err != nil {
-		o.t.Fatal(err)
-	}
+	edit.FillPositions(s)
 	return edit.NewView(s, domain.Health{}, time.Now())
 }
 
