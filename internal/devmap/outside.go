@@ -17,7 +17,7 @@ import (
 	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
 )
 
-// What `on` stands for: servers of different owners. The relays pass a note of an
+// What `on` stands for: servers of different owners. The Nostr relays pass a note of an
 // unknown sender on to who listens for it.
 var (
 	publicSTUN  = []string{"stun.l.google.com:19302", "stun.cloudflare.com:3478", "stun.nextcloud.com:3478", "stun.sipgate.net:3478"}
@@ -36,9 +36,10 @@ func lookupDNS(ctx context.Context, host string) ([]netip.Addr, error) {
 	return net.DefaultResolver.LookupNetIP(ctx, "ip4", host)
 }
 
-// resolveOutside looks the space's STUN servers and relays up, for the sections. It
-// returns those left out because they have no address.
-func (s *Spec) resolveOutside(lookup Lookup) (unresolved []string) {
+// resolveOutside looks the space's STUN servers and Nostr relays up, for the sections. It
+// returns those left out because they have no address; where that is all of one kind, the
+// nodes would lose what the spec turns on, so it is an error.
+func (s *Spec) resolveOutside(lookup Lookup) (unresolved []string, err error) {
 	if lookup == nil {
 		lookup = lookupDNS
 	}
@@ -57,12 +58,19 @@ func (s *Spec) resolveOutside(lookup Lookup) (unresolved []string) {
 		case !at.IsValid():
 			unresolved = append(unresolved, name)
 		case i >= len(s.STUN):
-			s.outside.Relays = append(s.outside.Relays, netmap.NostrRelay{URL: name, Address: at})
+			s.outside.NostrRelays = append(s.outside.NostrRelays, netmap.NostrRelay{URL: name, Address: at})
 		case !slices.Contains(s.outside.STUN, at):
 			s.outside.STUN = append(s.outside.STUN, at)
 		}
 	}
-	return unresolved
+	const none = "no address found for any server of space %s: look at this machine's DNS, or set it to off"
+	if len(s.STUN) > 0 && len(s.outside.STUN) == 0 {
+		return unresolved, fmt.Errorf(none, "stun")
+	}
+	if len(s.Nostr) > 0 && len(s.outside.NostrRelays) == 0 {
+		return unresolved, fmt.Errorf(none, "nostr")
+	}
+	return unresolved, nil
 }
 
 func addressOf(ctx context.Context, name string, lookup Lookup) netip.AddrPort {
@@ -80,7 +88,7 @@ func addressOf(ctx context.Context, name string, lookup Lookup) netip.AddrPort {
 	return netip.AddrPortFrom(slices.MinFunc(addrs, netip.Addr.Compare).Unmap(), port)
 }
 
-// hostPort is of a relay's address, or a STUN server's as written.
+// hostPort is of a Nostr relay's address, or a STUN server's as written.
 func hostPort(name string) (host string, port uint16, err error) {
 	ports := "443"
 	if strings.Contains(name, "://") {
@@ -152,8 +160,8 @@ func checkSTUN(name string) error {
 	return nil
 }
 
-func checkRelay(name string) error {
-	if err := netmap.CheckRelayURL(name); err != nil {
+func checkNostr(name string) error {
+	if err := netmap.CheckNostrURL(name); err != nil {
 		return err
 	}
 	_, _, err := hostPort(name)

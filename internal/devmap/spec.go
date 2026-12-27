@@ -504,7 +504,7 @@ func (c *checker) spec(raw *rawSpec) *Spec {
 	}
 
 	s.STUN = c.servers("stun", raw.Space.STUN, publicSTUN, checkSTUN)
-	s.Nostr = c.servers("nostr", raw.Space.Nostr, publicNostr, checkRelay)
+	s.Nostr = c.servers("nostr", raw.Space.Nostr, publicNostr, checkNostr)
 	listByName := c.lists(s, raw.Lists)
 	if len(raw.Nodes) == 0 {
 		c.errorf(Pos{}, "no nodes")

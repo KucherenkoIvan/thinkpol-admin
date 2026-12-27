@@ -186,7 +186,7 @@ type Built struct {
 	// Removed are the last map's nodes that aren't in the spec any more, CutOff
 	// those that need this map by hand (AllowCutOff).
 	Removed, CutOff []string
-	// Unresolved are STUN servers and relays the map doesn't have: they have no address.
+	// Unresolved are STUN servers and Nostr relays the map doesn't have: they have no address.
 	Unresolved []string
 }
 
@@ -224,7 +224,9 @@ func BuildFile(s *Spec, k Keys, o BuildOptions) (Built, error) {
 		}
 	}
 
-	b.Unresolved = s.resolveOutside(o.Lookup)
+	if b.Unresolved, err = s.resolveOutside(o.Lookup); err != nil {
+		return Built{}, err
+	}
 	env, err := Build(s, k, b.Version, secrets)
 	if err != nil {
 		return Built{}, err

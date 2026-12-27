@@ -30,7 +30,7 @@ func newFixture(t *testing.T, file string, data []byte, vars map[string]string) 
 	if err := ReadLists(s, testList); err != nil {
 		t.Fatal(err)
 	}
-	if missing := s.resolveOutside(testLookup); missing != nil {
+	if missing, err := s.resolveOutside(testLookup); missing != nil || err != nil {
 		t.Fatalf("no address: %v", missing)
 	}
 	random := rand.NewChaCha8([32]byte{1})

@@ -97,7 +97,8 @@
 //     endpoints can have p2p as a link's only transport; a longer path through that
 //     link needs one beside it too.
 //   - Help from outside the space (stun, nostr): in the sections of nodes with a
-//     p2p link, with the addresses that the names have when the map is built.
+//     p2p link, with the addresses that the names have when the map is built. A name
+//     without one is left out; if none of a kind has one, no map is built.
 //   - Links: every pair of neighbours on a path is linked once. A device
 //     dials the server, which must have ingress on, so no device's section
 //     has the address of a server with ingress off; of two servers, the one

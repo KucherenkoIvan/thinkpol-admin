@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,7 +20,7 @@ const askOutside = `space:
   nostr: ["wss://relay.example.net", "wss://gone.example.net/x", "wss://example.net:444/nostr"]
 `
 
-func TestOnlyNodesWithADirectLinkLearnWhoHelpsFromOutside(t *testing.T) {
+func TestOnlyNodesWithAP2PLinkLearnWhoHelpsFromOutside(t *testing.T) {
 	f := newFixture(t, "spec.yaml", []byte(homeSpec), nil)
 	s, err := ParseSpec("spec.yaml", []byte(askOutside+homeSpec), nil)
 	if err != nil {
@@ -31,14 +32,14 @@ func TestOnlyNodesWithADirectLinkLearnWhoHelpsFromOutside(t *testing.T) {
 		}
 		return testLookup(ctx, host)
 	}
-	if got := s.resolveOutside(lookup); !slices.Equal(got, []string{"gone.example.net:3478", "wss://gone.example.net/x"}) {
-		t.Errorf("unresolved: %v", got)
+	if got, err := s.resolveOutside(lookup); err != nil || !slices.Equal(got, []string{"gone.example.net:3478", "wss://gone.example.net/x"}) {
+		t.Errorf("unresolved: %v, %v", got, err)
 	}
 	f.spec = s
 	_, secs, _ := f.sections(t, 1)
 	want := netmap.Outside{
-		STUN:   []netip.AddrPort{netip.MustParseAddrPort("203.0.113.16:3478"), netip.MustParseAddrPort("198.51.100.9:3479")},
-		Relays: []netmap.NostrRelay{{URL: "wss://relay.example.net", Address: netip.MustParseAddrPort("203.0.113.17:443")}, {URL: "wss://example.net:444/nostr", Address: netip.MustParseAddrPort("203.0.113.11:444")}},
+		STUN:        []netip.AddrPort{netip.MustParseAddrPort("203.0.113.16:3478"), netip.MustParseAddrPort("198.51.100.9:3479")},
+		NostrRelays: []netmap.NostrRelay{{URL: "wss://relay.example.net", Address: netip.MustParseAddrPort("203.0.113.17:443")}, {URL: "wss://example.net:444/nostr", Address: netip.MustParseAddrPort("203.0.113.11:444")}},
 	}
 	for name, sec := range secs {
 		if name == "relay" {
@@ -79,8 +80,33 @@ func TestHelpFromOutsideIsOffUnlessAskedFor(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if sec, err := m.Open(f.nodes["a"].Map); err != nil || (len(sec.Outside.Relays) == len(publicNostr)) != on {
+		if sec, err := m.Open(f.nodes["a"].Map); err != nil || (len(sec.Outside.NostrRelays) == len(publicNostr)) != on {
 			t.Errorf("%q: %+v, %v", text, sec.Outside, err)
+		}
+	}
+}
+
+func TestAMapThatWouldLoseAllHelpersIsNotBuilt(t *testing.T) {
+	for only, text := range map[string]string{"stun.example.net": "nostr", "relay.example.net": "stun"} {
+		s, err := ParseSpec("spec.yaml", []byte("space:\n  stun: [stun.example.net:3478]\n  nostr: [\"wss://relay.example.net\"]\n"+homeSpec), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		f := newFixture(t, "spec.yaml", []byte(homeSpec), nil)
+		_, err = BuildFile(s, f.keys, BuildOptions{KeysDir: dir, Out: filepath.Join(dir, "map.bin"), Now: time.Now(), Lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
+			if host != only {
+				return nil, errors.New("no DNS")
+			}
+			return testLookup(ctx, host)
+		}})
+		if err == nil || !strings.Contains(err.Error(), "space "+text) {
+			t.Errorf("without %s: %v", text, err)
+		}
+		for _, name := range []string{"map.bin", SecretsFile} {
+			if _, err := os.Stat(filepath.Join(dir, name)); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("%s written: %v", name, err)
+			}
 		}
 	}
 }
