@@ -186,12 +186,102 @@ func TestAnEditChangesItsLinesOnly(t *testing.T) {
 	}
 }
 
+// The canvas shows no transport that the builder doesn't know, and its edits leave
+// it there.
+func TestEditsKeepAnUnknownTransport(t *testing.T) {
+	const spec = `nodes:
+  - {name: laptop, kind: device}
+  - {name: nas, kind: device}
+  - name: relay
+    kind: server
+    endpoints:
+      - {transport: pigeon, settings: loft-7}
+      - udp://198.51.100.7:443
+      - {transport: dove, address: "198.51.100.8:4600"}
+    ingress: true
+  - name: relay-home
+    kind: server
+    endpoints: [udp://192.0.2.10:443]
+    ingress: true
+paths:
+  - [laptop, relay]
+  - [nas, relay-home]
+`
+	o := newOwner(t, spec)
+	o.wantLines()
+	o.do(domain.Do(domain.SetAddress(o.id("relay"), "203.0.113.1")))
+	moved := strings.Replace(spec, "198.51.100.7", "203.0.113.1", 1)
+	if o.text() != moved {
+		t.Errorf("a new address:\n%s", o.text())
+	}
+	nas, relay := o.id("nas"), o.id("relay")
+	o.do(func(s *domain.Space) error { return s.Pull(domain.Physical, nas, relay) })
+	if want := moved + "  - [nas, relay]\n"; o.text() != want {
+		t.Errorf("a new link:\n%s", o.text())
+	}
+}
+
 // sparse is the example without talks and sites: its map leaves out the devices'
 // links to relay, whose exit they have no use for.
 var sparse = regexp.MustCompile(`(?m)^  - (\[\w+, [\w-]+, \w+\]|domain-suffix.*)\n`).ReplaceAllString(example.Spec, "")
 
 // kinds has rules that the canvas shows as the spec writes them.
 var kinds = strings.Replace(example.Spec, "rules:\n", "rules:\n  - cidr:203.0.113.0/24 -> chain:far\n  - domain:www.example.net -> chain:home\n", 1)
+
+// picks lets a member pick an exit, and keeps a transport for when the other fails.
+var picks = strings.NewReplacer(
+	"{name: desktop, kind: device}", "{name: desktop, kind: device, exits: [far]}",
+	"\nrules:\n", "\nlinks:\n  - {between: [laptop, relay], transports: [reality], fallback: [udp]}\n  - {between: [desktop, relay], transports: [udp], fallback: [reality]}\nrules:\n",
+).Replace(example.Spec)
+
+// What the canvas doesn't show of them stays through its edits, until it goes with
+// what it names.
+func TestEditsKeepWhatAMemberMayPick(t *testing.T) {
+	o := newOwner(t, picks)
+	laptop, desktop, nas, relay := o.id("laptop"), o.id("desktop"), o.id("nas"), o.id("relay")
+	kept := func(what string, want ...string) {
+		t.Helper()
+		for _, text := range want {
+			if !strings.Contains(o.text(), text) {
+				t.Errorf("%s: no %q in\n%s", what, text, o.text())
+			}
+		}
+		if s := o.get(); s.Ahead.Problem != "" || s.Ahead.Unseen {
+			t.Errorf("%s: %+v", what, s.Ahead)
+		}
+	}
+	const fallback = "transports: [reality], fallback: [udp]"
+	o.do(domain.Do(domain.SetExit(nas, relay)), domain.Do(domain.Rename(relay, "far-away")))
+	kept("other edits", "exits: [far]", fallback)
+	o.do(domain.Do(domain.RaiseTransport(domain.Between(laptop, relay), "udp")))
+	if kept("raised", "transports: [udp, reality]}"); strings.Contains(o.text(), fallback) {
+		t.Errorf("a fallback that goes first:\n%s", o.text())
+	}
+	// Nothing else sends the desktop there, so its link was the only way.
+	o.do((*domain.Space).Undo, domain.Do(domain.RemoveSite(relay, "example.com")), domain.Do(domain.RemoveSite(relay, "example.org")))
+	kept("no site goes there", "exits: [far]", fallback)
+	o.do(domain.Do(domain.Unlink(domain.Between(desktop, relay))))
+	kept("the way to the exit goes", fallback)
+	if strings.Contains(o.text(), "exits: [far]") {
+		t.Errorf("an exit without a way to it:\n%s", o.text())
+	}
+	o.do((*domain.Space).Undo, domain.Do(domain.Remove(relay)))
+	kept("the exit goes")
+	if strings.Contains(o.text(), "[far") {
+		t.Errorf("the exit is gone:\n%s", o.text())
+	}
+	o.do((*domain.Space).TakeAllBack)
+	if o.text() != picks {
+		t.Errorf("%s", o.text())
+	}
+	// The canvas shows neither, so it says that the draft has more.
+	for _, edit := range []*strings.Replacer{strings.NewReplacer("exits: [far]", "exits: [home]"), strings.NewReplacer("[reality], fallback: [udp]", "[reality, udp]")} {
+		o.write(edit.Replace(picks))
+		if s := o.get(); !s.Ahead.Unseen || s.Ahead.Problem != "" {
+			t.Errorf("%+v", s.Ahead)
+		}
+	}
+}
 
 func TestARuleOfAnotherKind(t *testing.T) {
 	o := newOwner(t, kinds)
@@ -312,7 +402,7 @@ func TestRandomEdits(t *testing.T) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			t.Parallel()
 			r := rand.New(rand.NewPCG(seed, 7))
-			spec := []string{example.Spec, sparse, kinds}[seed%3]
+			spec := []string{example.Spec, sparse, kinds, picks}[seed%4]
 			o := newOwner(t, spec)
 			texts, done := []string{o.text()}, 0
 			for range 40 {

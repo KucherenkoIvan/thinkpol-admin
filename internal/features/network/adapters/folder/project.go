@@ -39,6 +39,8 @@ func project(s *devmap.Spec, ids ids) domain.Network {
 			ID: id(i), Name: o.Name, Kind: domain.Device, Icon: icon(o), IPv4: o.IPv4,
 			Ingress: o.Ingress, Egress: o.Egress, Outside: o.TunnelOff,
 		}
+		// The canvas shows only transports the builder knows; SetEndpoints keeps the others.
+		o.Endpoints, o.Listeners = known(o.Endpoints), known(o.Listeners)
 		for _, e := range o.Endpoints {
 			node.Endpoints = append(node.Endpoints, domain.Endpoint{Transport: e.Transport, Addr: e.AddrPort.Addr(), Port: e.AddrPort.Port()})
 		}
@@ -81,6 +83,10 @@ func project(s *devmap.Spec, ids ids) domain.Network {
 		}
 	}
 	return n
+}
+
+func known(all []devmap.Address) []devmap.Address {
+	return slices.DeleteFunc(slices.Clone(all), func(a devmap.Address) bool { return !a.Known() })
 }
 
 func icon(n devmap.Node) string {

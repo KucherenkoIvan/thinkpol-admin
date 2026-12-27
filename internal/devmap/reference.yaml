@@ -116,8 +116,11 @@ nodes:
     # Optional, on a device: the chain that takes the default rule's and the
     # presets' place for it.
     exit: nl
+    # Optional, on a device: chains its member may pick in place of the one
+    # above (or the presets', else the default rule's), which is always offered.
+    exits: [spare]
 
-  - name: server-4            # the exit of a chain only device-a gets
+  - name: server-4            # the exit of a chain no rule uses
     kind: server
     endpoints:
       - udp://203.0.113.4:4500
@@ -155,12 +158,15 @@ paths:
   - [device-a, server-1, server-2, server-3]   # three hops: two relays
   - [device-b, [server-2, server-1], server-3]   # two entries, server-2 first
   - [device-a, {fastest: [server-1, server-2]}, server-4]
+  - [device-b, [server-2, server-1], server-4]
 
 # Links: optional. The transports that two neighbours try, in this order,
-# instead of all in the order of the endpoints. One left out is off.
+# instead of all in the order of the endpoints. One left out is off. Those of
+# fallback are tried after the others, and a device's member can't put them first.
 links:
   - between: [device-b, server-1]
-    transports: [reality, udp]
+    transports: [reality]
+    fallback: [udp]
 
 # Routing rules: optional. The space's rules, in order (the first that
 # matches decides), as `<match> -> <action>`; the last must match default.
@@ -173,7 +179,7 @@ rules:
   - default -> chain:nl
 
 # Chains: a name and the exit, a server with egress: true. A device gets the
-# chains the rules and presets use and those in its own `chains`, and needs a
+# chains the rules and presets use and those in its own `chains` and `exits`, and needs a
 # path to the exit of each. Its paths to other chains' exits are left out of
 # the map, so its section doesn't tell that they exist.
 chains:

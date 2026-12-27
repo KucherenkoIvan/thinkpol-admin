@@ -25,6 +25,7 @@
 //	      - udp://192.0.2.1:4500
 //	      - udp://[2001:db8::1]:4500
 //	      - reality://192.0.2.1:443
+//	      - {transport: pigeon, address: "192.0.2.1:4600", settings: loft-7}   # one the builder doesn't know
 //	    listen:                 # optional, derived from endpoints
 //	      - udp://0.0.0.0:4500
 //	    reality:                # with reality endpoints: what they imitate
@@ -40,13 +41,14 @@
 //	    overlay: true           # other devices may have paths to it (devices; default true)
 //	    tunnel: true            # it gets the rules, chains and presets (devices; default true)
 //	    exit: us                # optional: the chain of its default rule and presets
+//	    exits: [nl]             # optional: chains its member may pick in its place
 //	paths:                      # [one end, relays..., other end]
 //	  - [device-a, server-1]
 //	  - [device-a, server-1, device-b]
 //	  - [device-a, [server-1, server-2], server-3]   # a list: used in this order
 //	  - [device-b, {fastest: [server-1, server-2]}, server-3]   # the fastest first
 //	links:                      # optional: the transports two neighbours try, in this order
-//	  - {between: [device-a, server-1], transports: [reality]}
+//	  - {between: [device-a, server-1], transports: [reality], fallback: [udp]}   # fallback: last, and never picked by the member
 //	rules:                      # optional, every device's: first match wins
 //	  - domain-suffix:example.ru -> direct
 //	  - default -> chain:nl
@@ -68,7 +70,12 @@
 //     space.key.
 //   - Listeners: without listen, one per transport, port and address family
 //     of the node's endpoints, bound to every address of the family
-//     (0.0.0.0 or ::). Only servers have endpoints and listeners.
+//     (0.0.0.0 or ::), with the endpoint's settings. Only servers have
+//     endpoints and listeners.
+//   - Transports that the builder doesn't know, such as a plugin's: any name,
+//     the settings' text passed on unread. Address and settings may be left
+//     out. The nodes that use it need the transport, and skip the endpoint
+//     without.
 //   - Peers: the two ends of a path are WireGuard peers. Each gets its
 //     neighbour on the path as a candidate first hop; several paths between
 //     the same ends add first hops in the order the paths are written,
@@ -104,7 +111,7 @@
 //     off; then it also gets no chains, and keeps its paths to every exit. One
 //     without any path gets block for what they send through a chain.
 //   - Chains: a device gets those the rules and presets use and those its
-//     node names, and needs a path to the exit of each. Its paths to other
+//     node names in chains and exits, and needs a path to the exit of each. Its paths to other
 //     chains' exits are left out before anything is derived from them, so
 //     neither section knows of the other node; an exit that is also inside
 //     a path the device keeps stays visible as what it is there.

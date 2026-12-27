@@ -41,7 +41,7 @@ func DescribeSection(w io.Writer, s netmap.Section, names Names) error {
 	}
 	p.list(0, "listeners", len(n.Listeners), func(i int) {
 		l := n.Listeners[i]
-		p.line(1, "- %s://%v%s", l.Transport, l.Address, settings(l.Settings))
+		p.line(1, "- %s://%s%s", l.Transport, netmap.AddrPortString(l.Address), settings(l.Settings))
 	})
 	p.list(0, "peers", len(s.Peers), func(i int) {
 		peer := s.Peers[i]
@@ -68,7 +68,11 @@ func DescribeSection(w io.Writer, s netmap.Section, names Names) error {
 		p.line(1, "- peer: %s", names.Of(l.Peer))
 		p.line(2, "endpoints:")
 		for _, e := range l.Endpoints {
-			p.line(3, "- %s://%v, credential %s%s", e.Transport, e.Address, fingerprint(e.Credential), settings(e.Settings)+previous(e.Previous))
+			fallback := ""
+			if e.FallbackOnly {
+				fallback = ", fallback only"
+			}
+			p.line(3, "- %s://%s, credential %s%s", e.Transport, netmap.AddrPortString(e.Address), fingerprint(e.Credential), settings(e.Settings)+previous(e.Previous)+fallback)
 		}
 	})
 	p.list(0, "inbound", len(s.Inbound), func(i int) {
@@ -101,8 +105,11 @@ func DescribeSection(w io.Writer, s netmap.Section, names Names) error {
 			p.line(1, "- %s: exit %s", s.Chains[i].Name, names.Of(s.Chains[i].Exit))
 		})
 	}
-	if s.Presets != (netmap.RulePresets{}) {
+	if s.Presets.Domestic != "" || s.Presets.Chain != "" {
 		p.line(0, "presets: domestic %q, chain %q", s.Presets.Domestic, s.Presets.Chain)
+	}
+	if len(s.Presets.Exits) > 0 {
+		p.line(0, "exits to pick from: %s", strings.Join(s.Presets.Exits, ", "))
 	}
 	return p.err
 }

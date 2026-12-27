@@ -54,6 +54,8 @@ type Spec struct {
 type Order struct {
 	Between    [2]int
 	Transports []string
+	// Fallback come after Transports; a device's member can't put them first.
+	Fallback []string
 }
 
 type Chain struct {
@@ -90,6 +92,9 @@ type Node struct {
 	// Chains are indexes into Spec.Chains: those a device gets besides the
 	// ones the space's rules and presets use.
 	Chains []int
+	// Exits are indexes into Spec.Chains: those that a device's member may pick
+	// besides its usual exit.
+	Exits []int
 	// OverlayOff: no other device has a path to this one. TunnelOff: it gets no
 	// rules, chains and presets.
 	OverlayOff, TunnelOff bool
@@ -115,13 +120,21 @@ type Reality struct {
 	Pos         Pos
 }
 
-// Address is written transport://ip:port.
+// Address is written transport://ip:port, or {transport: name, address: ip:port,
+// settings: text} for a transport this package doesn't know, which may have no
+// address.
 type Address struct {
 	Transport string
 	AddrPort  netip.AddrPort
+	// Settings go into the map unread.
+	Settings string
 }
 
-func (a Address) String() string { return a.Transport + "://" + a.AddrPort.String() }
+// String leaves the settings out: they may hold a secret.
+func (a Address) String() string { return a.Transport + "://" + netmap.AddrPortString(a.AddrPort) }
+
+// Known reports whether this package knows the transport.
+func (a Address) Known() bool { return linksettings.NeedsAddress(a.Transport) }
 
 // Path's ends are WireGuard peers of each other; the nodes in between relay.
 type Path struct {
@@ -213,6 +226,7 @@ type rawOrder struct {
 	pos        Pos
 	Between    []scalar `yaml:"between"`
 	Transports []scalar `yaml:"transports"`
+	Fallback   []scalar `yaml:"fallback"`
 }
 
 func (o *rawOrder) UnmarshalYAML(node ast.Node) error {
@@ -262,22 +276,46 @@ func (l *rawList) UnmarshalYAML(node ast.Node) error {
 
 type rawNode struct {
 	pos       Pos
-	Name      scalar      `yaml:"name"`
-	Kind      scalar      `yaml:"kind"`
-	IPv4      scalar      `yaml:"ipv4"`
-	IPv6      scalar      `yaml:"ipv6"`
-	Endpoints []scalar    `yaml:"endpoints"`
-	Listen    []scalar    `yaml:"listen"`
-	Reality   *rawReality `yaml:"reality"`
-	Ingress   scalar      `yaml:"ingress"`
-	Relay     scalar      `yaml:"relay"`
-	Egress    scalar      `yaml:"egress"`
-	Lists     []scalar    `yaml:"lists"`
-	Chains    []scalar    `yaml:"chains"`
-	Overlay   scalar      `yaml:"overlay"`
-	Tunnel    scalar      `yaml:"tunnel"`
-	Exit      scalar      `yaml:"exit"`
-	LinkMTU   scalar      `yaml:"link_mtu"`
+	Name      scalar       `yaml:"name"`
+	Kind      scalar       `yaml:"kind"`
+	IPv4      scalar       `yaml:"ipv4"`
+	IPv6      scalar       `yaml:"ipv6"`
+	Endpoints []rawAddress `yaml:"endpoints"`
+	Listen    []rawAddress `yaml:"listen"`
+	Reality   *rawReality  `yaml:"reality"`
+	Ingress   scalar       `yaml:"ingress"`
+	Relay     scalar       `yaml:"relay"`
+	Egress    scalar       `yaml:"egress"`
+	Lists     []scalar     `yaml:"lists"`
+	Chains    []scalar     `yaml:"chains"`
+	Overlay   scalar       `yaml:"overlay"`
+	Tunnel    scalar       `yaml:"tunnel"`
+	Exit      scalar       `yaml:"exit"`
+	Exits     []scalar     `yaml:"exits"`
+	LinkMTU   scalar       `yaml:"link_mtu"`
+}
+
+// rawAddress is a scalar, or a mapping with a transport.
+type rawAddress struct {
+	scalar
+	Transport, Address, Settings scalar
+}
+
+func (a *rawAddress) UnmarshalYAML(node ast.Node) error {
+	if _, ok := node.(ast.MapNode); !ok {
+		return a.scalar.UnmarshalYAML(node)
+	}
+	var f struct {
+		Transport scalar `yaml:"transport"`
+		Address   scalar `yaml:"address"`
+		Settings  scalar `yaml:"settings"`
+	}
+	err := yaml.NodeToValue(node, &f, yaml.Strict())
+	a.pos, a.Transport, a.Address, a.Settings = posOf(node), f.Transport, f.Address, f.Settings
+	if err == nil && !f.Transport.set() {
+		err = &Error{Pos: a.pos, Msg: "transport is missing: write transport://ip:port, or {transport: name, address: ip:port, settings: text} for one that tpol-admin doesn't know"}
+	}
+	return err
 }
 
 type rawReality struct {
@@ -502,6 +540,11 @@ func (c *checker) rules(s *Spec, raw *rawSpec, byName, listByName map[string]int
 			c.errorf(rn.Chains[0].pos, "%s: a server has no chains setting: it is a device's", n.Name)
 			continue
 		}
+		if len(rn.Exits) > 0 && n.Kind == netmap.NodeServer {
+			c.errorf(rn.Exits[0].pos, "%s: a server has no exits setting: it is a device's", n.Name)
+			continue
+		}
+		n.Exits = c.nodeRefs(n.Name, "chain", rn.Exits, chains)
 		n.Chains = c.nodeRefs(n.Name, "chain", rn.Chains, chains)
 		if v := rn.Exit; v.set() {
 			switch name, ok := c.value(v); {
@@ -881,7 +924,10 @@ func listenersFor(endpoints []Address) []Address {
 		if is6(e) {
 			every = netip.IPv6Unspecified()
 		}
-		l := Address{e.Transport, netip.AddrPortFrom(every, e.AddrPort.Port())}
+		l := e
+		if e.AddrPort.IsValid() {
+			l.AddrPort = netip.AddrPortFrom(every, e.AddrPort.Port())
+		}
 		if !slices.Contains(ls, l) {
 			ls = append(ls, l)
 		}
@@ -889,20 +935,28 @@ func listenersFor(endpoints []Address) []Address {
 	return ls
 }
 
-func (c *checker) addresses(label, what string, raw []scalar, dial bool) []Address {
+func (c *checker) addresses(label, what string, raw []rawAddress, dial bool) []Address {
 	var out []Address
 	for _, v := range raw {
-		text, ok := c.value(v)
+		text, ok := c.value(v.scalar)
 		if !ok {
 			continue
 		}
-		a, err := parseAddress(text)
+		a, err := Address{}, error(nil)
+		if v.Transport.set() {
+			if a, err, ok = c.unknownTransport(v); !ok {
+				continue
+			}
+		} else {
+			a, err = parseAddress(text)
+		}
+		same := func(o Address) bool { return o.Transport == a.Transport && o.AddrPort == a.AddrPort }
 		switch {
 		case err != nil:
 			c.errorf(v.pos, "%s: %s %v", label, what, err)
 		case dial && a.AddrPort.Addr().IsUnspecified():
 			c.errorf(v.pos, "%s: endpoint %v has no address to dial (listen: binds every address)", label, a)
-		case slices.Contains(out, a):
+		case slices.ContainsFunc(out, same):
 			c.errorf(v.pos, "%s: %s %v is listed twice", label, what, a)
 		default:
 			out = append(out, a)
@@ -911,26 +965,47 @@ func (c *checker) addresses(label, what string, raw []scalar, dial bool) []Addre
 	return out
 }
 
+func (c *checker) unknownTransport(v rawAddress) (a Address, err error, ok bool) {
+	var oks [3]bool
+	var address string
+	a.Transport, oks[0] = c.value(v.Transport)
+	address, oks[1] = c.value(v.Address)
+	a.Settings, oks[2] = c.value(v.Settings)
+	switch {
+	case a.Known():
+		err = fmt.Errorf("of %s: write %s://ip:port", a.Transport, a.Transport)
+	case v.Address.set():
+		a.AddrPort, err = parseAddrPort(address, address)
+	}
+	return a, err, !slices.Contains(oks[:], false)
+}
+
 func parseAddress(text string) (Address, error) {
 	name, rest, ok := strings.Cut(text, "://")
 	if !ok {
 		return Address{}, fmt.Errorf("%q: write transport://ip:port, e.g. udp://192.0.2.1:4500 or udp://[2001:db8::1]:4500", text)
 	}
 	if _, ok := transports[name]; !ok {
-		return Address{}, fmt.Errorf("%q: unknown transport %q (known: %s)", text, name, strings.Join(transportNames(), ", "))
+		return Address{}, fmt.Errorf("%q: unknown transport %q (known: %s; another is written {transport: name, address: ip:port, settings: text})", text, name, strings.Join(transportNames(), ", "))
 	}
+	ap, err := parseAddrPort(text, rest)
+	return Address{Transport: name, AddrPort: ap}, err
+}
+
+// parseAddrPort's text is what the spec has, for the error.
+func parseAddrPort(text, rest string) (netip.AddrPort, error) {
 	ap, err := netip.ParseAddrPort(rest)
 	switch {
 	case err != nil:
-		return Address{}, fmt.Errorf("%q: %q is not an IP literal with a port (no host names: nodes never resolve names)", text, rest)
+		return ap, fmt.Errorf("%q: %q is not an IP literal with a port (no host names: nodes never resolve names)", text, rest)
 	case ap.Addr().Zone() != "":
-		return Address{}, fmt.Errorf("%q: no zones in map addresses", text)
+		return ap, fmt.Errorf("%q: no zones in map addresses", text)
 	case ap.Addr().Is4In6():
-		return Address{}, fmt.Errorf("%q: write an IPv4 address as IPv4, not IPv4-mapped IPv6", text)
+		return ap, fmt.Errorf("%q: write an IPv4 address as IPv4, not IPv4-mapped IPv6", text)
 	case ap.Port() == 0:
-		return Address{}, fmt.Errorf("%q: port 0", text)
+		return ap, fmt.Errorf("%q: port 0", text)
 	}
-	return Address{name, ap}, nil
+	return ap, nil
 }
 
 // paths writes out a path with lists as one path per combination, the first
@@ -989,15 +1064,20 @@ func (c *checker) orders(s *Spec, raw []rawOrder, byName map[string]int) {
 		}
 		seen[links[i]] = true
 		dialed, o := s.Nodes[links[i].To], Order{Between: [2]int(nodes)}
-		for _, v := range ro.Transports {
-			switch name, ok := c.value(v); {
-			case !ok:
-			case !slices.Contains(dialed.transports(), name):
-				c.errorf(v.pos, "links: %s has no %s endpoint", dialed.Name, name)
-			case slices.Contains(o.Transports, name):
-				c.errorf(v.pos, "links: %s is there twice", name)
-			default:
-				o.Transports = append(o.Transports, name)
+		for _, list := range []struct {
+			raw []scalar
+			to  *[]string
+		}{{ro.Transports, &o.Transports}, {ro.Fallback, &o.Fallback}} {
+			for _, v := range list.raw {
+				switch name, ok := c.value(v); {
+				case !ok:
+				case !slices.Contains(dialed.transports(), name):
+					c.errorf(v.pos, "links: %s has no %s endpoint", dialed.Name, name)
+				case slices.Contains(o.all(), name):
+					c.errorf(v.pos, "links: %s is there twice", name)
+				default:
+					*list.to = append(*list.to, name)
+				}
 			}
 		}
 		if len(ro.Transports) == 0 {
@@ -1018,12 +1098,22 @@ func (n Node) transports() []string {
 	return all
 }
 
-// TransportsOf are those a link tries, in this order.
-func (s *Spec) TransportsOf(l Link) []string {
+func (o Order) all() []string { return slices.Concat(o.Transports, o.Fallback) }
+
+// orderOf is empty for a link that tries all of the endpoints' transports.
+func (s *Spec) orderOf(l Link) Order {
 	for _, o := range s.Orders {
 		if o.Between == [2]int{l.From, l.To} || o.Between == [2]int{l.To, l.From} {
-			return o.Transports
+			return o
 		}
+	}
+	return Order{}
+}
+
+// TransportsOf are those a link tries, in this order.
+func (s *Spec) TransportsOf(l Link) []string {
+	if o := s.orderOf(l); len(o.Transports) > 0 {
+		return o.all()
 	}
 	return s.Nodes[l.To].transports()
 }

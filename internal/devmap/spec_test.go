@@ -43,7 +43,12 @@ func TestSpecErrorsNameTheirLocation(t *testing.T) {
 		{"link_mtu too small", "nodes:\n  - name: a\n    kind: device\n    link_mtu: 500\n", []string{`spec.yaml:4:15: a: link_mtu "500": want 756 to 65535`}},
 		{"link_mtu not a number", "nodes:\n  - name: a\n    kind: device\n    link_mtu: big\n", []string{`spec.yaml:4:15: a: link_mtu "big": want 756 to 65535`}},
 		{"link_mtu leaves udp less than the overlay's minimum", "nodes:\n  - name: a\n    kind: device\n    link_mtu: 755\n", []string{`spec.yaml:4:15: a: link_mtu "755": want 756 to 65535`}},
-		{"endpoint unknown transport", "nodes:\n  - name: a\n    kind: server\n    endpoints: [tcp://192.0.2.1:4500]\n", []string{`unknown transport "tcp" (known: reality, udp)`}},
+		{"endpoint unknown transport", "nodes:\n  - name: a\n    kind: server\n    endpoints: [tcp://192.0.2.1:4500]\n", []string{`unknown transport "tcp" (known: reality, udp`}},
+		{"mistyped transport", "nodes:\n  - name: a\n    kind: server\n    endpoints: [realty://192.0.2.1:443]\n", []string{`spec.yaml:4:17: a: endpoint "realty://192.0.2.1:443": unknown transport "realty" (known: reality, udp`}},
+		{"a known transport written as an unknown one", "nodes:\n  - name: a\n    kind: server\n    endpoints: [{transport: udp}]\n", []string{`spec.yaml:4:18: a: endpoint of udp: write udp://ip:port`}},
+		{"an unknown transport at a host name", "nodes:\n  - name: a\n    kind: server\n    endpoints: [{transport: pigeon, address: 'relay.example.com:4600'}]\n", []string{`spec.yaml:4:18: a: endpoint "relay.example.com:4600"`, "is not an IP literal"}},
+		{"no address and no transport", "nodes:\n  - name: a\n    kind: server\n    endpoints: [{settings: x}]\n", []string{`spec.yaml:4:18: transport is missing`}},
+		{"no address, twice", "nodes:\n  - name: a\n    kind: server\n    endpoints: [{transport: pigeon}, {transport: pigeon, settings: x}]\n", []string{`endpoint pigeon:// is listed twice`}},
 		{"endpoint unspecified", "nodes:\n  - name: a\n    kind: server\n    endpoints: [udp://0.0.0.0:4500]\n", []string{"spec.yaml:4:17: a: endpoint udp://0.0.0.0:4500 has no address to dial"}},
 		{"endpoint zone", "nodes:\n  - name: a\n    kind: server\n    endpoints: ['udp://[fe80::1%eth0]:4500']\n", []string{"no zones"}},
 		{"endpoint mapped", "nodes:\n  - name: a\n    kind: server\n    endpoints: ['udp://[::ffff:192.0.2.1]:4500']\n", []string{"not IPv4-mapped IPv6"}},
@@ -109,6 +114,10 @@ func TestSpecErrorsNameTheirLocation(t *testing.T) {
 		{"chain exit without egress", nodes + "chains:\n  - {name: nl, exit: s}\n", []string{"spec.yaml:8:22: chain nl: s is not a server with egress: true"}},
 		{"node with an unknown chain", nodes + "  - {name: b, kind: device, chains: [nl]}\n", []string{`b: unknown chain "nl"`}},
 		{"server with chains", nodes + "  - {name: b, kind: server, chains: [nl]}\n", []string{"b: a server has no chains setting"}},
+		{"node offers an unknown exit", nodes + "  - {name: b, kind: device, exits: [nl]}\n", []string{`b: unknown chain "nl"`}},
+		{"server with exits", nodes + "  - {name: b, kind: server, exits: [nl]}\n", []string{"b: a server has no exits setting"}},
+		{"only a fallback", nodes + "paths:\n  - [d, s]\nlinks:\n  - {between: [d, s], fallback: [udp]}\n", []string{"spec.yaml:10:6: links: transports is missing"}},
+		{"a transport that is its own fallback", nodes + "paths:\n  - [d, s]\nlinks:\n  - {between: [d, s], transports: [udp], fallback: [udp]}\n", []string{"links: udp is there twice"}},
 		{"chain exit unknown", nodes + "chains:\n  - {name: nl, exit: x}\n", []string{`spec.yaml:8:22: chain nl: unknown node "x"`}},
 		{"chain without an exit", nodes + "chains:\n  - {name: nl}\n", []string{"spec.yaml:8:6: chain nl: exit is missing"}},
 		{"preset unknown list", nodes + "presets:\n  domestic: ru\n", []string{"spec.yaml:8:13: presets: no list ru"}},
@@ -148,8 +157,8 @@ func TestVariablesFillValues(t *testing.T) {
 	}
 	got := s.Nodes[0].Endpoints
 	want := []Address{
-		{"udp", netip.MustParseAddrPort("192.0.2.7:4500")},
-		{"udp", netip.MustParseAddrPort("[2001:db8::7]:4501")},
+		{Transport: "udp", AddrPort: netip.MustParseAddrPort("192.0.2.7:4500")},
+		{Transport: "udp", AddrPort: netip.MustParseAddrPort("[2001:db8::7]:4501")},
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("endpoints %v, want %v", got, want)
@@ -174,13 +183,13 @@ func TestListenersFollowEndpoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	derived := []Address{
-		{"udp", netip.MustParseAddrPort("0.0.0.0:4500")},
-		{"udp", netip.MustParseAddrPort("[::]:4501")},
+		{Transport: "udp", AddrPort: netip.MustParseAddrPort("0.0.0.0:4500")},
+		{Transport: "udp", AddrPort: netip.MustParseAddrPort("[::]:4501")},
 	}
 	if got := s.Nodes[0].Listeners; !slices.Equal(got, derived) {
 		t.Errorf("derived listeners %v, want %v", got, derived)
 	}
-	if got := s.Nodes[1].Listeners; !slices.Equal(got, []Address{{"udp", netip.MustParseAddrPort("192.0.2.3:4500")}}) {
+	if got := s.Nodes[1].Listeners; !slices.Equal(got, []Address{{Transport: "udp", AddrPort: netip.MustParseAddrPort("192.0.2.3:4500")}}) {
 		t.Errorf("written listeners %v", got)
 	}
 }

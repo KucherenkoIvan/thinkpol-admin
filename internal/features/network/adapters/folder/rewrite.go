@@ -77,6 +77,27 @@ func order(n domain.Network, p domain.Pair) (names []string, linked bool) {
 	return nil, false
 }
 
+// wanted is order in want. A new link there doesn't name the transports that the
+// builder doesn't know, which the canvas doesn't show: they keep their place in is, or come last.
+func wanted(is, want domain.Network, p domain.Pair) []string {
+	now, _ := order(is, p)
+	should, _ := order(want, p)
+	var named, unnamed []string
+	for _, name := range now {
+		if slices.ContainsFunc(want.Links, func(l domain.Link) bool {
+			return l.Pair == p && slices.ContainsFunc(l.Transports, func(t domain.Transport) bool { return t.Name == name })
+		}) {
+			named = append(named, name)
+		} else {
+			unnamed = append(unnamed, name)
+		}
+	}
+	if slices.Equal(named, should) {
+		return now
+	}
+	return append(should, unnamed...)
+}
+
 // rewrite changes in the spec what differs from the network wanted, and nothing
 // else. Nodes that aren't in it come from the maps before.
 func rewrite(s source, want domain.Network, before []source) (source, error) {
@@ -192,7 +213,7 @@ func (s *source) setLinks(want domain.Network, _ []source) error {
 	}
 	for _, l := range want.Links {
 		is, linked := order(s.network(), l.Pair)
-		if should, _ := order(want, l.Pair); linked && !slices.Equal(is, should) {
+		if should := wanted(s.network(), want, l.Pair); linked && !slices.Equal(is, should) {
 			a, b := ends(want, l.Pair)
 			if err := s.take(s.SetTransports(a.Name, b.Name, should)); err != nil {
 				return err
@@ -276,8 +297,8 @@ func (s *source) check(want domain.Network) error {
 	}
 	otherLink := func(l domain.Link) bool {
 		a, _ := order(is, l.Pair)
-		b, linked := order(want, l.Pair)
-		return !linked || !slices.Equal(a, b)
+		_, linked := order(want, l.Pair)
+		return !linked || !slices.Equal(a, wanted(is, want, l.Pair))
 	}
 	if !sameSet(is.Nodes, want.Nodes) || !sameSet(is.Rules, want.Rules) || len(is.Links) != len(want.Links) ||
 		slices.ContainsFunc(is.Links, otherLink) ||
