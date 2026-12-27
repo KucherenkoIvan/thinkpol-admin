@@ -91,14 +91,14 @@ func (c comparison) words(change domain.Change) (sign string, texts []string) {
 		}
 		return sign, []string{c.names(pair, " ↔ ")}
 	case domain.SwitchesChange:
-		on, off := now.Granted(), was.Granted()
+		on, off := now.ToAllow(), was.ToAllow()
 		for _, name := range on.Names() {
 			on, off = on.With(name, !off.Has(name)), off.With(name, false)
 		}
 		if sign = "+"; on == (domain.Switches{}) {
 			sign, on = "−", off
 		} else if off != (domain.Switches{}) {
-			sign, on = "·", now.Granted()
+			sign, on = "·", now.ToAllow()
 		}
 		return sign, []string{now.Name, names(on)}
 	case domain.SitesChange:

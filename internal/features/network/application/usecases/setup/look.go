@@ -41,6 +41,7 @@ say system "$(uname -s)"
 say arch "$(uname -m)"
 say name "$(sed -n 's/^NAME=//p; s/^VERSION_ID=//p' /etc/os-release 2>/dev/null | tr -d '"' | tr '\n' ' ')"
 if [ -d /run/systemd/system ]; then say systemd yes; fi
+if [ -c /dev/net/tun ]; then say tun yes; fi
 ip -o addr show scope global 2>/dev/null | while read -r _ _ _ address _; do say address "${address%/*}"; done
 if command -v nft >/dev/null; then
 	nft list ruleset 2>/dev/null | awk '/^table/ {t = $3} /hook forward/ && /policy drop/ && t !~ /^thinkpol/ {print "drops yes"; exit}'
@@ -86,6 +87,8 @@ func (c *Commands) look(ctx context.Context, id domain.NodeID) bool {
 		refused = "no thinkpol for " + is["arch"]
 	case is["systemd"] != "yes":
 		refused = "it has no systemd"
+	case is["tun"] != "yes":
+		refused = "it has no /dev/net/tun"
 	case is["space"] != "" && !strings.Contains(string(trust), `"`+is["space"]+`"`):
 		refused = "it is a node of another space"
 	case is["old"] == "yes":
@@ -188,7 +191,7 @@ func (c *Commands) checkSite(ctx context.Context, m domain.Machine) (target neti
 	if err := c.upload(ctx, m); err != nil {
 		return target, 0, err
 	}
-	out, err := c.run(ctx, m, quick, nil, siteScript, m.Site)
+	out, err := c.run(ctx, m, slow, nil, siteScript, m.Site)
 	if err != nil {
 		return target, 0, err
 	}

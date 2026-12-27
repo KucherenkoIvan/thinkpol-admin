@@ -27,7 +27,8 @@ import (
 //
 //	is      no-key, new-key, changed, off
 //	look    what it says of itself in place of a line about the same
-//	clock   how far it is off, with nothing that sets it; no-ntp: nothing could
+//	clock   how far it is off, with nothing that sets it; no-ntp: nothing could, or late: that
+//	        hasn't the time yet
 //	holder  the program at the port asked for
 //	cut     the connection breaks before a script with this in it, once
 //	cut+    the same, after it
@@ -253,7 +254,7 @@ func (m Machine) Run(script string, args []string, input []byte) (string, error)
 	is := func(part string) bool { return strings.Contains(script, part) }
 	switch {
 	case is("say systemd yes"):
-		says := "system Linux\narch x86_64\nname Debian GNU/Linux 13\nsystemd yes\naddress 10.0.0.7\naddress 2001:db8::7\naddress 203.0.113.5\nspace \n"
+		says := "system Linux\narch x86_64\nname Debian GNU/Linux 13\nsystemd yes\ntun yes\naddress 10.0.0.7\naddress 2001:db8::7\naddress 203.0.113.5\nspace \n"
 		if key, _, other := strings.Cut(m.word("look"), " "); other {
 			says = regexp.MustCompile("(?m)^"+key+" .*\n").ReplaceAllString(says, "") + m.word("look")
 		}
@@ -291,7 +292,10 @@ func (m Machine) Run(script string, args []string, input []byte) (string, error)
 	case is("CanNTP"):
 		off, _ := time.ParseDuration(m.word("clock"))
 		ntp := map[bool]string{true: "yes", false: "no"}[off == 0 || m.has("ntp")]
-		can := map[bool]string{true: "no", false: "yes"}[m.word("no-ntp") != ""]
+		if m.has("ntp") && m.word("no-ntp") != "late" {
+			off = 0
+		}
+		can := map[bool]string{true: "no", false: "yes"}[m.word("no-ntp") == "no"]
 		return fmt.Sprintf("NTP=%s\nCanNTP=%s\nNTPSynchronized=no\nNow=%d\n", ntp, can, time.Now().Add(off).Unix()), nil
 	case is("set-ntp true"):
 		return "", m.write("ntp", nil)

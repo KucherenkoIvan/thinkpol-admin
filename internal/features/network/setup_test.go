@@ -49,11 +49,19 @@ type admin struct {
 }
 
 // The network where a machine is: nothing keeps its port from others.
-type outside struct{ closed atomic.Bool }
+type outside struct {
+	closed atomic.Bool
+	asked  func() // how it answers
+}
 
 func (o *outside) Reached(context.Context, netip.AddrPort) bool { return !o.closed.Load() }
 
-func (o *outside) AnswersAs(context.Context, netip.AddrPort, string) error { return nil }
+func (o *outside) AnswersAs(context.Context, netip.AddrPort, string) error {
+	if o.asked != nil {
+		o.asked()
+	}
+	return nil
+}
 
 type binaries struct{}
 
@@ -144,15 +152,15 @@ func (a *admin) machines() []setup.MachineView {
 	return all
 }
 
-// until waits for the only machine to be as wanted.
+// until waits for the machine added last to be as wanted.
 func (a *admin) until(is func(setup.MachineView) bool) setup.MachineView {
 	a.t.Helper()
 	_, _, line, _ := runtime.Caller(1)
 	timeout := time.AfterFunc(20*time.Second, func() { panic(fmt.Sprintf("line %d: it never came, there is %+v", line, a.machines())) })
 	defer timeout.Stop()
 	for {
-		if all := a.machines(); len(all) == 1 && is(all[0]) {
-			return all[0]
+		if all := a.machines(); len(all) > 0 && is(all[len(all)-1]) {
+			return all[len(all)-1]
 		}
 		<-a.told
 	}
@@ -418,6 +426,11 @@ func TestAFirstMapThatWasCutOff(t *testing.T) {
 	c, a := newComputer(t)
 	a.ok(a.setups.SetUp(t.Context(), a.asked("root@rented")))
 	v := a.until(func(v setup.MachineView) bool { return v.Card == "ready" })
+	a.out.asked = func() {
+		if !a.space().Machines[v.Node].HasMap {
+			t.Error("it isn't kept that the map is there until the machine is reached from here")
+		}
+	}
 	for cut := 1; ; cut++ {
 		c.ran, c.cut, c.after = 0, cut, cut%2 == 0
 		if cut == 1 {
@@ -515,6 +528,83 @@ func TestSwitchesOfANode(t *testing.T) {
 	if err := a.setups.Switch(t.Context(), id, "egress"); err == nil || reason(err) != "one has to stay on" {
 		t.Errorf("the last one: %v", reason(err))
 	}
+
+	// An earlier map wants more of the machine than it allows by now.
+	a.ok(a.edits.Act(t.Context(), func(s *domain.Space) error { return s.Restore(a.space().Maps[1].Version) }))
+	a.publish()
+	if v := a.until(func(v setup.MachineView) bool { return v.Card != "" }); v.Says != "its config.json doesn't allow relay" || !v.CanSetUp {
+		t.Errorf("%+v", v)
+	}
+	a.ok(a.setups.SetUp(t.Context(), id))
+	a.until(func(v setup.MachineView) bool { return idle(v) && v.Card == "" })
+	if c.Allowed() != "egress,relay" {
+		t.Errorf("allows %q", c.Allowed())
+	}
+}
+
+// A node that is in the space already keeps what it does, whoever set it up.
+func TestAServerThatIsDraggedInAgain(t *testing.T) {
+	for _, published := range []bool{false, true} {
+		c, a := newComputer(t)
+		a.ok(a.setups.SetUp(t.Context(), a.asked("root@rented")))
+		id := a.until(func(v setup.MachineView) bool { return v.Card == "ready" }).Node
+		if published {
+			a.link(id)
+			a.publish()
+			a.until(func(v setup.MachineView) bool { return idle(v) && v.Card == "" })
+		}
+		was := *a.space().Draft.Node(id)
+
+		again := a.connected("root@rented")
+		a.pick(again, "ingress")
+		a.ok(a.setups.Set(t.Context(), again, domain.SetMachinePort("8443")))
+		a.ok(a.setups.Set(t.Context(), again, domain.SetSite("www.example.org")))
+		a.until(canSetUp)
+		a.ok(a.setups.SetUp(t.Context(), again))
+		a.until(func(v setup.MachineView) bool { return v.Node == id && idle(v) })
+		if c.Allowed() != "egress,ingress,relay" {
+			t.Errorf("published %v: it allows only %q now", published, c.Allowed())
+		}
+		if now := *a.space().Draft.Node(id); fmt.Sprintf("%+v", now) != fmt.Sprintf("%+v", was) {
+			t.Errorf("published %v: it was\n%+v\nand is\n%+v", published, was, now)
+		}
+	}
+}
+
+// Set up at the address of another node leaves that one as it is.
+func TestTheAddressOfAnotherNode(t *testing.T) {
+	c, a := newComputer(t)
+	id := a.connected("root@rented")
+	a.pick(id, "relay")
+	a.ok(a.setups.SetUp(t.Context(), id))
+	id = a.until(func(v setup.MachineView) bool { return v.Card == "ready" }).Node
+
+	other := example.MachineAt(a.dir, "other")
+	a.ok(other.Set("", ""))
+	trust, err := a.Trust()
+	a.ok(err)
+	for _, run := range []struct {
+		script string
+		args   []string
+		input  []byte
+	}{
+		{"install -m 755", []string{"nothing"}, nil}, {"Storage=volatile", nil, nil}, {"node keys", []string{"bare"}, trust}, {"service install", []string{"ingress"}, nil},
+	} {
+		if _, err := other.Run(run.script, run.args, run.input); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := other.Changes()
+	c.Machine = other
+	a.ok(a.setups.Connect(t.Context(), id, "root@other"))
+	a.stage(setup.Found)
+	a.ok(a.setups.SetUp(t.Context(), id))
+	if v := a.stage(setup.Stopped); !slices.ContainsFunc(v.Steps, func(s setup.StepView) bool { return s.Says == "it has another node's keys" }) {
+		t.Errorf("%+v", v)
+	}
+	if other.Changes() != before || other.Allowed() != "ingress" {
+		t.Errorf("it changed %q, allows %q", strings.TrimPrefix(other.Changes(), before), other.Allowed())
+	}
 }
 
 func TestWhatCantBeSetUp(t *testing.T) {
@@ -522,6 +612,7 @@ func TestWhatCantBeSetUp(t *testing.T) {
 		"system Darwin":      "it runs Darwin, not Linux",
 		"arch riscv64":       "no thinkpol for riscv64",
 		"systemd no":         "it has no systemd",
+		"tun no":             "it has no /dev/net/tun",
 		"old yes":            "its thinkpol is too old: update it there",
 		"address 10.0.0.7":   "it has no public address",
 		"address 100.64.0.7": "it has no public address",
@@ -614,7 +705,7 @@ func TestTheClockOfAMachine(t *testing.T) {
 		want      setup.Stage
 		set       bool
 	}{
-		{"-2h", "", setup.Idle, true}, {"2h", "no", setup.Stopped, false}, {"2s", "no", setup.Idle, false},
+		{"-2h", "", setup.Idle, true}, {"2h", "no", setup.Stopped, false}, {"2h", "late", setup.Stopped, true}, {"2s", "no", setup.Idle, false},
 	} {
 		c, a := newComputer(t)
 		a.ok(errors.Join(c.Set("clock", test.off), c.Set("no-ntp", test.none)))

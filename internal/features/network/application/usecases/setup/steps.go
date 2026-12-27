@@ -68,58 +68,69 @@ func (c *Commands) setUp(ctx context.Context, id domain.NodeID) {
 	if !c.look(ctx, id) {
 		return
 	}
-	space, m, node, err := c.machine(ctx, id)
+	_, m, node, err := c.machine(ctx, id)
 	if err != nil {
 		c.notReached(ctx, id, err)
 		return
 	}
-	switches := node.And(m.Picked)
-	allows := switches.Granted()
-	if live := space.Live().Node(id); live != nil {
-		allows = allows.And(live.Granted()) // until the next map
-	}
-	var public []byte
+	var to target
 	if !c.walk(ctx, id, []step{
-		c.binary(m), c.journal(m), c.keys(m, node, &public), c.clock(m), c.service(m, switches, allows),
+		c.binary(m), c.journal(m), c.keys(id, m, node, &to), c.clock(m), c.service(m, &to),
 	}) {
 		return
 	}
-	as, err := c.enter(ctx, id, node, public, allows)
-	if err != nil {
+	if err := c.enter(ctx, id, to); err != nil {
 		c.update(ctx, id, func(j *job) { j.stage, j.says = Stopped, saysError(err) })
 		return
 	}
 	c.cleanUp(ctx, m.SSH)
-	c.bringMap(ctx, as)
+	c.bringMap(ctx, to.as)
 }
 
-// enter puts the machine into the draft as the node that its keys make it.
-func (c *Commands) enter(ctx context.Context, id domain.NodeID, node domain.Node, public []byte, allows domain.Switches) (domain.NodeID, error) {
+// target is the node that its keys make a machine: maybe one of the space that was set
+// up by hand, and keeps what it does.
+type target struct {
+	as               domain.NodeID
+	name             string
+	public           []byte
+	switches, allows domain.Switches
+}
+
+func (c *Commands) target(ctx context.Context, id domain.NodeID, public []byte) (to target, err error) {
 	as, err := c.files.NodeOf(public)
 	if err != nil {
-		return "", err
+		return to, err
+	}
+	space, m, node, err := c.machine(ctx, id)
+	if err != nil {
+		return to, err
 	}
 	if !node.Bare && as != id {
-		return "", domain.Refuse("it has another node's keys")
+		return to, domain.Refuse("it has another node's keys")
 	}
-	space, _, _, err := c.machine(ctx, id)
-	if err != nil {
-		return "", err
-	}
-	name := node.Name
+	to = target{as: as, name: node.Name, public: public, switches: node.And(m.Picked)}
 	if there := space.Snapshot().Draft.Node(as); there != nil {
-		name = there.Name
+		to.name, to.switches = there.Name, there.And(to.switches)
 	}
-	if err := c.files.AddPublic(name, public); err != nil {
-		return "", err
+	to.allows = to.switches.ToAllow()
+	if live := space.Live().Node(as); live != nil {
+		to.allows = to.allows.And(live.ToAllow()) // until the next map
 	}
-	keep := c.share(id, as)
-	if err := c.editor.Act(ctx, domain.SetUp(id, as, allows)); err != nil {
+	return to, canRun(c.files, to.switches)
+}
+
+// enter puts the machine into the draft as that node.
+func (c *Commands) enter(ctx context.Context, id domain.NodeID, to target) error {
+	if err := c.files.AddPublic(to.name, to.public); err != nil {
+		return err
+	}
+	keep := c.share(id, to.as)
+	if err := c.editor.Act(ctx, domain.SetUp(id, to.as, to.allows)); err != nil {
 		keep(id)
-		return "", err
+		return err
 	}
-	keep(as)
-	return as, nil
+	keep(to.as)
+	return nil
 }
 
 // bringMap gives a node the last map if it is in it: until then nobody is its peer to
@@ -132,19 +143,12 @@ func (c *Commands) bringMap(ctx context.Context, id domain.NodeID) {
 			return
 		}
 		if live := space.Live().Node(id); live != nil {
-			steps := []step{c.firstMap(m, live.ClosedOff)}
+			steps := []step{c.firstMap(id, m, live.ClosedOff)}
 			if len(live.Endpoints) > 0 && live.Camouflage != "" {
 				steps = append(steps, c.answers(*live))
 			}
 			if !c.walk(ctx, id, steps) {
 				return
-			}
-			if !m.HasMap {
-				err := c.editor.Act(ctx, domain.SetMachine(id, func(m *domain.Machine) error { m.HasMap = true; return nil }))
-				if err != nil {
-					c.notReached(ctx, id, err)
-					return
-				}
 			}
 		}
 		again := false
@@ -267,7 +271,7 @@ const keysScript = `if [ "$1" = node ] && [ ! -s /var/lib/thinkpol/space/node.ke
 fi
 exec /usr/local/bin/thinkpol node keys`
 
-func (c *Commands) keys(m domain.Machine, node domain.Node, public *[]byte) step {
+func (c *Commands) keys(id domain.NodeID, m domain.Machine, node domain.Node, to *target) step {
 	is := "node"
 	if node.Bare {
 		is = "bare"
@@ -278,13 +282,20 @@ func (c *Commands) keys(m domain.Machine, node domain.Node, public *[]byte) step
 			return err
 		}
 		out, err := c.run(ctx, m, quick, trust, keysScript, is)
-		*public = []byte(out + "\n")
+		if err == nil {
+			*to, err = c.target(ctx, id, []byte(out+"\n"))
+		}
 		return err
 	}}
 }
 
-const clockScript = `timedatectl show -p NTP -p CanNTP -p NTPSynchronized 2>/dev/null || true
+const (
+	clockScript = `timedatectl show -p NTP -p CanNTP -p NTPSynchronized 2>/dev/null || true
 date +Now=%s`
+	// It takes a few seconds until the time is there.
+	setClockScript = `timedatectl set-ntp true || exit
+for _ in $(seq 10); do if [ "$(timedatectl show -p NTPSynchronized --value)" = yes ]; then break; fi; sleep 1; done`
+)
 
 const mostOff = time.Minute
 
@@ -301,20 +312,19 @@ func (c *Commands) clock(m domain.Machine) step {
 	}
 	return step{name: "Clock", do: func(ctx context.Context) error {
 		is, off, err := ask(ctx)
-		kept := func() bool { return is["NTP"] == "yes" || is["NTPSynchronized"] == "yes" }
-		if err == nil && !kept() && is["CanNTP"] == "yes" {
-			if _, err = c.run(ctx, m, quick, nil, `timedatectl set-ntp true`); err == nil {
-				is, off, err = ask(ctx)
+		if err == nil && is["NTP"] != "yes" && is["NTPSynchronized"] != "yes" && is["CanNTP"] == "yes" {
+			if _, err = c.run(ctx, m, quick, nil, setClockScript); err == nil {
+				_, off, err = ask(ctx)
 			}
 		}
-		if err == nil && !kept() && off > mostOff { // a container has its host's, and starts none
-			err = fmt.Errorf("it is %s off, and nothing there sets it", off.Round(time.Second))
+		if err == nil && off > mostOff {
+			err = fmt.Errorf("it is %s off", off.Round(time.Second))
 		}
 		return err
 	}}
 }
 
-// Both scripts have the switches that config.json allows in $1. What is printed is kept
+// Both scripts have what thinkpol config allow is to print in $1. What is printed is kept
 // back to the end: the connection may be gone by then, and writing to it would end the
 // script half way.
 const (
@@ -324,7 +334,11 @@ if [ "$(/usr/local/bin/thinkpol config allow)" = "$1" ]; then echo done; fi`
 allow=$1; shift
 make() {
 	if [ ! -e /etc/thinkpol/config.json ]; then "$t" config init "$@" || return; fi
-	if [ "$allow" != none ]; then "$t" config allow "$allow" || return; fi
+	if [ "$allow" != lan ]; then
+		"$t" config allow "$allow" || return
+	elif [ "$("$t" config allow)" != lan ]; then
+		echo "its config.json has another mode than lan: change it there"; return 1
+	fi
 	"$t" service install -user "" || return
 	sleep 2
 	systemctl is-active -q thinkpol.service || { echo "thinkpol doesn't stay up"; return 1; }
@@ -332,21 +346,18 @@ make() {
 out=$(make "$@" 2>&1) || { printf '%s\n' "$out" >&2; exit 1; }`
 )
 
-func (c *Commands) service(m domain.Machine, switches, allows domain.Switches) step {
-	args := []string{allowed(allows)}
-	switch {
-	case switches.Tunnel:
-		args = append(args, "-mode", "tunnel")
-	case switches.LAN:
-		args = append(args, "-mode", "lan")
-	default:
-		args = append(args, "-isolation", "supervisor", "-allow", args[0], "-transports", "reality,udp,p2p")
+func (c *Commands) service(m domain.Machine, to *target) step {
+	args := func() []string {
+		if to.switches.LAN {
+			return []string{"lan", "-mode", "lan"}
+		}
+		return []string{allowed(to.allows), "-isolation", "supervisor", "-transports", "reality,udp,p2p"}
 	}
 	return step{
 		name: "Starts with the system",
-		done: func(ctx context.Context) (bool, error) { return c.isDone(ctx, m, serviceDoneScript, args[0]) },
+		done: func(ctx context.Context) (bool, error) { return c.isDone(ctx, m, serviceDoneScript, args()[0]) },
 		do: func(ctx context.Context) error {
-			_, err := c.run(ctx, m, slow, nil, serviceScript, args...)
+			_, err := c.run(ctx, m, slow, nil, serviceScript, args()...)
 			return err
 		},
 	}
@@ -355,7 +366,7 @@ func (c *Commands) service(m domain.Machine, switches, allows domain.Switches) s
 // allowed is as thinkpol config allow takes and prints it.
 func allowed(s domain.Switches) string {
 	var names []string
-	for _, name := range s.Granted().Names() {
+	for _, name := range s.ToAllow().Names() {
 		names = append(names, string(name))
 	}
 	if names == nil {
@@ -380,20 +391,28 @@ func (c *Commands) narrow(id domain.NodeID, address string, allows domain.Switch
 
 const (
 	mapFile = "/var/lib/thinkpol/space/map.bin"
-	// $1 is the oldest version that will do. A member is connected once it connects on
-	// boot, too: that is turned on last.
-	runsMapScript = `if [ "$2" = member ] && [ "$(/usr/local/bin/thinkpol connect-on-boot 2>/dev/null)" != "connect-on-boot: on" ]; then exit; fi
-v=$(/usr/local/bin/thinkpol status 2>/dev/null | sed -n 's/^space:.*map version \([0-9]*\)$/\1/p')
+	// $1 is the oldest version that will do. The worker of a closed-off node has to be
+	// ready too. A member is connected once it connects on boot: that is turned on last.
+	runsMapScript = `status=$(/usr/local/bin/thinkpol status 2>/dev/null)
+case $2 in
+closed-off) printf '%s\n' "$status" | grep -q '^worker: *ready' || exit 0 ;;
+member) [ "$(/usr/local/bin/thinkpol connect-on-boot 2>/dev/null)" = "connect-on-boot: on" ] || exit 0 ;;
+esac
+v=$(printf '%s\n' "$status" | sed -n 's/^space:.*map version \([0-9]*\)$/\1/p')
 if [ "${v:-0}" -ge "$1" ]; then echo done; fi`
 	readMapScript = `systemctl reload-or-restart thinkpol.service
 runs() { ` + runsMapScript + `; }
-for _ in $(seq 60); do if [ "$(runs "$1")" = done ]; then break; fi; sleep 1; done
+wait=${2#member}
+for _ in $(seq 60); do if [ "$(runs "$1" "$wait")" = done ]; then break; fi; sleep 1; done
+if [ "$(runs "$1" "$wait")" != done ]; then
+	/usr/local/bin/thinkpol status 2>&1 | sed -n 's/^worker: */its worker is /p; s/^thinkpol status: //p' >&2; exit 1
+fi
 if [ "$2" = member ]; then
 	out=$({ /usr/local/bin/thinkpol connect && /usr/local/bin/thinkpol connect-on-boot on; } 2>&1) || { printf '%s\n' "$out" >&2; exit 1; }
 fi`
 )
 
-func (c *Commands) firstMap(m domain.Machine, closedOff bool) step {
+func (c *Commands) firstMap(id domain.NodeID, m domain.Machine, closedOff bool) step {
 	version := func() ([]byte, string, error) {
 		sealed, version, err := c.files.LastMap()
 		return sealed, strconv.FormatUint(version, 10), err
@@ -402,8 +421,7 @@ func (c *Commands) firstMap(m domain.Machine, closedOff bool) step {
 	if closedOff {
 		is = "closed-off"
 	}
-	return step{
-		name: "Its map",
+	given := step{
 		done: func(ctx context.Context) (bool, error) {
 			_, v, err := version()
 			if err != nil {
@@ -423,6 +441,12 @@ func (c *Commands) firstMap(m domain.Machine, closedOff bool) step {
 			return err
 		},
 	}
+	return step{name: "Its map", do: func(ctx context.Context) error {
+		if err := given.take(ctx); err != nil || m.HasMap {
+			return err
+		}
+		return c.editor.Act(ctx, domain.SetMachine(id, func(m *domain.Machine) error { m.HasMap = true; return nil }))
+	}}
 }
 
 const answerTime = 20 * time.Second

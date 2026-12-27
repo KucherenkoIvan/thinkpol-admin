@@ -123,8 +123,12 @@ func (q *Queries) view(canvas domain.CanvasReadModel, m domain.Machine, node dom
 		}
 		v.Switches = append(v.Switches, s)
 	}
-	if v.Stage == Idle && !node.Bare && live.Node(node.ID) != nil && !m.HasMap {
-		v.Stage, v.Says = Stopped, "it has no map yet"
+	if there := live.Node(node.ID); v.Stage == Idle && !node.Bare && there != nil {
+		if lacks := there.ToAllow().Without(m.Allows).Names(); !m.HasMap {
+			v.Stage, v.Says = Stopped, "it has no map yet"
+		} else if len(lacks) > 0 {
+			v.Stage, v.Says = Stopped, "its config.json doesn't allow "+string(lacks[0])
+		}
 	}
 	ready := j.port.State == OK || j.port.State == Doubtful
 	v.CanSetUp = v.Stage != SettingUp && v.Stage != Connecting && (!node.Bare || v.Stage == Found || v.Stage == Stopped) &&

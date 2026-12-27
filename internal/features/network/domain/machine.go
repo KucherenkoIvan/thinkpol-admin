@@ -56,8 +56,15 @@ func (s Switches) And(o Switches) Switches {
 	return s
 }
 
-// Granted are those that the machine's own config.json has to allow.
-func (s Switches) Granted() Switches {
+func (s Switches) Without(o Switches) Switches {
+	for _, name := range o.Names() {
+		s = s.With(name, false)
+	}
+	return s
+}
+
+// ToAllow are those that the machine's own config.json has to allow.
+func (s Switches) ToAllow() Switches {
 	return Switches{Ingress: s.Ingress, Relay: s.Relay, Egress: s.Egress}
 }
 
@@ -219,9 +226,10 @@ func (m Machine) becomes(node Node, as NodeID) Edit {
 			n.Nodes = append(n.Nodes, Node{ID: as, Name: node.Name, Icon: "server"})
 		}
 		now := n.Node(as)
+		listens := now.Ingress
 		now.Switches = now.And(m.Picked)
 		now.ClosedOff = !now.LAN && !now.Tunnel
-		if m.Picked.Ingress {
+		if m.Picked.Ingress && !listens {
 			now.Endpoints = []Endpoint{{Transport: "reality", Addr: m.Address, Port: m.Port}}
 			now.Camouflage, now.Target = m.Site, m.Target
 		}
@@ -271,9 +279,7 @@ func (m Machine) TooMuch(id NodeID, live, draft Network) Switches {
 	left := m.Allows
 	for _, n := range []*Node{live.Node(id), draft.Node(id)} {
 		if n != nil {
-			for _, name := range n.Names() {
-				left = left.With(name, false)
-			}
+			left = left.Without(n.Switches)
 		}
 	}
 	return left

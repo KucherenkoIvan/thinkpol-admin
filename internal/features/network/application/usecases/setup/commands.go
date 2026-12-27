@@ -320,7 +320,8 @@ func (c *Commands) Published(ctx context.Context, _ ddd.DomainEvent) error {
 	state := space.Snapshot()
 	for id, m := range state.Machines {
 		live := space.Live().Node(id)
-		if live == nil || m.HasMap && m.TooMuch(id, space.Live(), state.Draft) == (domain.Switches{}) {
+		much := m.TooMuch(id, space.Live(), state.Draft)
+		if live == nil || m.HasMap && much == (domain.Switches{}) {
 			continue
 		}
 		c.mu.Lock()
@@ -330,7 +331,7 @@ func (c *Commands) Published(ctx context.Context, _ ddd.DomainEvent) error {
 		switch {
 		case busy: // it looks for this at its end
 		case m.HasMap:
-			c.narrow(id, m.SSH, live.Granted())
+			c.narrow(id, m.SSH, m.Allows.Without(much))
 		default:
 			c.start(id, SettingUp, func(ctx context.Context) { c.bringMap(ctx, id) })
 		}

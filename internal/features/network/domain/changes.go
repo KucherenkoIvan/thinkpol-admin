@@ -66,7 +66,7 @@ func Changes(old, now Network) []Change {
 		}
 		endpoints := restore(func(node *Node) { node.Endpoints = was.Endpoints })
 		before := len(all)
-		if o.Granted() != was.Granted() {
+		if o.ToAllow() != was.ToAllow() {
 			add(SwitchesChange, on, restore(func(node *Node) {
 				node.Switches, node.ClosedOff = was.Switches, was.ClosedOff
 				if o.Ingress != was.Ingress {
