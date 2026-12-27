@@ -289,6 +289,7 @@ describe('the page', { concurrency: 3 }, () => {
     await page.keyboard.press('Enter')
     await o.list()
     await o.publish()
+    await o.changes(0) // the panel closes once the map is out
     await o.button('Map 2').click()
     await o.button('Restore').click()
     await o.panel.getByText('desk name desktop').waitFor()
