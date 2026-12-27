@@ -164,13 +164,13 @@ paths:
 # Links: optional. The transports that two neighbours try, in this order,
 # instead of all in the order of the endpoints. One left out is off. Those of
 # fallback are tried after the others, and a device's member can't put them first.
-# Between a device and a server, direct is one more: a way straight through the
+# Between a device and a server, p2p is one more: a way straight through the
 # routers that either is behind, which the two find by asking each other through
 # the space. They need a path to each other that works without it: another transport
 # here, or a path through other servers. With that, the server needs no endpoints.
-# A longer path through a link with only direct needs another between its ends too.
+# A longer path through a link with only p2p needs another between its ends too.
 #
-# Two devices can have direct as well, and nothing else: while they talk they do so
+# Two devices can have p2p as well, and nothing else: while they talk they do so
 # straight, in one house inside it, and each sees the other's internet address. They
 # need a path through a server too, which carries what they say until the way is open
 # and wherever none opens. The device listed first in nodes dials; the other must take
@@ -190,8 +190,8 @@ links:
   - between: [device-b, server-1]
     transports: [reality]
     fallback: [udp]
-  - {between: [device-a, server-2], transports: [direct, udp]}
-  - {between: [device-a, device-b], transports: [direct]}
+  - {between: [device-a, server-2], transports: [p2p, udp]}
+  - {between: [device-a, device-b], transports: [p2p]}
   - between: [server-1, server-2]
     transports: [udp]
     by_exit_interface: [udp]

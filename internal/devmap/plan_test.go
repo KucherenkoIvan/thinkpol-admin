@@ -653,10 +653,10 @@ paths:
   - [a, home]
   - [a, relay, home]
 links:
-  - {between: [a, home], transports: [direct]}
+  - {between: [a, home], transports: [p2p]}
 `
 
-func TestADirectWay(t *testing.T) {
+func TestAP2PLink(t *testing.T) {
 	_, secs, _ := newFixture(t, "spec.yaml", []byte(homeSpec), nil).sections(t, 1)
 	home := secs["home"]
 	link := secs["a"].Links[0]
@@ -664,37 +664,37 @@ func TestADirectWay(t *testing.T) {
 		t.Fatalf("links %+v, home's %+v", secs["a"].Links, home.Links)
 	}
 	e := link.Endpoints[0]
-	if ask, err := linksettings.ParseDirectDial("", e.Credential, e.Settings); err != nil || e.Transport != "direct" || e.Address.IsValid() || ask != home.Node.IPv4 {
+	if ask, err := linksettings.ParseP2PDial("", e.Credential, e.Settings); err != nil || e.Transport != "p2p" || e.Address.IsValid() || ask != home.Node.IPv4 {
 		t.Errorf("endpoint %+v: %v", e, err)
 	}
-	if in := home.Inbound; len(in) != 1 || in[0].Peer != secs["a"].Node.ID || in[0].Transport != "direct" || !bytes.Equal(in[0].Credential, e.Credential) {
+	if in := home.Inbound; len(in) != 1 || in[0].Peer != secs["a"].Node.ID || in[0].Transport != "p2p" || !bytes.Equal(in[0].Credential, e.Credential) {
 		t.Errorf("home's inbound %+v", in)
 	}
 
 	between := "links:\n  - {between: [a, s], transports: [%s]}\n"
-	_, secs, _ = newFixture(t, "spec.yaml", []byte(pairSpec+fmt.Sprintf(between, "reality, direct, udp")), nil).sections(t, 1)
+	_, secs, _ = newFixture(t, "spec.yaml", []byte(pairSpec+fmt.Sprintf(between, "reality, p2p, udp")), nil).sections(t, 1)
 	var order []string
 	for _, e := range secs["a"].Links[0].Endpoints {
 		order = append(order, e.Transport)
 	}
-	if !slices.Equal(order, []string{"reality", "direct", "udp"}) || len(secs["b"].Links[0].Endpoints) != 2 {
+	if !slices.Equal(order, []string{"reality", "p2p", "udp"}) || len(secs["b"].Links[0].Endpoints) != 2 {
 		t.Errorf("a tries %v, b %+v", order, secs["b"].Links)
 	}
 
-	// Each server leads to the other, and a has only a direct way to both.
+	// Each server leads to the other, and a has only a p2p link to both.
 	loop := strings.NewReplacer("  - [a, relay, home]\n", "  - [a, relay, home]\n  - [a, home, relay]\n  - [a, relay]\n", "ingress: true}\n  - {name: a", "ingress: true, relay: true}\n  - {name: a").Replace(homeSpec) +
-		"  - {between: [a, relay], transports: [direct]}\n"
+		"  - {between: [a, relay], transports: [p2p]}\n"
 	// b is behind home, with or without a way there by the relay.
 	behind := strings.NewReplacer("home, kind: server, ingress: true}", "home, kind: server, ingress: true, relay: true}\n  - {name: b, kind: device}",
 		"  - [a, relay, home]\n", "  - [a, relay, home]\n  - [b, relay, home]\n  - [b, home]\n  - [a, home, b]\n",
-		"links:\n", "links:\n  - {between: [b, home], transports: [direct]}\n").Replace(homeSpec)
+		"links:\n", "links:\n  - {between: [b, home], transports: [p2p]}\n").Replace(homeSpec)
 	newFixture(t, "spec.yaml", []byte(strings.Replace(behind, "links:", "  - [a, relay, b]\nlinks:", 1)), nil).sections(t, 1)
 	for name, test := range map[string]struct{ spec, want string }{
-		"no other path to what is behind it":       {behind, "paths: a and b need another path"},
-		"nothing else in the link":                 {pairSpec + fmt.Sprintf(between, "direct"), "a and s find a direct way"},
-		"no path to the server itself":             {strings.NewReplacer("  - [a, home]\n", "", "[a, home], transports: [direct]", "[a, relay], transports: [direct, udp]").Replace(homeSpec), "a and relay find a direct way"},
-		"each needs the other":                     {loop, "a and relay find a direct way"},
-		"a server without endpoints and no direct": {strings.Replace(homeSpec, "links:\n  - {between: [a, home], transports: [direct]}\n", "", 1), "neither a nor home has endpoints"},
+		"no other path to what is behind it":    {behind, "paths: a and b need another path"},
+		"nothing else in the link":              {pairSpec + fmt.Sprintf(between, "p2p"), "a and s find a p2p link"},
+		"no path to the server itself":          {strings.NewReplacer("  - [a, home]\n", "", "[a, home], transports: [p2p]", "[a, relay], transports: [p2p, udp]").Replace(homeSpec), "a and relay find a p2p link"},
+		"each needs the other":                  {loop, "a and relay find a p2p link"},
+		"a server without endpoints and no p2p": {strings.Replace(homeSpec, "links:\n  - {between: [a, home], transports: [p2p]}\n", "", 1), "neither a nor home has endpoints"},
 	} {
 		f := newFixture(t, "spec.yaml", []byte(test.spec), nil)
 		if _, _, err := Plan(f.spec, f.keys, 1, nil); err == nil || !strings.Contains(err.Error(), test.want) {
@@ -711,11 +711,11 @@ paths:
   - [a, b]
   - [a, relay, b]
 links:
-  - {between: [a, b], transports: [direct]}
+  - {between: [a, b], transports: [p2p]}
 `
 
 // Of two devices the first in nodes dials, and both know the other for a device.
-func TestADirectWayBetweenDevices(t *testing.T) {
+func TestAP2PLinkBetweenDevices(t *testing.T) {
 	_, secs, _ := newFixture(t, "spec.yaml", []byte(twoDevices), nil).sections(t, 1)
 	a, b, relay := secs["a"], secs["b"], secs["relay"]
 	to := func(s netmap.Section, peer netmap.NodeID) (eps []netmap.Endpoint) {
@@ -730,7 +730,7 @@ func TestADirectWayBetweenDevices(t *testing.T) {
 	if len(dials) != 1 || len(to(a, b.Node.ID)) != 0 {
 		t.Fatalf("b dials %+v, a %+v", dials, to(a, b.Node.ID))
 	}
-	if ask, err := linksettings.ParseDirectDial("", dials[0].Credential, dials[0].Settings); err != nil || ask != a.Node.IPv4 {
+	if ask, err := linksettings.ParseP2PDial("", dials[0].Credential, dials[0].Settings); err != nil || ask != a.Node.IPv4 {
 		t.Errorf("b asks %v (%v), want a's address in the space", ask, err)
 	}
 	if in := a.Inbound; len(in) != 1 || in[0].Peer != b.Node.ID || in[0].PeerKind != netmap.NodeDevice || !bytes.Equal(in[0].Credential, dials[0].Credential) {
@@ -748,8 +748,8 @@ func TestADirectWayBetweenDevices(t *testing.T) {
 	}
 
 	for name, test := range map[string]struct{ spec, want string }{
-		"no way without it": {strings.Replace(twoDevices, "  - [a, relay, b]\n", "", 1), "b and a find a direct way"},
-		"no link":           {strings.Replace(twoDevices, "links:\n  - {between: [a, b], transports: [direct]}\n", "", 1), "neither a nor b has endpoints"},
+		"no way without it": {strings.Replace(twoDevices, "  - [a, relay, b]\n", "", 1), "b and a find a p2p link"},
+		"no link":           {strings.Replace(twoDevices, "links:\n  - {between: [a, b], transports: [p2p]}\n", "", 1), "neither a nor b has endpoints"},
 		"through a device":  {strings.Replace(twoDevices, "  - [a, b]\n", "  - [a, b]\n  - [a, b, relay]\n", 1), "b"},
 	} {
 		if _, err := ParseSpec("spec.yaml", []byte(test.spec), nil); err != nil {

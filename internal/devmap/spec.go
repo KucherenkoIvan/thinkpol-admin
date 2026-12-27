@@ -960,8 +960,8 @@ func (c *checker) addresses(label, what string, raw []rawAddress, dial bool) []A
 		switch {
 		case err != nil:
 			c.errorf(v.pos, "%s: %s %v", label, what, err)
-		case a.Transport == linksettings.Direct:
-			c.errorf(v.pos, "%s: direct has no %s: it is one of the transports in links", label, what)
+		case a.Transport == linksettings.P2P:
+			c.errorf(v.pos, "%s: p2p has no %s: it is one of the transports in links", label, what)
 		case dial && a.AddrPort.Addr().IsUnspecified():
 			c.errorf(v.pos, "%s: endpoint %v has no address to dial (listen: binds every address)", label, a)
 		case slices.ContainsFunc(out, same):
@@ -1079,9 +1079,9 @@ func (c *checker) orders(s *Spec, raw []rawOrder, byName map[string]int) {
 			for _, v := range list.raw {
 				switch name, ok := c.value(v); {
 				case !ok:
-				case name == linksettings.Direct && s.Nodes[links[i].From].Kind != netmap.NodeDevice:
-					c.errorf(v.pos, "links: direct is only for a link of a device")
-				case name != linksettings.Direct && !slices.Contains(dialed.transports(), name):
+				case name == linksettings.P2P && s.Nodes[links[i].From].Kind != netmap.NodeDevice:
+					c.errorf(v.pos, "links: p2p is only for a link of a device")
+				case name != linksettings.P2P && !slices.Contains(dialed.transports(), name):
 					c.errorf(v.pos, "links: %s has no %s endpoint", dialed.Name, name)
 				case slices.Contains(o.all(), name):
 					c.errorf(v.pos, "links: %s is there twice", name)
@@ -1172,8 +1172,8 @@ func (s *Spec) endpointsOf(l Link) []Address {
 	if slices.Equal(order, s.Nodes[l.To].transports()) {
 		return out
 	}
-	if slices.Contains(order, linksettings.Direct) {
-		out = append(out, Address{Transport: linksettings.Direct})
+	if slices.Contains(order, linksettings.P2P) {
+		out = append(out, Address{Transport: linksettings.P2P})
 	}
 	out = slices.DeleteFunc(out, func(a Address) bool { return !slices.Contains(order, a.Transport) })
 	slices.SortStableFunc(out, func(a, b Address) int { return slices.Index(order, a.Transport) - slices.Index(order, b.Transport) })

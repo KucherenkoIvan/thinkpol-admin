@@ -33,8 +33,8 @@ var transports = map[string]struct {
 		_, err := linksettings.ParseRealityDial(endpoint, credential, settings)
 		return err
 	}, linksettings.CheckRealityInbound},
-	linksettings.Direct: {linksettings.MinSecretSize, func(endpoint string, credential, settings []byte) error {
-		_, err := linksettings.ParseDirectDial(endpoint, credential, settings)
+	linksettings.P2P: {linksettings.MinSecretSize, func(endpoint string, credential, settings []byte) error {
+		_, err := linksettings.ParseP2PDial(endpoint, credential, settings)
 		return err
 	}, linksettings.CheckUDPInbound},
 }
@@ -52,7 +52,7 @@ type Link struct{ From, To int }
 
 // Links derives who dials whom from a spec's paths: the node without endpoints
 // (a device) dials the one with; when both have them, the one declared first. With
-// none, only a direct way can link them: a device dials the server, and of two devices
+// none, only a p2p link can link them: a device dials the server, and of two devices
 // the one declared first the other.
 func Links(s *Spec) ([]Link, error) {
 	var links []Link
@@ -77,7 +77,7 @@ func Links(s *Spec) ([]Link, error) {
 					l = Link{From: l.To, To: l.From}
 				}
 				links = append(links, l)
-				if s.Nodes[l.From].Kind == netmap.NodeDevice && slices.Contains(s.orderOf(l).all(), linksettings.Direct) {
+				if s.Nodes[l.From].Kind == netmap.NodeDevice && slices.Contains(s.orderOf(l).all(), linksettings.P2P) {
 					continue
 				}
 				errs = append(errs, &Error{File: s.File, Pos: p.Hops[k], Msg: fmt.Sprintf(
@@ -88,42 +88,42 @@ func Links(s *Spec) ([]Link, error) {
 	return links, errors.Join(errs...)
 }
 
-// onlyDirect: a and b, two neighbours, have only a direct way to each other.
-func (s *Spec) onlyDirect(a, b int) bool {
+// onlyP2P: a and b, two neighbours, have only a p2p link to each other.
+func (s *Spec) onlyP2P(a, b int) bool {
 	names := s.orderOf(Link{a, b}).all()
-	return len(names) == 1 && names[0] == linksettings.Direct
+	return len(names) == 1 && names[0] == linksettings.P2P
 }
 
-func (s *Spec) needsDirect(p Path) bool {
+func (s *Spec) needsP2P(p Path) bool {
 	for k := 1; k < len(p.Nodes); k++ {
-		if s.onlyDirect(p.Nodes[k-1], p.Nodes[k]) {
+		if s.onlyP2P(p.Nodes[k-1], p.Nodes[k]) {
 			return true
 		}
 	}
 	return false
 }
 
-// checkDirect: a direct way may never open, so there must be a path without one between
+// checkP2P: a p2p link may never open, so there must be a path without one between
 // the ends of each path that needs it, and between its own, which find it by asking each
 // other through the space.
-func (s *Spec) checkDirect(links []Link) error {
+func (s *Spec) checkP2P(links []Link) error {
 	var errs []error
 	without := func(a, b int) bool {
-		return slices.ContainsFunc(s.Paths, func(p Path) bool { return p.otherEnd(a) == b && !s.needsDirect(p) })
+		return slices.ContainsFunc(s.Paths, func(p Path) bool { return p.otherEnd(a) == b && !s.needsP2P(p) })
 	}
 	for _, p := range s.Paths {
 		a, b := p.Nodes[0], p.Nodes[len(p.Nodes)-1]
-		if len(p.Nodes) > 2 && s.needsDirect(p) && !without(a, b) {
+		if len(p.Nodes) > 2 && s.needsP2P(p) && !without(a, b) {
 			errs = append(errs, &Error{File: s.File, Pos: p.Pos, Msg: fmt.Sprintf(
-				"paths: %s and %s need another path to each other: this one has a link whose only transport is direct, which may never open",
+				"paths: %s and %s need another path to each other: this one has a link whose only transport is p2p, which may never open",
 				s.Nodes[a].Name, s.Nodes[b].Name)})
 		}
 	}
 	for _, l := range links {
 		a, b, o := l.From, l.To, s.orderOf(l)
-		if slices.Contains(o.all(), linksettings.Direct) && !without(a, b) {
+		if slices.Contains(o.all(), linksettings.P2P) && !without(a, b) {
 			errs = append(errs, &Error{File: s.File, Pos: o.Pos, Msg: fmt.Sprintf(
-				"links: %s and %s find a direct way by asking each other: they need a path to each other that works without it, through another transport here or through other servers",
+				"links: %s and %s find a p2p link by asking each other: they need a path to each other that works without it, through another transport here or through other servers",
 				s.Nodes[a].Name, s.Nodes[b].Name)})
 		}
 	}
@@ -150,7 +150,7 @@ func Plan(s *Spec, k Keys, version uint64, secrets *Secrets) (netmap.Contents, N
 		return netmap.Contents{}, nil, err
 	}
 	p.links = links
-	if err := s.checkDirect(links); err != nil {
+	if err := s.checkP2P(links); err != nil {
 		return netmap.Contents{}, nil, err
 	}
 	if err := p.assignAddresses(); err != nil {
@@ -396,8 +396,8 @@ func (p *planner) makeRealityKeys() error {
 
 func (p *planner) endpointSettings(to int, e Address, key *ecdh.PrivateKey) ([]byte, error) {
 	switch e.Transport {
-	case linksettings.Direct:
-		return linksettings.DirectSettings(p.ipv4[to]), nil
+	case linksettings.P2P:
+		return linksettings.P2PSettings(p.ipv4[to]), nil
 	case linksettings.Reality:
 	default:
 		return []byte(e.Settings), nil
