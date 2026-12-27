@@ -1,0 +1,8 @@
+# The packages that go-kernel's layers don't hold, for archcheck (make lint).
+# How a line works: go-kernel's docs/guides/archcheck.md.
+
+ports-only internal/devmap: builds and opens the map files for the commands, which work without a database
+ports-only internal/links: asks the thinkpol service of this machine about joining, for the commands
+ports-only ui: the built page, embedded
+
+entry-past-use-cases cmd/tpol-admin: the commands work on the space's folder without the app, and call devmap and links themselves

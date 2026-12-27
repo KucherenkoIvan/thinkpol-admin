@@ -3,6 +3,7 @@
 GOBIN := $(shell go env GOPATH)/bin
 BIN := ui/node_modules/.bin
 VITE := http://127.0.0.1:5173
+ARCHCHECK := github.com/KucherenkoIvan/go-kernel/archcheck/cmd/archcheck@v0.1.0
 
 PLAY := go run ./internal/example/play bin/tpol-admin # the app on a new example space, in a temporary folder
 
@@ -35,8 +36,9 @@ test-page: build ## what the owner does on the page, in the installed Chrome
 	go build -o bin/play ./internal/example/play
 	node --test ui/test/page.test.mjs
 
-lint: ui/node_modules ## gofmt check + go vet + golangci-lint + the page's types
+lint: ui/node_modules ## gofmt check + archcheck + go vet + golangci-lint + the page's types
 	@fmtout=$$(gofmt -l cmd internal ui/embed.go); if [ -n "$$fmtout" ]; then echo "gofmt needed:"; echo "$$fmtout"; exit 1; fi
+	go run $(ARCHCHECK)
 	go vet ./...
 	$(GOBIN)/golangci-lint run ./...
 	cd ui && npm run check
