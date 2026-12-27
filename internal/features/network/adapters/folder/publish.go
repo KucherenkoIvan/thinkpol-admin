@@ -29,41 +29,33 @@ func (f *Folder) Build(_ context.Context, space *domain.Space, anyway bool) erro
 
 // Invite makes a link to the server. With an error too it only wasn't sent.
 func (f *Folder) Invite(ctx context.Context, device, server string) (*domain.Invite, error) {
-	if err := f.taken(ctx); err != nil {
-		return nil, err
-	}
+	f.taken(ctx)
 	url, _, err := f.links.New(ctx, time.Now(), device, server)
 	if url == "" {
 		return nil, f.outcome(err)
 	}
 	published, rerr := devmap.ReadPublished(f.links.KeysDir, time.Now())
 	if rerr != nil {
-		return nil, rerr
+		return nil, f.outcome(rerr)
 	}
 	place, rerr := published.Place(device)
 	if rerr != nil {
-		return nil, rerr
+		return nil, f.outcome(rerr)
 	}
 	return &domain.Invite{Name: device, Place: domain.NodeID(place.Node), URL: url, Expires: place.Until}, f.unsent(err)
 }
 
 // taken waits for this machine to run the last map, which it looks for every few
 // seconds. The next is refused before, with the reason if it never does.
-func (f *Folder) taken(ctx context.Context) error {
-	r, err := f.read()
-	if err != nil {
-		return err
-	}
+func (f *Folder) taken(ctx context.Context) {
+	r, _ := f.read() // what it said last, if it fails
 	ctx, cancel := context.WithTimeout(ctx, takeTime)
 	defer cancel()
 	_ = links.WaitHere(ctx, f.links.Thinkpol, r.live.Version)
-	return nil
 }
 
 func (f *Folder) Approve(ctx context.Context, device domain.Node, exit, code string) error {
-	if err := f.taken(ctx); err != nil {
-		return err
-	}
+	f.taken(ctx)
 	a := links.Answer{Name: device.Name, Exit: exit}
 	if exit != "" {
 		on := true
@@ -77,9 +69,7 @@ func (f *Folder) Approve(ctx context.Context, device domain.Node, exit, code str
 }
 
 func (f *Folder) Decline(ctx context.Context, invite string) error {
-	if err := f.taken(ctx); err != nil {
-		return err
-	}
+	f.taken(ctx)
 	c, err := f.links.Decline(ctx, time.Now(), invite)
 	if c.Version != 0 {
 		return f.unsent(err)

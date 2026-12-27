@@ -31,12 +31,10 @@ func specChanged() error {
 type Failure struct {
 	ddd.DomainError
 	Reason string
-	Cause  error
 }
 
 func (e *Failure) Error() string                   { return "failed" }
 func (e *Failure) ErrorDetails() map[string]string { return map[string]string{"reason": e.Reason} }
-func (e *Failure) Unwrap() error                   { return e.Cause }
 
 // NotFoundError is about something another tab, or an undo, took away.
 type NotFoundError struct{ ddd.DomainError }

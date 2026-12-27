@@ -348,7 +348,7 @@ func (f *Folder) outcome(err error) error {
 	case errors.As(err, &refused), errors.As(err, &spec):
 		return domain.Refuse(f.line(err))
 	}
-	return &domain.Failure{Reason: f.line(err), Cause: err}
+	return &domain.Failure{Reason: f.line(err)}
 }
 
 func (f *Folder) Get(ctx context.Context, tx ddd.Transaction) (*domain.Space, error) {
@@ -358,7 +358,7 @@ func (f *Folder) Get(ctx context.Context, tx ddd.Transaction) (*domain.Space, er
 	}
 	saved, err := f.saved.Get(ctx, tx)
 	if err != nil {
-		return nil, err
+		return nil, f.outcome(err)
 	}
 	return domain.RestoreSpace(domain.SpaceSnapshot{Saved: saved, Folder: domain.Folder{
 		Name: r.draft.SpaceName, Text: r.text, Broken: r.broken, Shown: r.shown, Maps: r.maps, Places: r.places, Ahead: r.ahead,
@@ -370,7 +370,7 @@ func (f *Folder) Get(ctx context.Context, tx ddd.Transaction) (*domain.Space, er
 func (f *Folder) Save(ctx context.Context, tx ddd.Transaction, space *domain.Space) error {
 	s := space.Snapshot()
 	if s.Broken != "" {
-		return f.saved.Save(ctx, tx, s.Saved)
+		return f.outcome(f.saved.Save(ctx, tx, s.Saved))
 	}
 	r, err := f.readFor(space)
 	if err != nil {
@@ -387,9 +387,9 @@ func (f *Folder) Save(ctx context.Context, tx ddd.Transaction, space *domain.Spa
 		return err
 	}
 	if err := f.saved.Save(ctx, tx, s.Saved); err != nil || s.Draft.Source == r.text && len(missing) == 0 {
-		return err
+		return f.outcome(err)
 	}
-	return f.write(r, s.Draft.Source, want, missing)
+	return f.outcome(f.write(r, s.Draft.Source, want, missing))
 }
 
 // readFor reads what the space was made of, or fails.

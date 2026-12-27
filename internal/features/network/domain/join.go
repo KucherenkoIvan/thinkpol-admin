@@ -46,9 +46,9 @@ func (s *Space) Waiting(id NodeID) (device, server Node, err error) {
 	return *d, server, Refuse("no link to a server")
 }
 
-// Ends are the open invites whose device an edit takes away or leaves without its
+// InvitesEndedBy has the open invites whose device an edit takes away or leaves without its
 // link: nobody would see them any more.
-func (s *Space) Ends(edit Edit) ([]Invite, error) {
+func (s *Space) InvitesEndedBy(edit Edit) ([]Invite, error) {
 	if s.state.Broken != "" {
 		return nil, Refuse(s.state.Broken)
 	}

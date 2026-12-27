@@ -477,7 +477,7 @@ func TestAMapThatIsNotOut(t *testing.T) {
 		t.Errorf("%d sent, %+v", h.Handed, v)
 	}
 
-	// a map that can't be written is no refusal, and the draft stays
+	// a map or a name that can't be written is no refusal, and the draft stays
 	b.ok(h.say(`{"do":"exit","on":"<nas>","to":"<relay>"}`))
 	keys := filepath.Join(h.cfg.dir, "keys")
 	mode := func(mode os.FileMode) {
@@ -487,8 +487,10 @@ func TestAMapThatIsNotOut(t *testing.T) {
 	}
 	t.Cleanup(func() { mode(0o700) }) // so that it can be removed
 	mode(0o500)
-	if code, body := b.act(`{"do":"publish"}`); code != http.StatusInternalServerError || !strings.Contains(body, "permission denied") || strings.Contains(body, h.cfg.dir) {
-		t.Errorf("%d, %s", code, body)
+	for _, act := range []string{`{"do":"publish"}`, h.say(`{"do":"rename","on":"<nas>","to":"cellar"}`)} {
+		if code, body := b.act(act); code != http.StatusInternalServerError || !strings.Contains(body, "permission denied") || strings.Contains(body, h.cfg.dir) {
+			t.Errorf("%s: %d, %s", act, code, body)
+		}
 	}
 	mode(0o700)
 	if v := b.tab()(); len(v.Changes) != 2 || !v.CanUndo || v.Version != 1 {
@@ -531,14 +533,6 @@ func TestSomebodyElseWritesTheSpec(t *testing.T) {
 	if v.CantBuild != "" { // for a moment
 		until(t, next, func(v edit.View) bool { return v.CantBuild == "" })
 	}
-	// what they wrote was seen a moment ago: an act meant for what was there before is refused once
-	write(example.Spec + "# theirs\n")
-	rename := h.say(`{"do":"rename","on":"<nas>","to":"attic"}`)
-	if code, body := b.act(rename); code != http.StatusBadRequest || !strings.Contains(body, "look again") {
-		t.Errorf("%d, %s", code, body)
-	}
-	b.ok(rename)
-	b.ok(`{"do":"undo"}`)
 	write("nodes: [")
 	v = until(t, next, func(v edit.View) bool { return v.CantBuild != "" })
 	if !strings.HasPrefix(v.CantBuild, "spec.yaml, line 1: ") || len(v.Nodes) != 5 {

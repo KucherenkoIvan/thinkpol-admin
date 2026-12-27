@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/KucherenkoIvan/go-kernel/ddd"
+	kernelsqlite "github.com/KucherenkoIvan/go-kernel/sqlite"
 
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/example"
 	sqliteadapter "github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/adapters/sqlite"
@@ -26,6 +27,7 @@ import (
 type owner struct {
 	t   *testing.T
 	dir string
+	db  *kernelsqlite.Client
 	*Folder
 }
 
@@ -44,7 +46,7 @@ func newOwner(t *testing.T, spec string) *owner {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &owner{t, dir, f}
+	return &owner{t, dir, db, f}
 }
 
 func (o *owner) get() *domain.Space {
@@ -547,6 +549,11 @@ func TestRandomEdits(t *testing.T) {
 	}
 }
 
+// nobody listens to the events.
+type nobody struct{}
+
+func (nobody) Publish(context.Context, ddd.Transaction, ...ddd.DomainEvent) error { return nil }
+
 func TestAHandEditWins(t *testing.T) {
 	o := newOwner(t, example.Spec)
 	nas := o.id("nas")
@@ -563,7 +570,14 @@ func TestAHandEditWins(t *testing.T) {
 	if s = o.get(); s.CheckSeen() == nil || o.view().CanUndo {
 		t.Errorf("reread %v, undo %v", s.CheckSeen(), o.view().CanUndo)
 	}
-	o.do((*domain.Space).TakeIn, domain.Do(domain.Rename(nas, "cellar")))
+	// an act meant for what was there before is refused once
+	acts, rename := edit.NewCommands(o.db, o, o, nil, nobody{}), domain.Do(domain.Rename(nas, "cellar"))
+	if err := acts.Act(t.Context(), rename); reason(err) != "spec.yaml was changed, look again" || o.text() != byHand {
+		t.Errorf("%v\n%s", err, o.text())
+	}
+	if err := acts.Act(t.Context(), rename); err != nil {
+		t.Error(err)
+	}
 	if got := o.text(); got != strings.ReplaceAll(strings.ReplaceAll(byHand, "attic", "cellar"), "in the cellar", "in the attic") {
 		t.Errorf("%s", got)
 	}

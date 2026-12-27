@@ -190,7 +190,7 @@ func (c *Commands) Cut(ctx context.Context, edit domain.Edit) error {
 	if err != nil {
 		return err
 	}
-	invites, err := space.Ends(edit)
+	invites, err := space.InvitesEndedBy(edit)
 	if err != nil {
 		return err
 	}

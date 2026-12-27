@@ -57,9 +57,9 @@ func (h *Handlers) do(ctx context.Context, r ActionRequest) (added domain.NodeID
 
 func (r ActionRequest) action(added *domain.NodeID) (domain.Action, bool) {
 	node, pair := domain.NodeID(r.On), domain.ParsePair(r.On)
-	var place *domain.Position
+	var at *domain.Position
 	if r.Place != nil {
-		place = &domain.Position{X: r.Place.X, Y: r.Place.Y}
+		at = &domain.Position{X: r.Place.X, Y: r.Place.Y}
 	}
 	edits := map[string]domain.Edit{
 		"rename":           domain.Rename(node, r.To),
@@ -87,10 +87,10 @@ func (r ActionRequest) action(added *domain.NodeID) (domain.Action, bool) {
 			version, _ := strconv.Atoi(r.On)
 			return s.Restore(version)
 		},
-		"add": edit.Add(place, added),
+		"add": edit.Add(at, added),
 	}
-	if place != nil {
-		actions["move"] = func(s *domain.Space) error { return s.Move(node, *place) }
+	if at != nil {
+		actions["move"] = func(s *domain.Space) error { return s.Move(node, *at) }
 	}
 	action, ok := actions[r.Do]
 	return action, ok

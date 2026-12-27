@@ -116,7 +116,7 @@ func (p Pair) Other(id NodeID) NodeID {
 	return p.A
 }
 
-// first is the transport tried first.
+// First is the transport tried first.
 func (l Link) First() string {
 	if len(l.Transports) == 0 {
 		return ""
@@ -126,7 +126,7 @@ func (l Link) First() string {
 
 func (l Link) Equal(o Link) bool { return slices.Equal(l.Transports, o.Transports) }
 
-// addresses has the one used first, and those of its family beside it.
+// Addresses has the one used first, and those of its family beside it.
 func (n Node) Addresses() []netip.Addr {
 	var all []netip.Addr
 	for _, e := range n.Endpoints {
@@ -183,7 +183,7 @@ func find[T any](all []T, is func(T) bool) *T {
 	return nil
 }
 
-// node points into the network, as link does; nil when there is none.
+// Node points into the network, as Link does; nil when there is none.
 func (n Network) Node(id NodeID) *Node {
 	return find(n.Nodes, func(o Node) bool { return o.ID == id })
 }
@@ -271,7 +271,7 @@ func (n *Network) copyNode(from Network, id NodeID) {
 	}
 }
 
-// ends are in the order shown: a device before its server.
+// Ends are in the order shown: a device before its server.
 func (n Network) Ends(p Pair) (first, second NodeID) {
 	a, b := n.Node(p.A), n.Node(p.B)
 	if a != nil && b != nil && a.Kind > b.Kind {
