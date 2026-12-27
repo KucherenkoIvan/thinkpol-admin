@@ -31,7 +31,7 @@ type Feature struct {
 // New wires port → adapter, then use-cases, then transport. It fails when dir is
 // no space's folder.
 func New(dir string, db *kernelsqlite.Client, pub *events.ChannelPublisher, api localapiv1.LocalServiceClient) (*Feature, error) {
-	spaces, err := folder.New(dir, sqliteadapter.NewSpaceRepository(db), api)
+	spaces, err := folder.New(dir, sqliteadapter.New(db), api)
 	if err != nil {
 		return nil, err
 	}

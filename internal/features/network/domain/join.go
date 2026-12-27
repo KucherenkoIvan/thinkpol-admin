@@ -1,10 +1,20 @@
 package domain
 
-import "slices"
+import (
+	"slices"
+	"time"
+)
+
+// Place is the seat that an invite keeps in the map.
+type Place struct {
+	Node               NodeID // the id that the device will have
+	Approved, Declined bool
+	Until              time.Time
+}
 
 // waiting is a device of the draft that hasn't joined.
-func (s Space) waiting(id NodeID) (*Node, error) {
-	if n := s.Draft.node(id); n != nil && n.Invite != nil {
+func (s *Space) waiting(id NodeID) (*Node, error) {
+	if n := s.state.Draft.Node(id); n != nil && n.Invite != nil {
 		return n, nil
 	}
 	return nil, &NotFoundError{}
@@ -12,25 +22,25 @@ func (s Space) waiting(id NodeID) (*Node, error) {
 
 // Invites says which waiting device a line would give an invite, through which
 // server.
-func (s Space) Invites(layer Layer, from, to NodeID) (device, server Node, yes bool) {
-	first, second := s.Draft.ends(Between(from, to))
+func (s *Space) Invites(layer Layer, from, to NodeID) (device, server Node, yes bool) {
+	first, second := s.state.Draft.Ends(Between(from, to))
 	d, err := s.waiting(first)
-	if err != nil || layer != Physical || s.Draft.node(second) == nil {
+	if err != nil || layer != Physical || s.state.Draft.Node(second) == nil {
 		return device, server, false
 	}
 	_, edit := s.pull(layer, from, to)
-	return *d, *s.Draft.node(second), edit != nil
+	return *d, *s.state.Draft.Node(second), edit != nil
 }
 
 // Waiting is a device that hasn't joined and the server it is linked to.
-func (s Space) Waiting(id NodeID) (device, server Node, err error) {
+func (s *Space) Waiting(id NodeID) (device, server Node, err error) {
 	d, err := s.waiting(id)
 	if err != nil {
 		return device, server, err
 	}
-	for _, l := range s.Draft.Links {
-		if l.has(id) {
-			return *d, *s.Draft.node(l.other(id)), nil
+	for _, l := range s.state.Draft.Links {
+		if l.Has(id) {
+			return *d, *s.state.Draft.Node(l.Other(id)), nil
 		}
 	}
 	return *d, server, refuse("no link to a server")
@@ -38,17 +48,17 @@ func (s Space) Waiting(id NodeID) (device, server Node, err error) {
 
 // Ends are the open invites whose device an edit takes away or leaves without its
 // link: nobody would see them any more.
-func (s Space) Ends(edit Edit) ([]Invite, error) {
-	if s.Broken != "" {
-		return nil, refuse(s.Broken)
+func (s *Space) Ends(edit Edit) ([]Invite, error) {
+	if s.state.Broken != "" {
+		return nil, refuse(s.state.Broken)
 	}
-	next, err := s.Draft.with(edit)
+	next, err := s.state.Draft.with(edit)
 	if err != nil {
 		return nil, err
 	}
 	var ends []Invite
-	for _, n := range s.Draft.Nodes {
-		if n.Invite != nil && n.Invite.URL != "" && !n.Invite.Over && s.Draft.linked(n.ID) && !next.linked(n.ID) {
+	for _, n := range s.state.Draft.Nodes {
+		if n.Invite != nil && n.Invite.URL != "" && !n.Invite.Over && s.state.Draft.Linked(n.ID) && !next.Linked(n.ID) {
 			ends = append(ends, *n.Invite)
 		}
 	}
@@ -59,11 +69,11 @@ func (s Space) Ends(edit Edit) ([]Invite, error) {
 // it, so there is no way back to the drafts before.
 func (s *Space) Invited(device, server NodeID, invite Invite) error {
 	err := s.Edit(onNode(device, func(n *Network, d *Node) error {
-		if n.node(server) == nil {
+		if n.Node(server) == nil {
 			return &NotFoundError{}
 		}
 		d.Invite = &invite
-		n.Links = slices.DeleteFunc(n.Links, func(l Link) bool { return l.has(device) })
+		n.Links = slices.DeleteFunc(n.Links, func(l Link) bool { return l.Has(device) })
 		n.Links = append(n.Links, n.newLink(Between(device, server)))
 		return nil
 	}))
@@ -73,11 +83,42 @@ func (s *Space) Invited(device, server NodeID, invite Invite) error {
 	return s.Published()
 }
 
-// Joined ends the waiting: the device is in the folder now, under another id. The
+// NameInMap is a server's name in the last map. A device that joins goes into the
+// map and into the spec, so both have to call its servers the same.
+func (s *Space) NameInMap(server NodeID) (string, error) {
+	if s.state.Broken != "" {
+		return "", refuse(s.state.Broken)
+	}
+	now, live := s.state.Draft.Node(server), s.Live().Node(server)
+	if now == nil {
+		return "", &NotFoundError{}
+	}
+	if live == nil || live.Name != now.Name {
+		return "", publishFirst(now.Name)
+	}
+	return live.Name, nil
+}
+
+// settle looks at what became of the invites, here or by the link commands.
+func (s *Space) settle(now time.Time) {
+	for _, n := range slices.Clone(s.state.Draft.Nodes) {
+		if n.Invite == nil || n.Invite.URL == "" {
+			continue
+		}
+		place := find(s.state.Places, func(p Place) bool { return p.Node == n.Invite.Place })
+		if place != nil && place.Approved {
+			s.joined(n.ID, place.Node)
+			continue
+		}
+		n.Invite.Over = place == nil || place.Declined || !now.Before(place.Until)
+	}
+}
+
+// joined ends the waiting: the device is in the folder now, under another id. The
 // drafts before don't have it.
-func (s *Space) Joined(device, now NodeID) {
-	s.Places[now] = s.Places[device]
-	delete(s.Places, device)
-	s.Draft.remove(device)
-	_ = s.Published()
+func (s *Space) joined(device, now NodeID) {
+	s.state.Positions[now] = s.state.Positions[device]
+	delete(s.state.Positions, device)
+	s.state.Draft.remove(device)
+	s.state.Past, s.state.Future = nil, nil
 }

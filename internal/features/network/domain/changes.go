@@ -8,19 +8,19 @@ import (
 
 // Change is one line of what differs between the published map and the draft.
 type Change struct {
-	ID    string `json:"id"`
-	Sign  string `json:"sign"` // + - or · for something set to another value
-	Words []Word `json:"words"`
+	ID    string
+	Sign  string // + - or · for something set to another value
+	Words []Word
 	// On is the node or the pair to show it on.
-	On string `json:"on"`
+	On string
 
 	takeBack Edit
 }
 
 // Word is quiet when it only joins the others.
 type Word struct {
-	Text  string `json:"text"`
-	Quiet bool   `json:"quiet"`
+	Text  string
+	Quiet bool
 }
 
 func (c Change) text() string {
@@ -50,18 +50,18 @@ func edit(change func(n *Network)) Edit {
 // changes leaves out the devices that wait to join.
 func changes(old, now Network) []Change {
 	var all []Change
-	skip := func(id NodeID) bool { o := now.node(id); return o != nil && o.Invite != nil }
+	skip := func(id NodeID) bool { o := now.Node(id); return o != nil && o.Invite != nil }
 	name := func(id NodeID) string {
-		if o := now.node(id); o != nil {
+		if o := now.Node(id); o != nil {
 			return o.Name
 		}
-		return old.node(id).Name
+		return old.Node(id).Name
 	}
 	add := func(what, sign, on string, takeBack Edit, texts ...string) {
 		all = append(all, Change{ID: what + ":" + on, Sign: sign, On: on, Words: words(texts...), takeBack: takeBack})
 	}
 	pairName := func(p Pair, between string) string {
-		first, second := now.ends(p)
+		first, second := now.Ends(p)
 		return name(first) + between + name(second)
 	}
 
@@ -69,7 +69,7 @@ func changes(old, now Network) []Change {
 		if skip(o.ID) {
 			continue
 		}
-		on, was := string(o.ID), old.node(o.ID)
+		on, was := string(o.ID), old.Node(o.ID)
 		if was == nil {
 			add("node", "+", on, Remove(o.ID), o.Name, string(o.Kind))
 			continue
@@ -85,22 +85,22 @@ func changes(old, now Network) []Change {
 		addressChange(o, *was, func(sign string, texts ...string) {
 			add("address", sign, on, endpoints, append([]string{was.Name, "address"}, texts...)...)
 		})
-		if o.port() != was.port() {
+		if o.Port() != was.Port() {
 			add("port", "·", on, restore(func(node *Node) {
-				now := node.port()
+				now := node.Port()
 				node.moveEndpoints(func(e *Endpoint) {
 					if e.Port == now {
-						e.Port = was.port()
+						e.Port = was.Port()
 					}
 				})
-			}), was.Name, "port", strconv.Itoa(int(o.port())))
+			}), was.Name, "port", strconv.Itoa(int(o.Port())))
 		}
 		if len(all) == before && !slices.Equal(o.Endpoints, was.Endpoints) {
 			add("endpoints", "·", on, endpoints, was.Name, "endpoints")
 		}
 	}
 	for _, was := range old.Nodes {
-		if now.node(was.ID) == nil {
+		if now.Node(was.ID) == nil {
 			add("node", "−", string(was.ID), edit(func(n *Network) { n.copyNode(old, was.ID) }), was.Name)
 		}
 	}
@@ -115,10 +115,10 @@ func changes(old, now Network) []Change {
 		if skip(l.A) || skip(l.B) {
 			continue
 		}
-		switch was := old.link(l.Pair); {
+		switch was := old.Link(l.Pair); {
 		case was == nil:
 			add("link", "+", l.String(), Unlink(l.Pair), pairName(l.Pair, " – "), "link")
-		case !l.equal(*was):
+		case !l.Equal(*was):
 			var order []string
 			for _, t := range l.Transports {
 				if !t.Off {
@@ -132,13 +132,13 @@ func changes(old, now Network) []Change {
 		}
 	}
 	for _, was := range old.Links {
-		if now.link(was.Pair) == nil && now.both(was.Pair) {
+		if now.Link(was.Pair) == nil && now.both(was.Pair) {
 			add("link", "−", was.String(), setLink(was), pairName(was.Pair, " – "), "link")
 		}
 	}
 
 	for _, o := range now.Nodes {
-		exit, was := now.exitFor(o.ID), old.exitFor(o.ID)
+		exit, was := now.ExitFor(o.ID), old.ExitFor(o.ID)
 		if exit == was || skip(o.ID) {
 			continue
 		}
@@ -149,10 +149,10 @@ func changes(old, now Network) []Change {
 			sign, shown = "−", was
 		}
 		takeBack := func(n *Network) error {
-			if was != "" && n.node(was) == nil {
+			if was != "" && n.Node(was) == nil {
 				return refuse(name(was) + " is removed")
 			}
-			n.node(o.ID).Exit = was
+			n.Node(o.ID).Exit = was
 			return nil
 		}
 		add("exit", sign, string(o.ID), takeBack, o.Name, "internet through", name(shown))
@@ -170,9 +170,9 @@ func changes(old, now Network) []Change {
 	}
 
 	for _, s := range slices.Concat(now.Nodes, old.Nodes) {
-		sites, was := now.sitesThrough(s.ID), old.sitesThrough(s.ID)
+		sites, was := now.SitesThrough(s.ID), old.SitesThrough(s.ID)
 		seen := slices.ContainsFunc(all, func(c Change) bool { return c.ID == "sites:"+string(s.ID) })
-		if seen || sameSites(sites, was) {
+		if seen || SameSites(sites, was) {
 			continue
 		}
 		shown := "no sites"
@@ -180,7 +180,7 @@ func changes(old, now Network) []Change {
 			shown = strings.Join(sites, ", ")
 		}
 		takeBack := func(n *Network) error {
-			if n.node(s.ID) == nil {
+			if n.Node(s.ID) == nil {
 				return refuse(s.Name + " is removed")
 			}
 			n.setSites(s.ID, was)
@@ -191,13 +191,13 @@ func changes(old, now Network) []Change {
 	return all
 }
 
-func sameSites(a, b []string) bool {
+func SameSites(a, b []string) bool {
 	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
 }
 
 // addressChange tells a new address from an old one kept beside it.
 func addressChange(now, was Node, add func(sign string, texts ...string)) {
-	a, b := now.addresses(), was.addresses()
+	a, b := now.Addresses(), was.Addresses()
 	switch {
 	case slices.Equal(a, b) || len(a) == 0 || len(b) == 0:
 	case len(a) > 1 && a[0] != b[0]:

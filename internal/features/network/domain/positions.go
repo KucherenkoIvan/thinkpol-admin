@@ -1,0 +1,52 @@
+package domain
+
+import (
+	"fmt"
+	"maps"
+	"math"
+)
+
+// Position is where a node is on the canvas.
+type Position struct{ X, Y float64 }
+
+const maxDistance = 1_000_000 // from the canvas's origin along each axis
+
+func (s *Space) Move(id NodeID, to Position) error {
+	if s.state.Draft.Node(id) == nil && s.Live().Node(id) == nil {
+		return &NotFoundError{}
+	}
+	return s.Arrange(map[NodeID]Position{id: to})
+}
+
+// Arrange leaves the nodes alone that have no new position.
+func (s *Space) Arrange(positions map[NodeID]Position) error {
+	for _, to := range positions {
+		if math.Abs(to.X) > maxDistance || math.Abs(to.Y) > maxDistance {
+			return refuse("too far")
+		}
+	}
+	maps.Copy(s.state.Positions, positions)
+	s.changed()
+	return nil
+}
+
+// Add puts a new device on the canvas. It isn't in the space until it joins.
+func (s *Space) Add(at Position) (NodeID, error) {
+	s.state.Added++
+	id := NodeID(fmt.Sprintf("n%d", s.state.Added))
+	if err := s.Arrange(map[NodeID]Position{id: at}); err != nil {
+		return "", err
+	}
+	node := Node{ID: id, Kind: Device, Icon: "laptop", Name: s.freeName("laptop"), Invite: &Invite{}}
+	return id, s.Edit(edit(func(n *Network) { n.Nodes = append(n.Nodes, node) }))
+}
+
+func (s *Space) freeName(base string) string {
+	for i, name := 2, base; ; i++ {
+		taken := func(n Node) bool { return n.Name == name }
+		if find(s.state.Draft.Nodes, taken) == nil && find(s.Live().Nodes, taken) == nil {
+			return name
+		}
+		name = fmt.Sprintf("%s-%d", base, i)
+	}
+}

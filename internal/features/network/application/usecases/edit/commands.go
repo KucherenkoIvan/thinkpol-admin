@@ -41,7 +41,7 @@ func (c *Commands) Refresh(ctx context.Context) error {
 }
 
 func (c *Commands) refresh(ctx context.Context) error {
-	return c.change(ctx, func(*domain.Space) error { return nil })
+	return c.change(ctx, (*domain.Space).TakeIn)
 }
 
 func (c *Commands) act(ctx context.Context, act domain.Action) error {
@@ -51,17 +51,19 @@ func (c *Commands) act(ctx context.Context, act domain.Action) error {
 	return c.change(ctx, act)
 }
 
-// read refuses once when somebody else wrote the spec: what is asked was meant
-// for what the owner saw.
-func (c *Commands) read(ctx context.Context) (domain.Space, error) {
+// read is before anything that was asked for what the admin saw.
+func (c *Commands) read(ctx context.Context) (*domain.Space, error) {
 	space, err := c.spaces.Get(ctx, ddd.NoTransaction)
-	if err != nil || !space.Reread {
-		return space, err
+	if err != nil {
+		return nil, err
 	}
-	if err := c.refresh(ctx); err != nil {
-		return space, err
+	if changed := space.CheckSeen(); changed != nil {
+		if err := c.refresh(ctx); err != nil {
+			return nil, err
+		}
+		return nil, changed
 	}
-	return space, domain.Refuse("spec.yaml was changed, look again")
+	return space, nil
 }
 
 func (c *Commands) change(ctx context.Context, act domain.Action) error {
@@ -70,13 +72,16 @@ func (c *Commands) change(ctx context.Context, act domain.Action) error {
 		if err != nil {
 			return err
 		}
-		if err := act(&space); err != nil {
+		if err := FillPositions(space); err != nil {
+			return err
+		}
+		if err := act(space); err != nil {
 			return err
 		}
 		if err := c.spaces.Save(ctx, tx, space); err != nil {
 			return err
 		}
-		return c.events.Publish(ctx, tx, domain.NewSpaceChangedEvent())
+		return c.events.Publish(ctx, tx, space.PopEvents()...)
 	})
 }
 
@@ -113,18 +118,24 @@ func (c *Commands) Pull(ctx context.Context, layer domain.Layer, from, to domain
 		return err
 	}
 	if device, server, yes := space.Invites(layer, from, to); yes {
-		return c.invite(ctx, device, server)
+		return c.invite(ctx, space, device, server)
 	}
 	return c.act(ctx, func(s *domain.Space) error { return s.Pull(layer, from, to) })
 }
 
 // NewInvite is for a device whose link is over.
 func (c *Commands) NewInvite(ctx context.Context, id domain.NodeID) error {
-	return c.onWaiting(ctx, id, func(device, server domain.Node) error { return c.invite(ctx, device, server) })
+	return c.onWaiting(ctx, id, func(space *domain.Space, device, server domain.Node) error {
+		return c.invite(ctx, space, device, server)
+	})
 }
 
-func (c *Commands) invite(ctx context.Context, device, server domain.Node) error {
-	invite, err := c.builder.Invite(ctx, device, server)
+func (c *Commands) invite(ctx context.Context, space *domain.Space, device, server domain.Node) error {
+	via, err := space.NameInMap(server.ID)
+	if err != nil {
+		return err
+	}
+	invite, err := c.builder.Invite(ctx, device.Name, via)
 	if invite == nil {
 		return err
 	}
@@ -133,14 +144,22 @@ func (c *Commands) invite(ctx context.Context, device, server domain.Node) error
 
 // Approve lets the machine in that shows the code.
 func (c *Commands) Approve(ctx context.Context, id domain.NodeID, code string) error {
-	return c.onWaiting(ctx, id, func(device, server domain.Node) error {
-		return errors.Join(c.sent(c.builder.Approve(ctx, device, server, code)), c.refresh(ctx))
+	return c.onWaiting(ctx, id, func(space *domain.Space, device, server domain.Node) error {
+		_, err := space.NameInMap(server.ID)
+		exit := ""
+		if err == nil && device.Exit != "" {
+			exit, err = space.NameInMap(device.Exit)
+		}
+		if err != nil {
+			return err
+		}
+		return errors.Join(c.sent(c.builder.Approve(ctx, device, exit, code)), c.refresh(ctx))
 	})
 }
 
 func (c *Commands) Decline(ctx context.Context, id domain.NodeID) error {
-	return c.onWaiting(ctx, id, func(device, _ domain.Node) error {
-		return errors.Join(c.sent(c.builder.Decline(ctx, *device.Invite)), c.refresh(ctx))
+	return c.onWaiting(ctx, id, func(_ *domain.Space, device, _ domain.Node) error {
+		return errors.Join(c.sent(c.builder.Decline(ctx, device.Invite.Name)), c.refresh(ctx))
 	})
 }
 
@@ -151,7 +170,7 @@ func (c *Commands) sent(err error) error {
 	return err
 }
 
-func (c *Commands) onWaiting(ctx context.Context, id domain.NodeID, do func(device, server domain.Node) error) error {
+func (c *Commands) onWaiting(ctx context.Context, id domain.NodeID, do func(space *domain.Space, device, server domain.Node) error) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	space, err := c.read(ctx)
@@ -162,7 +181,7 @@ func (c *Commands) onWaiting(ctx context.Context, id domain.NodeID, do func(devi
 	if err != nil {
 		return err
 	}
-	return do(device, server)
+	return do(space, device, server)
 }
 
 // Cut is an edit that may take a link away: the invite that was for it ends first.
@@ -178,7 +197,7 @@ func (c *Commands) Cut(ctx context.Context, edit domain.Edit) error {
 		return err
 	}
 	for _, invite := range invites {
-		if err := c.sent(c.builder.Decline(ctx, invite)); err != nil {
+		if err := c.sent(c.builder.Decline(ctx, invite.Name)); err != nil {
 			return err
 		}
 	}

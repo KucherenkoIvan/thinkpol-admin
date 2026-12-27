@@ -45,22 +45,13 @@ func (s source) ways() []domain.Pair {
 	return all
 }
 
-func node(n domain.Network, id domain.NodeID) (domain.Node, bool) {
-	i := slices.IndexFunc(n.Nodes, func(o domain.Node) bool { return o.ID == id })
-	if i < 0 {
-		return domain.Node{}, false
-	}
-	return n.Nodes[i], true
-}
-
 // ends are a device and its server, or two servers.
 func ends(n domain.Network, p domain.Pair) (domain.Node, domain.Node) {
-	a, _ := node(n, p.A)
-	b, _ := node(n, p.B)
+	a, b := n.Node(p.A), n.Node(p.B)
 	if a.Kind == domain.Server {
-		return b, a
+		return *b, *a
 	}
-	return a, b
+	return *a, *b
 }
 
 func order(n domain.Network, p domain.Pair) (names []string, linked bool) {
@@ -123,7 +114,7 @@ func rewrite(s source, want domain.Network, before []source) (source, error) {
 
 func (s *source) setNodes(want domain.Network, before []source) error {
 	for _, o := range s.network().Nodes {
-		if _, stays := node(want, o.ID); !stays {
+		if want.Node(o.ID) == nil {
 			if err := s.take(s.Remove(o.Name)); err != nil {
 				return err
 			}
@@ -151,7 +142,7 @@ func (s *source) setNodes(want domain.Network, before []source) error {
 		}
 	}
 	for _, o := range want.Nodes {
-		now, _ := node(s.network(), o.ID)
+		now := s.network().Node(o.ID)
 		if slices.Equal(now.Endpoints, o.Endpoints) {
 			continue
 		}
@@ -171,7 +162,7 @@ func (s *source) rename(want domain.Network) error {
 	for {
 		from, to := "", ""
 		for _, name := range slices.Sorted(maps.Keys(s.ids)) {
-			o, _ := node(want, s.ids[name])
+			o := want.Node(s.ids[name])
 			if o.Name == name {
 				continue
 			}
@@ -225,7 +216,7 @@ func (s *source) setLinks(want domain.Network, _ []source) error {
 
 func (s *source) setRoutes(want domain.Network, _ []source) error {
 	for _, o := range want.Nodes {
-		if now, _ := node(s.network(), o.ID); now.Exit != o.Exit {
+		if now := s.network().Node(o.ID); now.Exit != o.Exit {
 			if err := s.take(s.SetExit(o.Name, s.name(o.Exit))); err != nil {
 				return err
 			}
@@ -272,11 +263,11 @@ func (s *source) setWays(want domain.Network, was []domain.Pair, before domain.N
 			continue
 		}
 		alone := !slices.ContainsFunc(was, func(p domain.Pair) bool { return p.A == d.ID || p.B == d.ID })
-		old, _ := node(before, d.ID)
+		old := before.Node(d.ID)
 		for _, server := range is.Nodes {
 			goes := d.Exit == server.ID ||
 				!d.Outside && slices.ContainsFunc(is.Rules, func(r domain.Rule) bool { return r.Server == server.ID })
-			if goes && (alone || d.Exit != old.Exit || slices.Contains(was, domain.Between(d.ID, server.ID))) {
+			if goes && (alone || old == nil || d.Exit != old.Exit || slices.Contains(was, domain.Between(d.ID, server.ID))) {
 				_ = s.take(s.Reach(d.Name, server.Name))
 			}
 		}

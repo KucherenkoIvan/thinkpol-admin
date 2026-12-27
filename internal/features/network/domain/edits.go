@@ -43,7 +43,7 @@ var (
 
 func onNode(id NodeID, edit func(n *Network, node *Node) error) Edit {
 	return func(n *Network) error {
-		node := n.node(id)
+		node := n.Node(id)
 		if node == nil {
 			return &NotFoundError{}
 		}
@@ -63,7 +63,7 @@ func onServer(id NodeID, edit func(n *Network, server *Node) error) Edit {
 
 func onLink(p Pair, edit func(n *Network, link *Link) error) Edit {
 	return func(n *Network) error {
-		link := n.link(p)
+		link := n.Link(p)
 		if link == nil {
 			return &NotFoundError{}
 		}
@@ -107,7 +107,7 @@ func SetAddress(id NodeID, text string) Edit {
 
 func DropOldAddress(id NodeID) Edit {
 	return onServer(id, func(_ *Network, server *Node) error {
-		if all := server.addresses(); len(all) > 1 {
+		if all := server.Addresses(); len(all) > 1 {
 			server.Endpoints = slices.DeleteFunc(server.Endpoints, func(e Endpoint) bool { return e.Addr == all[1] })
 		}
 		return nil
@@ -120,10 +120,10 @@ func SetPort(id NodeID, text string) Edit {
 		if err != nil || port == 0 {
 			return refuse("a port is 1 to 65535")
 		}
-		if server.OwnListen && uint16(port) != server.port() {
+		if server.OwnListen && uint16(port) != server.Port() {
 			return refuse("its listen is set in the spec")
 		}
-		was := server.port()
+		was := server.Port()
 		server.moveEndpoints(func(e *Endpoint) {
 			if e.Port == was {
 				e.Port = uint16(port)
@@ -176,7 +176,7 @@ func SwitchTransport(p Pair, name string) Edit {
 }
 
 func (n Network) letsOut(server NodeID) error {
-	switch s := n.node(server); {
+	switch s := n.Node(server); {
 	case s == nil || s.Kind != Server:
 		return &NotFoundError{}
 	case !s.Egress:
@@ -204,7 +204,7 @@ func SetExit(device, server NodeID) Edit {
 
 func SwitchTalk(p Pair) Edit {
 	return func(n *Network) error {
-		a, b := n.node(p.A), n.node(p.B)
+		a, b := n.Node(p.A), n.Node(p.B)
 		if a == nil || b == nil {
 			return &NotFoundError{}
 		}
@@ -230,7 +230,7 @@ func AddSite(server NodeID, site string) Edit {
 			return refuse("a site is a name like example.com")
 		}
 		if r := find(n.Rules, func(r Rule) bool { return r.Site == site }); r != nil {
-			return refuse("it already goes through " + n.node(r.Server).Name)
+			return refuse("it already goes through " + n.Node(r.Server).Name)
 		}
 		n.Rules = append(n.Rules, Rule{site, server})
 		return n.letsOut(server)

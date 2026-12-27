@@ -25,9 +25,3 @@ type LinkHealth struct {
 	Transport string    // in use
 	Traffic   float64   // Mbit/s
 }
-
-// Samples are the last hour of one link, the newest last.
-type Samples struct {
-	// Delays are in milliseconds, 0 where nothing came through.
-	Delays []float64 `json:"delays"`
-}

@@ -25,6 +25,7 @@ import (
 
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/devmap"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/example"
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/edit"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
 	"github.com/KucherenkoIvan/thinkpol-admin/ui"
 )
@@ -164,14 +165,14 @@ func (b *browser) do(method, path, body string, change func(*http.Request)) *htt
 }
 
 // tab opens the live stream; next waits for the next view on it.
-func (b *browser) tab() (next func() domain.View) {
+func (b *browser) tab() (next func() edit.View) {
 	b.t.Helper()
 	resp := b.do("GET", "/api/view?key="+b.key, "", nil)
 	if resp.StatusCode != http.StatusOK {
 		b.t.Fatalf("the stream answers %d", resp.StatusCode)
 	}
 	lines := bufio.NewScanner(resp.Body)
-	return func() (v domain.View) {
+	return func() (v edit.View) {
 		b.t.Helper()
 		for lines.Scan() {
 			if data, ok := strings.CutPrefix(lines.Text(), "data:"); ok {
@@ -202,15 +203,15 @@ func (b *browser) get(path string, into any) {
 	}
 }
 
-func placeOf(t *testing.T, v domain.View, id domain.NodeID) domain.Place {
+func placeOf(t *testing.T, v edit.View, id domain.NodeID) domain.Position {
 	t.Helper()
 	for _, n := range v.Nodes {
 		if n.ID == id {
-			return domain.Place{X: n.X, Y: n.Y}
+			return domain.Position{X: n.X, Y: n.Y}
 		}
 	}
 	t.Fatalf("no %s in %v", id, v)
-	return domain.Place{}
+	return domain.Position{}
 }
 
 func TestOnlyTheOwnersBrowserGetsIn(t *testing.T) {
@@ -268,7 +269,7 @@ func TestOnlyTheOwnersBrowserGetsIn(t *testing.T) {
 			t.Errorf("%s %s with the cookie but not the key: %d", r.method, r.path, code)
 		}
 	}
-	if v := owner.tab()(); placeOf(t, v, h.ids["laptop"]) == (domain.Place{X: 1, Y: 2}) || v.Machines != 5 {
+	if v := owner.tab()(); placeOf(t, v, h.ids["laptop"]) == (domain.Position{X: 1, Y: 2}) || v.Machines != 5 {
 		t.Error("a refused request changed something")
 	}
 	sameOrigin := func(r *http.Request) { r.Header.Set("Origin", owner.origin) }
@@ -306,9 +307,9 @@ func (b *browser) ok(action string) string {
 }
 
 // until reads views until one is as wanted.
-func until(t *testing.T, next func() domain.View, is func(domain.View) bool) domain.View {
+func until(t *testing.T, next func() edit.View, is func(edit.View) bool) edit.View {
 	t.Helper()
-	var last domain.View
+	var last edit.View
 	_, _, line, _ := runtime.Caller(1)
 	timeout := time.AfterFunc(10*time.Second, func() { panic(fmt.Sprintf("line %d: the view never came, the last is %+v", line, last)) })
 	defer timeout.Stop()
@@ -327,10 +328,10 @@ func TestAChangeReachesOtherTabsAndOutlivesTheApp(t *testing.T) {
 	if v := first(); v.Machines != 5 || len(v.Links) != 7 || len(v.Changes) != 0 {
 		t.Fatalf("%+v", v)
 	}
-	want := domain.Place{X: -12.5}
+	want := domain.Position{X: -12.5}
 	b.ok(h.say(`{"do":"move","on":"<nas>","place":{"x":-12.5,"y":0}}`))
-	for _, next := range []func() domain.View{first, second} {
-		until(t, next, func(v domain.View) bool { return placeOf(t, v, h.ids["nas"]) == want })
+	for _, next := range []func() edit.View{first, second} {
+		until(t, next, func(v edit.View) bool { return placeOf(t, v, h.ids["nas"]) == want })
 	}
 	if body := b.ok(`{"do":"add","place":{"x":7,"y":8}}`); body != `{"added":"n1"}` {
 		t.Errorf("adding: %s", body)
@@ -347,7 +348,7 @@ func TestAChangeReachesOtherTabsAndOutlivesTheApp(t *testing.T) {
 		body string
 	}{
 		`{"do":"move","on":"toaster","place":{"x":1,"y":1}}`:          {http.StatusNotFound, "not_found"},
-		`{"do":"move","on":"<nas>"}`:                                  {http.StatusNotFound, "not_found"},
+		`{"do":"move","on":"<nas>"}`:                                  {http.StatusBadRequest, "unknown_action"},
 		`{"do":"move","on":"<nas>","place":{"x":1000001}}`:            {http.StatusBadRequest, "too far"},
 		`{"do":"rename","on":"<nas>","to":"relay"}`:                   {http.StatusBadRequest, "there would be two machines named relay"},
 		`{"do":"pull","layer":"network","on":"<nas>","to":"<relay>"}`: {http.StatusBadRequest, "already linked"},
@@ -363,11 +364,11 @@ func TestAChangeReachesOtherTabsAndOutlivesTheApp(t *testing.T) {
 			t.Errorf("%s: %d, %s", action, code, body)
 		}
 	}
-	var pulls []domain.Pull
+	var pulls []edit.Pull
 	if b.get(h.say("/api/pulls/network/<nas>"), &pulls); len(pulls) != 5 {
 		t.Errorf("%+v", pulls)
 	}
-	var samples domain.Samples
+	var samples edit.Samples
 	if b.get("/api/samples/"+pair, &samples); samples.Delays == nil || len(samples.Delays) != 0 {
 		t.Errorf("another machine's link: %+v", samples)
 	}
@@ -386,7 +387,7 @@ func TestAChangeReachesOtherTabsAndOutlivesTheApp(t *testing.T) {
 	}
 }
 
-func hasMap(v domain.View, id domain.NodeID) int {
+func hasMap(v edit.View, id domain.NodeID) int {
 	for _, n := range v.Nodes {
 		if n.ID == id {
 			return n.Has
@@ -400,13 +401,13 @@ func TestPublish(t *testing.T) {
 	link, _ := start(t, h.cfg)
 	b := open(t, link)
 	next := b.tab()
-	known := func(v domain.View) bool { return v.Known == 3 && v.Online == 3 && v.Problem == "" }
+	known := func(v edit.View) bool { return v.Known == 3 && v.Online == 3 && v.Problem == "" }
 	v := until(t, next, known)
 	if hasMap(v, h.ids["laptop"]) != 1 || hasMap(v, h.ids["relay"]) != 1 || hasMap(v, h.ids["nas"]) != 0 {
 		t.Errorf("%+v", v.Nodes)
 	}
 	mine := domain.Between(h.ids["laptop"], h.ids["relay"]).String()
-	var samples domain.Samples
+	var samples edit.Samples
 	if b.get("/api/samples/"+mine, &samples); len(samples.Delays) != 1 || samples.Delays[0] <= 0 {
 		t.Errorf("%+v", samples)
 	}
@@ -414,7 +415,7 @@ func TestPublish(t *testing.T) {
 	// this machine still sees the server that its traffic doesn't leave from any more
 	b.ok(h.say(`{"do":"exit","on":"<laptop>","to":"<relay>"}`))
 	b.ok(`{"do":"publish"}`)
-	v = until(t, next, func(v domain.View) bool { return v.Version == 2 && v.UpToDate == 3 && !v.Publishing && !v.CanUndo })
+	v = until(t, next, func(v edit.View) bool { return v.Version == 2 && v.UpToDate == 3 && !v.Publishing && !v.CanUndo })
 	if len(v.Changes) != 0 || v.Maps[0].Title != "laptop internet through relay" {
 		t.Errorf("%+v, %+v", v.Changes, v.Maps)
 	}
@@ -427,13 +428,13 @@ func TestPublish(t *testing.T) {
 	h.ids["pair"] = domain.NodeID(domain.Between(h.ids["nas"], h.ids["relay-home"]).String())
 	b.ok(h.say(`{"do":"unlink","on":"<pair>"}`))
 	b.ok(`{"do":"publish"}`)
-	until(t, next, func(v domain.View) bool { return v.Version == 3 && !v.Publishing })
+	until(t, next, func(v edit.View) bool { return v.Version == 3 && !v.Publishing })
 	b.ok(h.say(`{"do":"address","on":"<relay>","to":"203.0.113.1"}`))
 	if _, body := b.act(`{"do":"publish"}`); !strings.Contains(body, "it would cut off ") {
 		t.Error(body)
 	}
 	b.ok(`{"do":"publish","to":"anyway"}`)
-	until(t, next, func(v domain.View) bool { return v.Version == 4 && !v.Publishing })
+	until(t, next, func(v edit.View) bool { return v.Version == 4 && !v.Publishing })
 	b.ok(h.say(`{"do":"remove","on":"<laptop>"}`))
 	if _, body := b.act(`{"do":"publish","to":"anyway"}`); !strings.Contains(body, "this machine would leave the space") {
 		t.Error(body)
@@ -458,12 +459,12 @@ func TestAMapThatIsNotOut(t *testing.T) {
 	link, _ := start(t, h.cfg)
 	b := open(t, link)
 	next := b.tab()
-	until(t, next, func(v domain.View) bool { return v.Unsent })
+	until(t, next, func(v edit.View) bool { return v.Unsent })
 	built, away := filepath.Join(h.cfg.dir, "map.bin"), filepath.Join(h.cfg.dir, "away")
 	if err := os.Rename(built, away); err != nil {
 		t.Fatal(err)
 	}
-	if code, body := b.act(`{"do":"publish"}`); code != http.StatusBadRequest || !strings.Contains(body, "not sent: there is no map.bin") {
+	if code, body := b.act(`{"do":"publish"}`); code != http.StatusInternalServerError || !strings.Contains(body, "not sent: there is no map.bin") {
 		t.Errorf("%d, %s", code, body)
 	}
 	if err := os.Rename(away, built); err != nil {
@@ -471,7 +472,7 @@ func TestAMapThatIsNotOut(t *testing.T) {
 	}
 	b.ok(h.say(`{"do":"rename","on":"<nas>","to":"attic"}`))
 	b.ok(`{"do":"publish"}`)
-	v := until(t, next, func(v domain.View) bool { return !v.Unsent && !v.Publishing })
+	v := until(t, next, func(v edit.View) bool { return !v.Unsent && !v.Publishing })
 	if h.Handed != 2 || len(v.Changes) != 1 || v.Version != 1 {
 		t.Errorf("%d sent, %+v", h.Handed, v)
 	}
@@ -486,7 +487,7 @@ func TestAMapThatIsNotOut(t *testing.T) {
 	}
 	t.Cleanup(func() { mode(0o700) }) // so that it can be removed
 	mode(0o500)
-	if code, body := b.act(`{"do":"publish"}`); code != http.StatusBadRequest || !strings.Contains(body, "permission denied") || strings.Contains(body, h.cfg.dir) {
+	if code, body := b.act(`{"do":"publish"}`); code != http.StatusInternalServerError || !strings.Contains(body, "permission denied") || strings.Contains(body, h.cfg.dir) {
 		t.Errorf("%d, %s", code, body)
 	}
 	mode(0o700)
@@ -495,13 +496,13 @@ func TestAMapThatIsNotOut(t *testing.T) {
 	}
 
 	h.Off()
-	until(t, next, func(v domain.View) bool { return v.Problem == "thinkpol is off on this machine" && v.Online == 0 })
+	until(t, next, func(v edit.View) bool { return v.Problem == "thinkpol is off on this machine" && v.Online == 0 })
 	if _, body := b.act(`{"do":"publish"}`); !strings.Contains(body, "thinkpol is off") || h.Handed != 2 {
 		t.Error(body)
 	}
 	h.Up()
 	h.Down("relay")
-	v = until(t, next, func(v domain.View) bool { return len(v.Alarms) == 1 && v.Online == 2 })
+	v = until(t, next, func(v edit.View) bool { return len(v.Alarms) == 1 && v.Online == 2 })
 	if v.Alarms[0].Name != "laptop – relay" {
 		t.Errorf("%+v", v)
 	}
@@ -521,14 +522,14 @@ func TestSomebodyElseWritesTheSpec(t *testing.T) {
 	}
 	// their text has the old name, whose public file went with the rename
 	write(strings.Replace(example.Spec, "exit: relay}", "exit: relay-home}", 1))
-	v := until(t, next, func(v domain.View) bool {
+	v := until(t, next, func(v edit.View) bool {
 		return !v.CanUndo && len(v.Changes) > 0 && v.Changes[0].ID != "name:"+string(h.ids["nas"])
 	})
 	if len(v.Changes) != 3 { // the sites of both servers, and a chain that has another's exit
 		t.Errorf("%+v", v.Changes)
 	}
 	if v.CantBuild != "" { // for a moment
-		until(t, next, func(v domain.View) bool { return v.CantBuild == "" })
+		until(t, next, func(v edit.View) bool { return v.CantBuild == "" })
 	}
 	// what they wrote was seen a moment ago: an act meant for what was there before is refused once
 	write(example.Spec + "# theirs\n")
@@ -539,12 +540,12 @@ func TestSomebodyElseWritesTheSpec(t *testing.T) {
 	b.ok(rename)
 	b.ok(`{"do":"undo"}`)
 	write("nodes: [")
-	v = until(t, next, func(v domain.View) bool { return v.CantBuild != "" })
+	v = until(t, next, func(v edit.View) bool { return v.CantBuild != "" })
 	if !strings.HasPrefix(v.CantBuild, "spec.yaml, line 1: ") || len(v.Nodes) != 5 {
 		t.Errorf("%+v", v)
 	}
 	write(example.Spec)
-	until(t, next, func(v domain.View) bool { return v.CantBuild == "" && len(v.Changes) == 0 })
+	until(t, next, func(v edit.View) bool { return v.CantBuild == "" && len(v.Changes) == 0 })
 }
 
 func TestADeviceJoinsOnTheCanvas(t *testing.T) {
@@ -552,20 +553,20 @@ func TestADeviceJoinsOnTheCanvas(t *testing.T) {
 	link, _ := start(t, h.cfg)
 	b := open(t, link)
 	next := b.tab()
-	until(t, next, func(v domain.View) bool { return v.Known == 3 })
+	until(t, next, func(v edit.View) bool { return v.Known == 3 })
 	b.ok(h.say(`{"do":"rename","on":"<nas>","to":"attic"}`)) // waits for its own map
 
-	device := func(v domain.View, id domain.NodeID) (n domain.NodeView) {
+	device := func(v edit.View, id domain.NodeID) (n edit.NodeView) {
 		for _, n = range v.Nodes {
 			if n.ID == id {
 				return n
 			}
 		}
-		return domain.NodeView{}
+		return edit.NodeView{}
 	}
 	invited := func(id string) string {
 		t.Helper()
-		v := until(t, next, func(v domain.View) bool { return device(v, domain.NodeID(id)).Invite == "ready" })
+		v := until(t, next, func(v edit.View) bool { return device(v, domain.NodeID(id)).Invite == "ready" })
 		if v.Unsent {
 			t.Error("a map that this machine is about to take counts as not sent")
 		}
@@ -594,7 +595,7 @@ func TestADeviceJoinsOnTheCanvas(t *testing.T) {
 	if n := open("relay"); n > 0 {
 		t.Errorf("%d links that nobody sees still work", n)
 	}
-	until(t, next, func(v domain.View) bool { return device(v, "n1").Invite == "" })
+	until(t, next, func(v edit.View) bool { return device(v, "n1").Invite == "" })
 	b.ok(h.say(`{"do":"pull","layer":"network","on":"n1","to":"<relay-home>"}`))
 	url := invited("n1")
 	b.ok(h.say(`{"do":"exit","on":"n1","to":"<relay>"}`))
@@ -602,7 +603,7 @@ func TestADeviceJoinsOnTheCanvas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	until(t, next, func(v domain.View) bool { return device(v, "n1").Code == code })
+	until(t, next, func(v edit.View) bool { return device(v, "n1").Code == code })
 	if _, body := b.act(`{"do":"approve","on":"n1","to":"000 000"}`); !strings.Contains(body, "shows another code") {
 		t.Error(body)
 	}
@@ -612,12 +613,12 @@ func TestADeviceJoinsOnTheCanvas(t *testing.T) {
 	}
 	b.ok(`{"do":"undo"}`)
 	b.ok(`{"do":"approve","on":"n1","to":"` + code + `"}`)
-	v := until(t, next, func(v domain.View) bool { return v.Machines == 6 })
+	v := until(t, next, func(v edit.View) bool { return v.Machines == 6 })
 	if len(v.Changes) != 1 || len(v.Nodes) != 6 || device(v, "n1").ID != "" {
 		t.Errorf("%+v", v)
 	}
-	i := slices.IndexFunc(v.Nodes, func(n domain.NodeView) bool { return n.Name == "tablet" })
-	if n := v.Nodes[i]; n.X != 70 || n.Exit != h.ids["relay"] || n.State != domain.Live {
+	i := slices.IndexFunc(v.Nodes, func(n edit.NodeView) bool { return n.Name == "tablet" })
+	if n := v.Nodes[i]; n.X != 70 || n.Exit != h.ids["relay"] || n.State != edit.Live {
 		t.Errorf("%+v", n)
 	}
 
@@ -626,9 +627,9 @@ func TestADeviceJoinsOnTheCanvas(t *testing.T) {
 	b.ok(`{"do":"rename","on":"n2","to":"phone"}`)
 	b.ok(h.say(`{"do":"pull","layer":"network","on":"<relay-home>","to":"n2"}`))
 	b.ok(`{"do":"decline","on":"n2"}`)
-	until(t, next, func(v domain.View) bool { return device(v, "n2").Invite == "expired" })
+	until(t, next, func(v edit.View) bool { return device(v, "n2").Invite == "expired" })
 	b.ok(`{"do":"new-invite","on":"n2"}`)
-	until(t, next, func(v domain.View) bool { return device(v, "n2").Invite == "ready" })
+	until(t, next, func(v edit.View) bool { return device(v, "n2").Invite == "ready" })
 	b.ok(`{"do":"remove","on":"n2"}`)
 	if n := open("relay-home"); n > 0 {
 		t.Errorf("%d links that nobody sees still work", n)

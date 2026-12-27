@@ -63,20 +63,20 @@ func (m *Machines) Health(context.Context) (domain.Health, error) {
 	return m.health, nil // its maps are replaced and never written
 }
 
-func (m *Machines) Samples(_ context.Context, link domain.Pair) (domain.Samples, error) {
+func (m *Machines) Samples(_ context.Context, link domain.Pair) ([]float64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return domain.Samples{Delays: append([]float64{}, m.samples[link]...)}, nil
+	return append([]float64{}, m.samples[link]...), nil
 }
 
 // Send gives thinkpol the last map, from where it spreads by itself.
 func (m *Machines) Send(ctx context.Context) error {
 	env, err := os.ReadFile(m.folder.MapFile())
 	if err != nil {
-		return domain.Refuse("not sent: there is no map.bin")
+		return &domain.Failure{Reason: "not sent: there is no map.bin", Cause: err}
 	}
 	if _, err := links.HandIn(ctx, m.api, env); err != nil {
-		return domain.Refuse("not sent: " + short(err))
+		return &domain.Failure{Reason: "not sent: " + short(err), Cause: err}
 	}
 	m.Sent()
 	return nil

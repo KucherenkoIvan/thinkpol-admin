@@ -168,6 +168,15 @@ type Error struct {
 
 func (e *Error) Unwrap() error { return e.Err }
 
+// Refusal is about what was asked for, as an Error is about the spec. Any other
+// error is about doing it: a disk, a file's rights, a program that doesn't answer.
+type Refusal struct{ Err error }
+
+func Refuse(format string, args ...any) error { return &Refusal{fmt.Errorf(format, args...)} }
+
+func (r *Refusal) Error() string { return r.Err.Error() }
+func (r *Refusal) Unwrap() error { return r.Err }
+
 func (e *Error) Error() string {
 	if e.Pos.Line == 0 {
 		return e.File + ": " + e.Msg

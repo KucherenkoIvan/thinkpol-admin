@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/edit"
 )
 
 var write = flag.Bool("write", false, "write the page's types instead of comparing them (make types)")
@@ -18,9 +18,9 @@ func TestPageTypes(t *testing.T) {
 	const file = "../../../../../ui/src/api.gen.ts"
 	want := "// Written by `make types` from the Go types. Don't edit.\n"
 	for _, v := range []any{
-		domain.View{}, domain.Alarm{}, domain.NodeView{}, domain.Setting{}, domain.LinkView{}, domain.TransportView{},
-		domain.TalkView{}, domain.Route{}, domain.Exit{}, domain.Change{}, domain.Word{}, domain.MapSummary{}, domain.Pull{},
-		domain.Samples{}, ActionRequest{}, PlaceRequest{}, ActionResponse{},
+		edit.View{}, edit.Alarm{}, edit.NodeView{}, edit.Setting{}, edit.LinkView{}, edit.TransportView{},
+		edit.TalkView{}, edit.Route{}, edit.Exit{}, edit.Change{}, edit.Word{}, edit.MapSummary{}, edit.Pull{},
+		edit.Samples{}, ActionRequest{}, PlaceRequest{}, ActionResponse{},
 	} {
 		want += typescript(t, reflect.TypeOf(v))
 	}

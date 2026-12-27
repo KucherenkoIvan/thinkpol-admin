@@ -291,5 +291,5 @@ func cutOffError(cut []CutNode) error {
 		fmt.Fprintf(&b, "  %-*s   %s\n", width, "", c.instead)
 	}
 	b.WriteString("no map was written; tpol-admin map build -force writes it, and they need it by hand then")
-	return errors.New(b.String())
+	return &Refusal{Err: errors.New(b.String())}
 }

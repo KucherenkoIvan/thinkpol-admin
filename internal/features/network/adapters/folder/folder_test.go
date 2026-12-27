@@ -18,6 +18,7 @@ import (
 
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/example"
 	sqliteadapter "github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/adapters/sqlite"
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/edit"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/shared/infra/storage"
 )
@@ -39,14 +40,14 @@ func newOwner(t *testing.T, spec string) *owner {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	f, err := New(dir, sqliteadapter.NewSpaceRepository(db), nil)
+	f, err := New(dir, sqliteadapter.New(db), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return &owner{t, dir, f}
 }
 
-func (o *owner) get() domain.Space {
+func (o *owner) get() *domain.Space {
 	o.t.Helper()
 	s, err := o.Get(context.Background(), ddd.NoTransaction)
 	if err != nil {
@@ -58,7 +59,7 @@ func (o *owner) get() domain.Space {
 func (o *owner) try(act domain.Action) error {
 	o.t.Helper()
 	s := o.get()
-	if err := act(&s); err != nil {
+	if err := act(s); err != nil {
 		return err
 	}
 	return o.Save(context.Background(), ddd.NoTransaction, s)
@@ -111,16 +112,19 @@ func (o *owner) id(name string) domain.NodeID {
 }
 
 // view is what the page shows.
-func (o *owner) view() domain.View {
+func (o *owner) view() edit.View {
 	o.t.Helper()
 	s := o.get()
-	return s.View(domain.Health{}, time.Now())
+	if err := edit.FillPositions(s); err != nil {
+		o.t.Fatal(err)
+	}
+	return edit.NewView(s, domain.Health{}, time.Now())
 }
 
-func (o *owner) node(id domain.NodeID) domain.NodeView {
+func (o *owner) node(id domain.NodeID) edit.NodeView {
 	o.t.Helper()
 	v := o.view()
-	i := slices.IndexFunc(v.Nodes, func(n domain.NodeView) bool { return n.ID == id })
+	i := slices.IndexFunc(v.Nodes, func(n edit.NodeView) bool { return n.ID == id })
 	if i < 0 {
 		o.t.Fatalf("no %s", id)
 	}
@@ -458,7 +462,7 @@ func TestRandomEdits(t *testing.T) {
 			texts, done := []string{o.text()}, 0
 			for range 40 {
 				v := o.view()
-				there := slices.DeleteFunc(v.Nodes, func(n domain.NodeView) bool { return n.State == domain.Gone })
+				there := slices.DeleteFunc(v.Nodes, func(n edit.NodeView) bool { return n.State == edit.Gone })
 				pick := func() domain.NodeID { return there[r.IntN(len(there))].ID }
 				a, b := pick(), pick()
 				acts := map[string]domain.Action{
@@ -474,7 +478,7 @@ func TestRandomEdits(t *testing.T) {
 					"raise":     domain.Do(domain.RaiseTransport(domain.Between(a, b), "udp")),
 					"link":      func(s *domain.Space) error { return s.Pull(domain.Physical, a, b) },
 					"pull":      func(s *domain.Space) error { return s.Pull(domain.Overlay, a, b) },
-					"device":    func(s *domain.Space) error { _, err := s.Add(nil); return err },
+					"device":    edit.Add(nil, new(domain.NodeID)),
 					"back": func(s *domain.Space) error {
 						if len(v.Changes) > 0 {
 							return s.TakeBack(v.Changes[r.IntN(len(v.Changes))].ID)
@@ -507,8 +511,8 @@ func TestRandomEdits(t *testing.T) {
 				if err != nil {
 					t.Fatalf("%s: %v", name, err)
 				}
-				now := o.get()
-				if now.Broken != "" || now.Reread {
+				now := o.get().Snapshot()
+				if now.Broken != "" || o.get().CheckSeen() != nil {
 					t.Fatalf("%s: %+v", name, now)
 				}
 				if len(now.Past) > done {
@@ -550,7 +554,7 @@ func TestAHandEditWins(t *testing.T) {
 	nas := o.id("nas")
 	o.do(domain.Do(domain.Rename(nas, "attic")))
 	s := o.get()
-	if err := domain.Do(domain.Rename(nas, "cellar"))(&s); err != nil {
+	if err := domain.Do(domain.Rename(nas, "cellar"))(s); err != nil {
 		t.Fatal(err)
 	}
 	byHand := strings.Replace(o.text(), "# rented until May", "# rented until June", 1)
@@ -558,10 +562,10 @@ func TestAHandEditWins(t *testing.T) {
 	if err := o.Save(context.Background(), ddd.NoTransaction, s); err == nil || o.text() != byHand {
 		t.Fatalf("%v\n%s", err, o.text())
 	}
-	if s = o.get(); !s.Reread || o.view().CanUndo {
-		t.Errorf("reread %v, undo %v", s.Reread, o.view().CanUndo)
+	if s = o.get(); s.CheckSeen() == nil || o.view().CanUndo {
+		t.Errorf("reread %v, undo %v", s.CheckSeen(), o.view().CanUndo)
 	}
-	o.do(func(*domain.Space) error { return nil }, domain.Do(domain.Rename(nas, "cellar")))
+	o.do((*domain.Space).TakeIn, domain.Do(domain.Rename(nas, "cellar")))
 	if got := o.text(); got != strings.ReplaceAll(strings.ReplaceAll(byHand, "attic", "cellar"), "in the cellar", "in the attic") {
 		t.Errorf("%s", got)
 	}
@@ -570,13 +574,13 @@ func TestAHandEditWins(t *testing.T) {
 	o.do((*domain.Space).TakeAllBack)
 	o.write(strings.Replace(o.text(), "    relay: true\n", "    relay: true\n    link_mtu: 1400\n", 1))
 	o.wantLines("· spec.yaml other settings")
-	o.do(func(*domain.Space) error { return nil }, func(s *domain.Space) error { return s.TakeBack("spec:") })
+	o.do((*domain.Space).TakeIn, func(s *domain.Space) error { return s.TakeBack("spec:") })
 	if o.text() != example.Spec {
 		t.Errorf("%s", o.text())
 	}
 	// a comment is no change, and what says nothing new is left where it is
 	o.write("# mine\n" + strings.Replace(o.text(), "{name: desktop, ", "{name: desktop, chains: [home], ", 1))
-	o.do(func(*domain.Space) error { return nil }, domain.Do(domain.Rename(nas, "attic")))
+	o.do((*domain.Space).TakeIn, domain.Do(domain.Rename(nas, "attic")))
 	if !strings.Contains(o.text(), "chains: [home]") {
 		t.Errorf("%s", o.text())
 	}
@@ -596,10 +600,7 @@ func TestABrokenSpec(t *testing.T) {
 	if err := o.try(domain.Do(domain.Rename(nas, "cellar"))); reason(err) != v.CantBuild {
 		t.Error(err)
 	}
-	if _, err := o.Invite(t.Context(), domain.Node{Name: "tablet"}, domain.Node{ID: o.id("relay")}); reason(err) != v.CantBuild {
-		t.Error(err) // its link would be lost
-	}
-	o.do(func(s *domain.Space) error { return s.Move(nas, domain.Place{X: 7}) })
+	o.do(func(s *domain.Space) error { return s.Move(nas, domain.Position{X: 7}) })
 	if o.text() != broken {
 		t.Error("moving a card wrote the spec")
 	}

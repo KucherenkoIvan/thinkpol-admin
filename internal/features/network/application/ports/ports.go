@@ -13,27 +13,31 @@ import (
 
 type SpaceRepository interface {
 	SpaceReader
-	Save(ctx context.Context, tx ddd.Transaction, space domain.Space) error
+	Save(ctx context.Context, tx ddd.Transaction, space *domain.Space) error
 }
 
 type SpaceReader interface {
-	Get(ctx context.Context, tx ddd.Transaction) (domain.Space, error)
+	Get(ctx context.Context, tx ddd.Transaction) (*domain.Space, error)
 }
 
 // Builder makes maps of the space, of the one that was read only. A device that
-// joins has a map made for it alone.
+// joins has a map made for it alone. The servers are named as in the last map.
 type Builder interface {
-	Build(ctx context.Context, space domain.Space, anyway bool) error
+	Build(ctx context.Context, space *domain.Space, anyway bool) error
 	// Invite may return an invite with an error: then only its map wasn't sent.
-	Invite(ctx context.Context, device, server domain.Node) (*domain.Invite, error)
-	Approve(ctx context.Context, device, server domain.Node, code string) error
-	Decline(ctx context.Context, invite domain.Invite) error
+	Invite(ctx context.Context, device, server string) (*domain.Invite, error)
+	// Approve lets the machine that shows the code in, as the device is drawn. Exit is
+	// empty for a device that has none.
+	Approve(ctx context.Context, device domain.Node, exit, code string) error
+	Decline(ctx context.Context, invite string) error
 }
 
 // Machines say how the live network is doing, and take its last map.
 type Machines interface {
 	Health(ctx context.Context) (domain.Health, error)
-	Samples(ctx context.Context, link domain.Pair) (domain.Samples, error)
+	// Samples are the last hour's delays in milliseconds, the newest last, 0 where
+	// nothing came through.
+	Samples(ctx context.Context, link domain.Pair) ([]float64, error)
 	Send(ctx context.Context) error
 	// Sent is for a map that the Builder sent.
 	Sent()
