@@ -49,6 +49,7 @@
 //	  - [device-b, {fastest: [server-1, server-2]}, server-3]   # the fastest first
 //	links:                      # optional: the transports two neighbours try, in this order
 //	  - {between: [device-a, server-1], transports: [reality], fallback: [udp]}   # fallback: last, and never picked by the member
+//	  - {between: [server-1, server-2], transports: [udp], by_exit_interface: [udp]}   # out by server-1's server.egress.interface
 //	rules:                      # optional, every device's: first match wins
 //	  - domain-suffix:example.ru -> direct
 //	  - default -> chain:nl
@@ -93,7 +94,8 @@
 //     server's address in the space instead, where the two ask each other for a way
 //     past the routers. So they need a path to each other that works without it: one more
 //     transport in the link, or a path through other servers. A server without
-//     endpoints can have direct as a link's only transport.
+//     endpoints can have direct as a link's only transport; a longer path through that
+//     link needs one beside it too.
 //   - Help from outside the space (stun, nostr): in the sections of nodes with a
 //     direct link, with the addresses that the names have when the map is built.
 //   - Links: every pair of neighbours on a path is linked once. A device

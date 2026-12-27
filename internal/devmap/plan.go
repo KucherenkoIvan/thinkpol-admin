@@ -104,14 +104,25 @@ func (s *Spec) needsDirect(p Path) bool {
 	return false
 }
 
-// checkDirect: the two ends of a direct way find it by asking each other through
-// the space, so they need a path that works without one.
+// checkDirect: a direct way may never open, so there must be a path without one between
+// the ends of each path that needs it, and between its own, which find it by asking each
+// other through the space.
 func (s *Spec) checkDirect(links []Link) error {
 	var errs []error
+	without := func(a, b int) bool {
+		return slices.ContainsFunc(s.Paths, func(p Path) bool { return p.otherEnd(a) == b && !s.needsDirect(p) })
+	}
+	for _, p := range s.Paths {
+		a, b := p.Nodes[0], p.Nodes[len(p.Nodes)-1]
+		if len(p.Nodes) > 2 && s.needsDirect(p) && !without(a, b) {
+			errs = append(errs, &Error{File: s.File, Pos: p.Pos, Msg: fmt.Sprintf(
+				"paths: %s and %s need another path to each other: this one has a link whose only transport is direct, which may never open",
+				s.Nodes[a].Name, s.Nodes[b].Name)})
+		}
+	}
 	for _, l := range links {
 		a, b, o := l.From, l.To, s.orderOf(l)
-		if slices.Contains(o.all(), linksettings.Direct) &&
-			!slices.ContainsFunc(s.Paths, func(p Path) bool { return p.otherEnd(a) == b && !s.needsDirect(p) }) {
+		if slices.Contains(o.all(), linksettings.Direct) && !without(a, b) {
 			errs = append(errs, &Error{File: s.File, Pos: o.Pos, Msg: fmt.Sprintf(
 				"links: %s and %s find a direct way by asking each other: they need a path to each other that works without it, through another transport here or through other servers",
 				s.Nodes[a].Name, s.Nodes[b].Name)})
@@ -466,7 +477,7 @@ func (p *planner) addLinkSecrets() error {
 		mtu := linkMTU(from, to)
 		budget := math.MaxInt
 		made := map[string]secret{}
-		link, fallback := netmap.Link{Peer: p.ids[l.To]}, s.orderOf(l).Fallback
+		link, order := netmap.Link{Peer: p.ids[l.To]}, s.orderOf(l)
 		for _, e := range s.endpointsOf(l) {
 			budget = min(budget, linksettings.OverlayMTU(e.Transport, int(mtu)))
 			sec, ok := made[e.Transport]
@@ -489,7 +500,7 @@ func (p *planner) addLinkSecrets() error {
 			if err != nil {
 				return err
 			}
-			ep := netmap.Endpoint{Transport: e.Transport, Address: e.AddrPort, Credential: sec.Secret, Settings: settings, LinkMTU: mtu, FallbackOnly: slices.Contains(fallback, e.Transport)}
+			ep := netmap.Endpoint{Transport: e.Transport, Address: e.AddrPort, Credential: sec.Secret, Settings: settings, LinkMTU: mtu, FallbackOnly: slices.Contains(order.Fallback, e.Transport), ByExitInterface: slices.Contains(order.ByExitInterface, e.Transport)}
 			if sec.Previous != nil {
 				if settings, err = p.endpointSettings(l.To, e, keys.previous); err != nil {
 					return err

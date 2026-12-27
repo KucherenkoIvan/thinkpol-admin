@@ -295,6 +295,20 @@ links:
 	}
 }
 
+// The endpoints' own order needs no entry in links, but the way out does.
+func TestAnEditKeepsTheWayOut(t *testing.T) {
+	spec := strings.Replace(twoServers, "address: '192.0.2.2:443'", "address: '192.0.2.2:80'", 1) +
+		"  - {between: [a, b], transports: [reality], fallback: [udp], by_exit_interface: [reality]}\n"
+	s := newFixture(t, "spec.yaml", []byte(spec), nil).spec
+	out, err := s.SetTransports("a", "b", []string{"udp", "reality", "pigeon"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Orders) != 1 || !slices.Equal(out.Orders[0].ByExitInterface, []string{"reality"}) {
+		t.Errorf("links after the edit: %+v", out.Orders)
+	}
+}
+
 func TestAnExitOfItsOwn(t *testing.T) {
 	s, err := editFixture(t).SetExit("phone", "server-1")
 	if err != nil {

@@ -327,7 +327,7 @@ func TestPlanNeedsEveryNodesKeys(t *testing.T) {
 
 func TestReferenceIsTheFormat(t *testing.T) {
 	// Every field the parser knows appears in the reference spec.
-	for _, field := range []string{"space:", "ipv4:", "ipv6:", "stun:", "nostr:", "lists:", "file:", "nodes:", "name:", "kind:", "endpoints:", "listen:", "reality:", "target:", "server_names:", "ingress:", "relay:", "egress:", "paths:", "rules:", "chains: [", "chains:", "exit:", "exits:", "links:", "between:", "transports:", "fallback:", "presets:", "domestic:", "chain:"} {
+	for _, field := range []string{"space:", "ipv4:", "ipv6:", "stun:", "nostr:", "lists:", "file:", "nodes:", "name:", "kind:", "endpoints:", "listen:", "reality:", "target:", "server_names:", "ingress:", "relay:", "egress:", "paths:", "rules:", "chains: [", "chains:", "exit:", "exits:", "links:", "between:", "transports:", "fallback:", "by_exit_interface:", "presets:", "domestic:", "chain:"} {
 		if !bytes.Contains([]byte(Reference), []byte("\n"+field)) && !bytes.Contains([]byte(Reference), []byte(" "+field)) {
 			t.Errorf("reference spec lacks %s", field)
 		}
@@ -684,7 +684,13 @@ func TestADirectWay(t *testing.T) {
 	// Each server leads to the other, and a has only a direct way to both.
 	loop := strings.NewReplacer("  - [a, relay, home]\n", "  - [a, relay, home]\n  - [a, home, relay]\n  - [a, relay]\n", "ingress: true}\n  - {name: a", "ingress: true, relay: true}\n  - {name: a").Replace(homeSpec) +
 		"  - {between: [a, relay], transports: [direct]}\n"
+	// b is behind home, with or without a way there by the relay.
+	behind := strings.NewReplacer("home, kind: server, ingress: true}", "home, kind: server, ingress: true, relay: true}\n  - {name: b, kind: device}",
+		"  - [a, relay, home]\n", "  - [a, relay, home]\n  - [b, relay, home]\n  - [b, home]\n  - [a, home, b]\n",
+		"links:\n", "links:\n  - {between: [b, home], transports: [direct]}\n").Replace(homeSpec)
+	newFixture(t, "spec.yaml", []byte(strings.Replace(behind, "links:", "  - [a, relay, b]\nlinks:", 1)), nil).sections(t, 1)
 	for name, test := range map[string]struct{ spec, want string }{
+		"no other path to what is behind it":       {behind, "paths: a and b need another path"},
 		"nothing else in the link":                 {pairSpec + fmt.Sprintf(between, "direct"), "a and s find a direct way"},
 		"no path to the server itself":             {strings.NewReplacer("  - [a, home]\n", "", "[a, home], transports: [direct]", "[a, relay], transports: [direct, udp]").Replace(homeSpec), "a and relay find a direct way"},
 		"each needs the other":                     {loop, "a and relay find a direct way"},
@@ -922,6 +928,29 @@ links:
 	}
 	if got := tried("phone"); !slices.Equal(got, []string{"udp false", "reality false"}) {
 		t.Errorf("phone tries %v", got)
+	}
+}
+
+// A transport by the exit interface is marked in the map of the server that dials, and
+// only a map that has one needs a newer reader. One that the link has off stays off.
+func TestATransportByTheExitInterface(t *testing.T) {
+	spec := strings.NewReplacer("relay: true}", "relay: true, link_mtu: 1300}", "address: '192.0.2.2:443'", "address: '192.0.2.2:80'").Replace(twoServers)
+	for order, want := range map[string]string{
+		"transports: [reality, udp], by_exit_interface: [reality]":      "reality true, udp false",
+		"transports: [udp], by_exit_interface: [reality, udp]":          "udp true",
+		"transports: [udp], fallback: [reality], by_exit_interface: []": "udp false, reality false",
+	} {
+		_, sections, _ := newFixture(t, "spec.yaml", []byte(spec+"  - {between: [b, a], "+order+"}\n"), nil).sections(t, 1)
+		var got []string
+		for _, e := range sections["a"].Links[0].Endpoints {
+			got = append(got, fmt.Sprint(e.Transport, " ", e.ByExitInterface))
+		}
+		if got := strings.Join(got, ", "); got != want {
+			t.Errorf("%s: %s, want %s", order, got, want)
+		}
+		if newer := sections["a"].MinReader > sections["b"].MinReader; newer != strings.Contains(want, "true") {
+			t.Errorf("%s: a's section needs a newer reader: %v", order, newer)
+		}
 	}
 }
 

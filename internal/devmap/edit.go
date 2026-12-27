@@ -574,7 +574,7 @@ func (s *Spec) SetTransports(node, other string, order []string) (*Spec, error) 
 	}
 	list := func(names []string) string { return "[" + strings.Join(names, ", ") + "]" }
 	return s.edit(func(t *specText) {
-		switch usual := regular == len(order) && slices.Equal(order, s.Nodes[link.To].transports()); {
+		switch usual := regular == len(order) && len(was.ByExitInterface) == 0 && slices.Equal(order, s.Nodes[link.To].transports()); {
 		case usual && at >= 0:
 			t.remove("links", at)
 		case usual:
