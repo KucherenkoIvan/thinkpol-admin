@@ -514,6 +514,15 @@ func TestADeviceJoins(t *testing.T) {
 		says("link expired")
 	}
 	place.Approved = true
+	m := canvas(s)
+	m.Places = []Place{place}
+	if first, second := edit.NewView(m, h, now), edit.NewView(m, h, now); !reflect.DeepEqual(first, second) {
+		t.Errorf("looking at it changed\n%+v\nto\n%+v", first, second)
+	}
+	m.Positions = nil
+	if v := edit.NewView(m, h, now); len(v.Nodes) != 5 {
+		t.Errorf("%+v", v.Nodes)
+	}
 	s = with(t, s, folder(place))
 	if state := s.Snapshot(); state.Positions["abc"] != at || len(state.Draft.Nodes) != 5 || len(state.Past) > 0 {
 		t.Errorf("%+v", state.Saved)

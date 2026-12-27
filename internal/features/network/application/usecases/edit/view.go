@@ -2,6 +2,7 @@ package edit
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strconv"
 	"time"
@@ -178,7 +179,7 @@ func millis(t time.Time) int64 {
 // drawing has what the parts of a view are made from.
 type drawing struct {
 	domain.CanvasReadModel
-	versions
+	comparison
 	health domain.Health
 }
 
@@ -191,6 +192,9 @@ func current(m domain.CanvasReadModel, now time.Time) domain.CanvasReadModel {
 	if m.Broken == "" || m.Draft.Source == "" {
 		m.Draft = m.Shown.WithWaiting(m.Draft)
 	}
+	if m.Positions = maps.Clone(m.Positions); m.Positions == nil {
+		m.Positions = map[domain.NodeID]domain.Position{}
+	}
 	if m.Draft.Settle(m.Places, m.Positions, now) {
 		m.CanUndo, m.CanRedo = false, false
 	}
@@ -201,7 +205,7 @@ func current(m domain.CanvasReadModel, now time.Time) domain.CanvasReadModel {
 func NewView(m domain.CanvasReadModel, health domain.Health, now time.Time) View {
 	m = current(m, now)
 	last := m.Maps[0]
-	d := drawing{CanvasReadModel: m, versions: compare(last.Network, m.Draft), health: health}
+	d := drawing{CanvasReadModel: m, comparison: compare(last.Network, m.Draft), health: health}
 	v := View{
 		Name: m.Name, Problem: health.Problem, Version: last.Version, Publishing: last.OnItsWay(health, now), Machines: len(d.old.Nodes),
 		Alarms: d.alarms(), Nodes: []NodeView{}, Links: []LinkView{}, Talks: []TalkView{}, Routes: d.routes(),
@@ -211,7 +215,7 @@ func NewView(m domain.CanvasReadModel, health domain.Health, now time.Time) View
 	}
 	v.Exits = d.exits(v.Routes)
 	if m.Ahead.Unseen {
-		v.Changes = append(v.Changes, change(domain.Change{What: domain.SpecChange}, "·", "spec.yaml", "other settings"))
+		v.Changes = append(v.Changes, d.line(domain.Change{What: domain.SpecChange}))
 	}
 	for _, n := range d.old.Nodes {
 		build, known := health.Builds[n.ID]

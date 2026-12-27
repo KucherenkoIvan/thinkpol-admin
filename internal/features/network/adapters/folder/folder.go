@@ -363,7 +363,6 @@ func (f *Folder) Canvas(ctx context.Context, tx ddd.Transaction) (domain.CanvasR
 	}, err
 }
 
-// both are what the files say and what was saved.
 func (f *Folder) both(ctx context.Context, tx ddd.Transaction) (domain.Folder, domain.Saved, error) {
 	r, err := f.read()
 	if err != nil {
@@ -406,7 +405,7 @@ func (f *Folder) Save(ctx context.Context, tx ddd.Transaction, space *domain.Spa
 func (f *Folder) readFor(space *domain.Space) (reading, error) {
 	r, err := f.read()
 	if err != nil {
-		return r, err
+		return r, f.outcome(err)
 	}
 	return r, space.CheckUnchanged(r.text, r.broken)
 }
