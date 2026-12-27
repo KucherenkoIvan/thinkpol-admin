@@ -92,7 +92,7 @@ links:
       - udp://203.0.113.4:4500, credential 32 bytes, sha256 140fd465…
 inbound:
   - peer: 91b4bda70e2b99f3 (device-a), device
-    direct, credential 32 bytes, sha256 279ac334…
+    p2p, credential 32 bytes, sha256 279ac334…
   - peer: 91b4bda70e2b99f3 (device-a), device
     udp, credential 32 bytes, sha256 04709c46…
   - peer: dee5d04bbfaf082a (device-b), device
@@ -198,7 +198,7 @@ links:
       - reality://192.0.2.1:443, credential 8 bytes, sha256 f1677f3e…, settings 59 bytes
   - peer: f2b29856eb44337c (server-2)
     endpoints:
-      - direct://, credential 32 bytes, sha256 279ac334…, settings 10 bytes
+      - p2p://, credential 32 bytes, sha256 279ac334…, settings 10 bytes
       - udp://198.51.100.2:4500, credential 32 bytes, sha256 04709c46…
 inbound: none
 routes: none
