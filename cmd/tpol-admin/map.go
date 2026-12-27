@@ -99,6 +99,9 @@ func buildMap(fs *flag.FlagSet, o *devmap.BuildOptions, args []string, stdout io
 	if len(b.CutOff) > 0 {
 		msg += "cut off until they get this map by hand: " + strings.Join(b.CutOff, ", ") + "\n"
 	}
+	if len(b.Unresolved) > 0 {
+		msg += "warning: left out, for they have no address now: " + strings.Join(b.Unresolved, ", ") + "\n"
+	}
 	_, err = fmt.Fprint(stdout, msg)
 	return spec, err
 }

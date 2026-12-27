@@ -36,8 +36,12 @@ type Spec struct {
 	// SpaceName makes the zones of the overlay names devices resolve
 	// (netmap.Zones); empty: no names in the map.
 	SpaceName string
-	Nodes     []Node
-	Paths     []Path
+	// STUN (host:port) and Nostr (wss://…) are servers outside the space that help its
+	// nodes find each other; empty: nobody hears of them.
+	STUN, Nostr []string
+	outside     netmap.Outside // their addresses, once looked up
+	Nodes       []Node
+	Paths       []Path
 	// Rules and Presets go into every device's section, each with the chains
 	// it needs (chainsOf).
 	Rules   []netmap.Rule
@@ -216,6 +220,9 @@ type rawSpec struct {
 		Name scalar `yaml:"name"`
 		IPv4 scalar `yaml:"ipv4"`
 		IPv6 scalar `yaml:"ipv6"`
+
+		STUN  rawServers `yaml:"stun"`
+		Nostr rawServers `yaml:"nostr"`
 	} `yaml:"space"`
 	Lists   []rawList  `yaml:"lists"`
 	Nodes   []rawNode  `yaml:"nodes"`
@@ -496,6 +503,8 @@ func (c *checker) spec(raw *rawSpec) *Spec {
 		}
 	}
 
+	s.STUN = c.servers("stun", raw.Space.STUN, publicSTUN, checkSTUN)
+	s.Nostr = c.servers("nostr", raw.Space.Nostr, publicNostr, checkNostr)
 	listByName := c.lists(s, raw.Lists)
 	if len(raw.Nodes) == 0 {
 		c.errorf(Pos{}, "no nodes")
