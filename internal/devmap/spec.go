@@ -1089,7 +1089,7 @@ func (c *checker) orders(s *Spec, raw []rawOrder, byName map[string]int) {
 				switch name, ok := c.value(v); {
 				case !ok:
 				case name == linksettings.P2P && s.Nodes[links[i].From].Kind != netmap.NodeDevice:
-					c.errorf(v.pos, "links: p2p is only between a device and a server so far")
+					c.errorf(v.pos, "links: p2p is only for a link of a device")
 				case name != linksettings.P2P && !slices.Contains(dialed.transports(), name):
 					c.errorf(v.pos, "links: %s has no %s endpoint", dialed.Name, name)
 				case slices.Contains(o.all(), name):

@@ -130,7 +130,7 @@ func TestSpecErrorsNameTheirLocation(t *testing.T) {
 		{"server with exits", nodes + "  - {name: b, kind: server, exits: [nl]}\n", []string{"b: a server has no exits setting"}},
 		{"only a fallback", nodes + "paths:\n  - [d, s]\nlinks:\n  - {between: [d, s], fallback: [udp]}\n", []string{"spec.yaml:10:6: links: transports is missing"}},
 		{"an endpoint of p2p", "nodes:\n  - {name: s, kind: server, endpoints: [{transport: p2p}]}\n", []string{"spec.yaml:2:42: s: p2p has no endpoint"}},
-		{"a p2p link between servers", nodes + "  - {name: e, kind: server}\npaths:\n  - [e, s]\nlinks:\n  - {between: [e, s], transports: [udp, p2p]}\n", []string{"spec.yaml:11:41: links: p2p is only between a device and a server"}},
+		{"a p2p link between servers", nodes + "  - {name: e, kind: server}\npaths:\n  - [e, s]\nlinks:\n  - {between: [e, s], transports: [udp, p2p]}\n", []string{"spec.yaml:11:41: links: p2p is only for a link of a device"}},
 		{"a transport that is its own fallback", nodes + "paths:\n  - [d, s]\nlinks:\n  - {between: [d, s], transports: [udp], fallback: [udp]}\n", []string{"links: udp is there twice"}},
 		{"a device by an exit interface", nodes + "paths:\n  - [d, s]\nlinks:\n  - {between: [d, s], transports: [udp], by_exit_interface: [udp]}\n", []string{"spec.yaml:10:62: links: d dials, and only a server has an exit interface"}},
 		{"udp by an exit interface without link_mtu", twoServers + "  - {between: [a, b], transports: [udp], by_exit_interface: [udp]}\n", []string{"needs link_mtu on a"}},

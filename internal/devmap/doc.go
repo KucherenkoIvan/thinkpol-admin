@@ -90,12 +90,13 @@
 //     destination, are refused, and so are those that could take a packet to
 //     a relay that doesn't know the end it comes from, and drops it.
 //   - P2P links: p2p in links, between a device and a server that may be
-//     behind home routers. It has no endpoint in nodes: the dialer's has the
-//     server's address in the space instead, where the two ask each other for a way
+//     behind home routers, or between two devices, of which the one declared first
+//     dials. It has no endpoint in nodes: the dialer's has the
+//     other's address in the space instead, where the two ask each other for a way
 //     past the routers. So they need a path to each other that works without it: one more
 //     transport in the link, or a path through other servers. A server without
 //     endpoints can have p2p as a link's only transport; a longer path through that
-//     link needs one beside it too.
+//     link needs one beside it too. No path goes through a device.
 //   - Help from outside the space (stun, nostr): in the sections of nodes with a
 //     p2p link, with the addresses that the names have when the map is built. A name
 //     without one is left out; if none of a kind has one, no map is built.

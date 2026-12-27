@@ -223,8 +223,9 @@ paths:
 
 func TestEditsKeepAP2PLink(t *testing.T) {
 	const link = "links:\n  - {between: [laptop, relay], transports: [%s]}\n"
-	spec := strings.Replace(example.Spec, "rules:\n", fmt.Sprintf(link, "p2p, reality, udp")+"rules:\n", 1)
-	spec = strings.Replace(spec, "{name: example}", "{name: example, stun: [\"198.51.100.9:3478\"], nostr: [\"wss://198.51.100.9\"]}", 1)
+	spec := strings.NewReplacer("rules:\n", fmt.Sprintf(link, "p2p, reality, udp")+"  - {between: [laptop, desktop], transports: [p2p]}\nrules:\n",
+		"  - [laptop, relay-home, desktop]\n", "  - [laptop, desktop]\n  - [laptop, relay-home, desktop]\n",
+		"{name: example}", "{name: example, stun: [\"198.51.100.9:3478\"], nostr: [\"wss://198.51.100.9\"]}").Replace(example.Spec)
 	o := newOwner(t, spec)
 	o.wantLines()
 	o.write(strings.Replace(spec, `stun: ["198.51.100.9:3478"]`, "stun: off", 1))

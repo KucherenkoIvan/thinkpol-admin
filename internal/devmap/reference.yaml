@@ -48,7 +48,7 @@ nodes:
                               # dashes, none at either end; also names the
                               # node's key files (server-1.key, .pub)
     kind: server              # server (relays, has endpoints) or device
-                              # (dials servers: no endpoints, no listen)
+                              # (no endpoints, no listen: it dials)
     # Overlay addresses: optional. Nodes without one keep the last map's, or
     # get the lowest free host address of the network, in the order listed.
     # A fixed ipv6 needs space.ipv6.
@@ -162,7 +162,8 @@ nodes:
 paths:
   - [device-a, server-1]                # device-a and server-1, directly
   - [device-b, server-1]
-  - [device-a, server-1, device-b]      # device to device through a relay
+  - [device-a, device-b]                # device to device directly: see links
+  - [device-a, server-1, device-b]      # the same through a relay
   - [device-a, server-2, device-b]      # the same peers' second choice
   - [device-a, server-1, server-2]      # server-2 reached through server-1
   - [device-a, server-1, server-2, server-3]   # three hops: two relays
@@ -179,6 +180,13 @@ paths:
 # here, or a path through other servers. With that, the server needs no endpoints.
 # A longer path through a link with only p2p needs another between its ends too.
 #
+# Two devices can have p2p as well, and nothing else: while they talk they do so
+# straight, in one house inside it, and each sees the other's internet address. They
+# need a path through a server too, which carries what they say until the way is open
+# and wherever none opens. The device listed first in nodes dials; the other must take
+# connections on its address in the space, so with Windows' firewall in the way list
+# the Windows machine first, or allow thinkpol.exe there on private networks.
+#
 # by_exit_interface, between two servers: these leave the one that dials (listed
 # first in nodes) by the interface of its config.json's server.egress.interface, and
 # by nothing else: the other server's address isn't seen on its own network. Without
@@ -193,6 +201,7 @@ links:
     transports: [reality]
     fallback: [udp]
   - {between: [device-a, server-2], transports: [p2p, udp]}
+  - {between: [device-a, device-b], transports: [p2p]}
   - between: [server-1, server-2]
     transports: [udp]
     by_exit_interface: [udp]
