@@ -167,6 +167,7 @@ paths:
 # routers that either is behind, which the two find by asking each other through
 # the space. They need a path to each other that works without it: another transport
 # here, or a path through other servers. With that, the server needs no endpoints.
+# A longer path through a link with only direct needs another between its ends too.
 links:
   - between: [device-b, server-1]
     transports: [reality]

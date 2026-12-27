@@ -684,7 +684,13 @@ func TestADirectWay(t *testing.T) {
 	// Each server leads to the other, and a has only a direct way to both.
 	loop := strings.NewReplacer("  - [a, relay, home]\n", "  - [a, relay, home]\n  - [a, home, relay]\n  - [a, relay]\n", "ingress: true}\n  - {name: a", "ingress: true, relay: true}\n  - {name: a").Replace(homeSpec) +
 		"  - {between: [a, relay], transports: [direct]}\n"
+	// b is behind home, with or without a way there by the relay.
+	behind := strings.NewReplacer("home, kind: server, ingress: true}", "home, kind: server, ingress: true, relay: true}\n  - {name: b, kind: device}",
+		"  - [a, relay, home]\n", "  - [a, relay, home]\n  - [b, relay, home]\n  - [b, home]\n  - [a, home, b]\n",
+		"links:\n", "links:\n  - {between: [b, home], transports: [direct]}\n").Replace(homeSpec)
+	newFixture(t, "spec.yaml", []byte(strings.Replace(behind, "links:", "  - [a, relay, b]\nlinks:", 1)), nil).sections(t, 1)
 	for name, test := range map[string]struct{ spec, want string }{
+		"no other path to what is behind it":       {behind, "paths: a and b need another path"},
 		"nothing else in the link":                 {pairSpec + fmt.Sprintf(between, "direct"), "a and s find a direct way"},
 		"no path to the server itself":             {strings.NewReplacer("  - [a, home]\n", "", "[a, home], transports: [direct]", "[a, relay], transports: [direct, udp]").Replace(homeSpec), "a and relay find a direct way"},
 		"each needs the other":                     {loop, "a and relay find a direct way"},

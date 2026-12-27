@@ -93,7 +93,8 @@
 //     server's address in the space instead, where the two ask each other for a way
 //     past the routers. So they need a path to each other that works without it: one more
 //     transport in the link, or a path through other servers. A server without
-//     endpoints can have direct as a link's only transport.
+//     endpoints can have direct as a link's only transport; a longer path through that
+//     link needs one beside it too.
 //   - Links: every pair of neighbours on a path is linked once. A device
 //     dials the server, which must have ingress on, so no device's section
 //     has the address of a server with ingress off; of two servers, the one
