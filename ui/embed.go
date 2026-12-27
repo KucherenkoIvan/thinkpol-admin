@@ -1,4 +1,6 @@
 // Package ui is the built page.
+//
+//archcheck:ports-only it only embeds files
 package ui
 
 import "embed"

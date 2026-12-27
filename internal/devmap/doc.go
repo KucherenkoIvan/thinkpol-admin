@@ -208,4 +208,6 @@
 // the next: what stays works before, while and after this one spreads, and the
 // next build compares with this one. A file without the last map, or none, means
 // there is nothing to compare with.
+//
+//archcheck:ports-only builds and opens the map files for the commands, which work without a database
 package devmap

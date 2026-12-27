@@ -1,3 +1,4 @@
+//archcheck:ignore entry-past-use-cases the commands work on the space's folder without the app, and call devmap and links themselves
 package main
 
 import (

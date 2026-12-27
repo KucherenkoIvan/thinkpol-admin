@@ -5,6 +5,8 @@
 // (devmap.Published), so the admin's other edits wait, and hands it to the
 // thinkpol installed on this machine. An approved machine is added to the spec's
 // file too, or the next map built from that would take it out again.
+//
+//archcheck:ports-only asks the thinkpol service of this machine about joining, for the commands
 package links
 
 import (
