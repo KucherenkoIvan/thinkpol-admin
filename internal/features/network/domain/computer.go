@@ -42,4 +42,4 @@ func AddComputer(id NodeID, name string, on Switches) Action {
 }
 
 // NameForComputer is one that no node has.
-func (s *Space) NameForComputer() string { return s.freeName("laptop") }
+func (s *Space) NameForComputer(except ...string) string { return s.freeName("laptop", except...) }

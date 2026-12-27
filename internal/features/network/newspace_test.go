@@ -193,3 +193,29 @@ func TestThisComputerLostItsKeys(t *testing.T) {
 		t.Errorf("this computer is %s, not %s", h.Self, state.Computer)
 	}
 }
+
+// Thinkpol was installed anew before there was a map: the file of its first keys is still there.
+func TestThisComputerIsAddedWithOtherKeys(t *testing.T) {
+	b := newBeginner(t)
+	b.ok(b.begins.AddComputer(t.Context(), domain.Switches{LAN: true}))
+	b.ok(b.edits.Act(t.Context(), domain.Do(domain.Remove(b.node("laptop")))))
+	b.here.Forget()
+	b.ok(b.begins.AddComputer(t.Context(), domain.Switches{LAN: true}))
+	state := b.space()
+	if len(state.Draft.Nodes) != 1 || state.Draft.Nodes[0].ID != state.Computer {
+		t.Errorf("%+v, this computer is %s", state.Draft.Nodes, state.Computer)
+	}
+}
+
+// The app was cut off when it had kept what the map is built from, and not the map yet.
+func TestABuildThatWasCutOff(t *testing.T) {
+	b := newBeginner(t)
+	b.drawn()
+	b.there.fails = &ports.ShellError{Kind: ports.NotReached}
+	b.publish()
+	b.stage(setup.Stopped)
+	b.there.fails = nil
+	b.ok(os.Remove(filepath.Join(b.dir, "map.bin")))
+	b.publish()
+	b.healthy(inSpace)
+}

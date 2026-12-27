@@ -60,6 +60,8 @@ func (e *FailedError) Error() string { return e.Reason }
 // joins has a map made for it alone. The servers are named as in the last map.
 type Builder interface {
 	Build(ctx context.Context, space *domain.Space, anyway bool) error
+	// LastMap is as it was sent to the nodes.
+	LastMap() (sealed []byte, version uint64, err error)
 	// Invite may return an invite with an error: then only its map wasn't sent.
 	Invite(ctx context.Context, device, server string) (*domain.Invite, error)
 	// Approve lets the machine that shows the join code in, as the device is drawn. Exit is

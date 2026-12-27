@@ -30,7 +30,7 @@ The app may be closed in any step, and opens where it was. A folder that has onl
 ## On the canvas
 
 - **Network** shows what is connected to what, **Overlay** where traffic goes. Pull a line from a card's square to another card: in Network it links a node to a server, in Overlay it sends a device's traffic out through a server or lets two devices talk. A server is a node that runs closed off, a device is any other.
-- Press a card or a link for its settings and its health. Health is what the thinkpol on this machine knows: its own links, and which map it and the servers it reaches run. Right-click a card to rename or remove it.
+- Press a card or a link for its settings and its health. Health is what the thinkpol on this computer knows: its own links, and which map it and the servers it reaches run. Right-click a card to rename or remove it.
 - **Node** sets a machine up over SSH: a Linux with systemd and a public address, x86-64 or arm64, that your own `ssh` reaches as root, or with a `sudo` that asks for no password. Say what it is to do and press Set up; Publish brings it its first map. Cut off half way, it goes on where it was, and Set up repairs a node the same way. Its keys are made there and stay there; none of yours goes to it.
 - A new device joins by a join link: send it, compare the join code, press Approve. That puts out a map with only this device added.
 - Everything else waits as a list of changes under **Publish**, with who has to reconnect and who would be cut off. Each line can be taken back. Publish builds the next map and gives it to thinkpol. An earlier map can be restored from the list of maps.
@@ -57,7 +57,7 @@ The commands that make a space's signed maps from a YAML spec. `tpol-admin <comm
 | `map spec` | the spec's format, annotated |
 | `map build <spec.yaml>` | build and sign a map |
 | `map rotate <spec.yaml>` | the same, with new link secrets |
-| `map send` | give the built map to the thinkpol on this machine; it spreads from there |
+| `map send` | give the built map to the thinkpol on this computer; it spreads from there |
 | `map inspect <map.bin>` | check a map and print what is in it |
 | `lists build <source>` | GeoIP lists for a spec, from a v2fly or DB-IP file |
 

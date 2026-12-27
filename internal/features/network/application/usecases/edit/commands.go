@@ -102,7 +102,9 @@ func (c *Commands) Publish(ctx context.Context, anyway bool) error {
 	if err := space.CheckPublish(health, time.Now(), anyway); err != nil {
 		return err
 	}
-	if !space.Unsent(health, time.Now()) {
+	// Cut off, a build may have left its map only in the history.
+	_, built, _ := c.builder.LastMap()
+	if !space.Unsent(health, time.Now()) || built < space.Snapshot().Last().Last {
 		if err := c.builder.Build(ctx, space, anyway); err != nil {
 			return ports.Meant(err)
 		}

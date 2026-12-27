@@ -461,16 +461,6 @@ func TestAMapThatIsNotOut(t *testing.T) {
 	b := open(t, link)
 	next := b.tab()
 	until(t, next, func(v edit.View) bool { return v.Unsent })
-	built, away := filepath.Join(h.cfg.dir, "map.bin"), filepath.Join(h.cfg.dir, "away")
-	if err := os.Rename(built, away); err != nil {
-		t.Fatal(err)
-	}
-	if code, body := b.act(`{"do":"publish"}`); code != http.StatusInternalServerError || !strings.Contains(body, "not sent: there is no map.bin") {
-		t.Errorf("%d, %s", code, body)
-	}
-	if err := os.Rename(away, built); err != nil {
-		t.Fatal(err)
-	}
 	b.ok(h.say(`{"do":"rename","on":"<nas>","to":"attic"}`))
 	b.ok(`{"do":"publish"}`)
 	v := until(t, next, func(v edit.View) bool { return !v.Unsent && !v.Publishing })
@@ -519,7 +509,7 @@ func TestSomebodyElseWritesTheSpec(t *testing.T) {
 	b.ok(h.say(`{"do":"rename","on":"<nas>","to":"attic"}`))
 	write := func(text string) {
 		t.Helper()
-		if err := os.WriteFile(filepath.Join(h.cfg.dir, "spec.yaml"), []byte(text), 0o600); err != nil {
+		if err := devmap.ReplaceFile(filepath.Join(h.cfg.dir, "spec.yaml"), []byte(text)); err != nil {
 			t.Fatal(err)
 		}
 	}

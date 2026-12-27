@@ -56,13 +56,19 @@ export function RecoveryKey() {
     void getRecoveryKey().then(setKey)
   }
   useEffect(load, [])
+  const [file, setFile] = useState('')
+  useEffect(() => {
+    if (!key) return
+    const url = URL.createObjectURL(new Blob([key.text], { type: 'application/octet-stream' }))
+    setFile(url)
+    return () => URL.revokeObjectURL(url) // not once it is pressed: the browser may read it later
+  }, [key])
   if (!key) return null
   const save = () => {
     const link = document.createElement('a')
-    link.href = URL.createObjectURL(new Blob([key.text], { type: 'application/octet-stream' }))
+    link.href = file
     link.download = key.file
     link.click()
-    setTimeout(() => URL.revokeObjectURL(link.href)) // the browser has begun to read it by then
     setKept(true)
   }
   const print = () => {

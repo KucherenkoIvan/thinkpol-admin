@@ -7,6 +7,7 @@ package begin
 
 import (
 	"context"
+	"errors"
 
 	"github.com/KucherenkoIvan/go-kernel/ddd"
 
@@ -70,11 +71,20 @@ func (c *Commands) AddComputer(ctx context.Context, on domain.Switches) error {
 	if err != nil {
 		return ports.Meant(err)
 	}
-	name := space.NameForComputer()
-	if state.Draft.Node(id) == nil {
-		if err := c.files.AddPublic(name, public); err != nil {
+	if state.Draft.Node(id) != nil {
+		return c.editor.Act(ctx, domain.AddComputer(id, "", on))
+	}
+	var taken []string // by files of nodes that are gone, as of this computer before thinkpol was installed anew
+	for {
+		name := space.NameForComputer(taken...)
+		err := c.files.AddPublic(name, public)
+		if other := (*ports.KeyTakenError)(nil); errors.As(err, &other) {
+			taken = append(taken, name)
+			continue
+		}
+		if err != nil {
 			return ports.Meant(err)
 		}
+		return c.editor.Act(ctx, domain.AddComputer(id, name, on))
 	}
-	return c.editor.Act(ctx, domain.AddComputer(id, name, on))
 }

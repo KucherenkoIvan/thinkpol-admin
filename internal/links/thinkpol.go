@@ -81,13 +81,13 @@ func WaitHere(ctx context.Context, api localapiv1.LocalServiceClient, version ui
 		}
 	}
 	if status.Code(err) == codes.DeadlineExceeded {
-		return errors.New("thinkpol on this machine has the map but doesn't use it yet")
+		return errors.New("thinkpol on this computer has the map but doesn't use it yet")
 	}
 	return Explain(err)
 }
 
-// Wait returns once this machine and the link's server run the change's map or a
-// newer one. Before this machine does, the next change is refused.
+// Wait returns once this computer and the link's server run the change's map or a
+// newer one. Before this computer does, the next change is refused.
 func (s Space) Wait(ctx context.Context, c Change) error {
 	if err := WaitHere(ctx, s.Thinkpol, c.Version); err != nil {
 		return err
@@ -136,13 +136,13 @@ func Explain(err error) error {
 			"already_in_space": "it is in a space",
 			"config_differs":   "its config.json has none of the map's transports",
 		}[refused.Code]
-		return fmt.Errorf("thinkpol on this machine refused: %s", cmp.Or(why, strconv.Quote(refused.Code)))
+		return fmt.Errorf("thinkpol on this computer refused: %s", cmp.Or(why, strconv.Quote(refused.Code)))
 	}
 	switch st := status.Convert(err); st.Code() {
 	case codes.Unavailable:
-		return fmt.Errorf("thinkpol on this machine doesn't answer (%s)", st.Message())
+		return fmt.Errorf("thinkpol on this computer doesn't answer (%s)", st.Message())
 	case codes.Unimplemented:
-		return errors.New("thinkpol on this machine is too old for this")
+		return errors.New("thinkpol on this computer is too old for this")
 	}
 	return err
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"slices"
 )
 
 // Position is where a node is on the canvas.
@@ -49,10 +50,10 @@ func (s *Space) nextID() NodeID {
 	return NodeID(fmt.Sprintf("n%d", s.state.Added))
 }
 
-func (s *Space) freeName(base string) string {
+func (s *Space) freeName(base string, except ...string) string {
 	for i, name := 2, base; ; i++ {
 		taken := func(n Node) bool { return n.Name == name }
-		if find(s.state.Draft.Nodes, taken) == nil && find(s.Live().Nodes, taken) == nil {
+		if !slices.Contains(except, name) && find(s.state.Draft.Nodes, taken) == nil && find(s.Live().Nodes, taken) == nil {
 			return name
 		}
 		name = fmt.Sprintf("%s-%d", base, i)
