@@ -51,8 +51,9 @@ func secretSize(transport string) int {
 type Link struct{ From, To int }
 
 // Links derives who dials whom from a spec's paths: the node without endpoints
-// (a device) dials the one with; when both have them, the one declared first. A
-// server without endpoints is dialed by the devices it has a direct way with.
+// (a device) dials the one with; when both have them, the one declared first. With
+// none, only a direct way can link them: a device dials the server, and of two devices
+// the one declared first the other.
 func Links(s *Spec) ([]Link, error) {
 	var links []Link
 	var errs []error
@@ -70,17 +71,15 @@ func Links(s *Spec) ([]Link, error) {
 				links = append(links, Link{From: x, To: y})
 			case xe:
 				links = append(links, Link{From: y, To: x})
-			case s.Nodes[x].Kind != s.Nodes[y].Kind:
-				l := Link{From: x, To: y}
-				if s.Nodes[y].Kind == netmap.NodeDevice {
-					l = Link{From: y, To: x}
+			default:
+				l := Link{From: min(x, y), To: max(x, y)}
+				if s.Nodes[l.From].Kind != netmap.NodeDevice {
+					l = Link{From: l.To, To: l.From}
 				}
 				links = append(links, l)
-				if slices.Contains(s.orderOf(l).all(), linksettings.Direct) {
+				if s.Nodes[l.From].Kind == netmap.NodeDevice && slices.Contains(s.orderOf(l).all(), linksettings.Direct) {
 					continue
 				}
-				fallthrough
-			default:
 				errs = append(errs, &Error{File: s.File, Pos: p.Hops[k], Msg: fmt.Sprintf(
 					"neither %s nor %s has endpoints, so neither can dial the other", s.Nodes[x].Name, s.Nodes[y].Name)})
 			}
@@ -429,6 +428,7 @@ func (p *planner) addPeersAndRoutes() error {
 				ID:           p.ids[peer],
 				WireGuardKey: p.k.Nodes[s.Nodes[peer].Name].WireGuard,
 				Addresses:    []netip.Addr{p.ipv4[peer], p.ipv6[peer]},
+				Device:       s.Nodes[peer].Kind == netmap.NodeDevice,
 			})
 			j = len(sec.Peers) - 1
 		}

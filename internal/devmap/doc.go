@@ -90,12 +90,13 @@
 //     destination, are refused, and so are those that could take a packet to
 //     a relay that doesn't know the end it comes from, and drops it.
 //   - Direct ways: direct in links, between a device and a server that may be
-//     behind home routers. It has no endpoint in nodes: the dialer's has the
-//     server's address in the space instead, where the two ask each other for a way
+//     behind home routers, or between two devices, of which the one declared first
+//     dials. It has no endpoint in nodes: the dialer's has the
+//     other's address in the space instead, where the two ask each other for a way
 //     past the routers. So they need a path to each other that works without it: one more
 //     transport in the link, or a path through other servers. A server without
 //     endpoints can have direct as a link's only transport; a longer path through that
-//     link needs one beside it too.
+//     link needs one beside it too. No path goes through a device.
 //   - Links: every pair of neighbours on a path is linked once. A device
 //     dials the server, which must have ingress on, so no device's section
 //     has the address of a server with ingress off; of two servers, the one

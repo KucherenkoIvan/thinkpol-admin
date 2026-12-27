@@ -703,6 +703,68 @@ func TestADirectWay(t *testing.T) {
 	}
 }
 
+const twoDevices = `nodes:
+  - {name: relay, kind: server, endpoints: ["udp://192.0.2.1:4500"], ingress: true, relay: true}
+  - {name: b, kind: device}
+  - {name: a, kind: device}
+paths:
+  - [a, b]
+  - [a, relay, b]
+links:
+  - {between: [a, b], transports: [direct]}
+`
+
+// Of two devices the first in nodes dials, and both know the other for a device.
+func TestADirectWayBetweenDevices(t *testing.T) {
+	_, secs, _ := newFixture(t, "spec.yaml", []byte(twoDevices), nil).sections(t, 1)
+	a, b, relay := secs["a"], secs["b"], secs["relay"]
+	to := func(s netmap.Section, peer netmap.NodeID) (eps []netmap.Endpoint) {
+		for _, l := range s.Links {
+			if l.Peer == peer {
+				eps = append(eps, l.Endpoints...)
+			}
+		}
+		return eps
+	}
+	dials := to(b, a.Node.ID)
+	if len(dials) != 1 || len(to(a, b.Node.ID)) != 0 {
+		t.Fatalf("b dials %+v, a %+v", dials, to(a, b.Node.ID))
+	}
+	if ask, err := linksettings.ParseDirectDial("", dials[0].Credential, dials[0].Settings); err != nil || ask != a.Node.IPv4 {
+		t.Errorf("b asks %v (%v), want a's address in the space", ask, err)
+	}
+	if in := a.Inbound; len(in) != 1 || in[0].Peer != b.Node.ID || in[0].PeerKind != netmap.NodeDevice || !bytes.Equal(in[0].Credential, dials[0].Credential) {
+		t.Errorf("a's inbound %+v", in)
+	}
+	for name, s := range map[string]netmap.Section{"a": a, "b": b, "relay": relay} {
+		for _, p := range s.Peers {
+			if p.Device != (p.ID != relay.Node.ID) {
+				t.Errorf("%s: peer %+v", name, p)
+			}
+			if name != "relay" && p.Device && !slices.Equal(p.Paths, []netmap.Path{{FirstHop: p.ID}, {FirstHop: relay.Node.ID}}) {
+				t.Errorf("%s reaches the other by %+v", name, p.Paths)
+			}
+		}
+	}
+
+	for name, test := range map[string]struct{ spec, want string }{
+		"no way without it": {strings.Replace(twoDevices, "  - [a, relay, b]\n", "", 1), "b and a find a direct way"},
+		"no link":           {strings.Replace(twoDevices, "links:\n  - {between: [a, b], transports: [direct]}\n", "", 1), "neither a nor b has endpoints"},
+		"through a device":  {strings.Replace(twoDevices, "  - [a, b]\n", "  - [a, b]\n  - [a, b, relay]\n", 1), "b"},
+	} {
+		if _, err := ParseSpec("spec.yaml", []byte(test.spec), nil); err != nil {
+			if !strings.Contains(err.Error(), test.want) {
+				t.Errorf("%s: %v", name, err)
+			}
+			continue
+		}
+		f := newFixture(t, "spec.yaml", []byte(test.spec), nil)
+		if _, _, err := Plan(f.spec, f.keys, 1, nil); err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 // A link's network MTU in the map is the smaller link_mtu of its two
 // ends, on the dialer's endpoints and the listener's inbound link alike;
 // a link of nodes that set none leaves it 0, the transport's default.

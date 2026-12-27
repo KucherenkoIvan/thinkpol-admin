@@ -223,7 +223,8 @@ paths:
 
 func TestEditsKeepADirectWay(t *testing.T) {
 	const link = "links:\n  - {between: [laptop, relay], transports: [%s]}\n"
-	spec := strings.Replace(example.Spec, "rules:\n", fmt.Sprintf(link, "direct, reality, udp")+"rules:\n", 1)
+	spec := strings.NewReplacer("rules:\n", fmt.Sprintf(link, "direct, reality, udp")+"  - {between: [laptop, desktop], transports: [direct]}\nrules:\n",
+		"  - [laptop, relay-home, desktop]\n", "  - [laptop, desktop]\n  - [laptop, relay-home, desktop]\n").Replace(example.Spec)
 	o := newOwner(t, spec)
 	o.wantLines()
 	laptop, relay := o.id("laptop"), o.id("relay")
