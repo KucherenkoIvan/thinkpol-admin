@@ -45,8 +45,8 @@ func (p *planner) shape() *mapShape {
 	for _, l := range p.links {
 		dial := p.ids[l.From].String() + " " + p.ids[l.To].String()
 		m.Dials = append(m.Dials, dial)
-		// Direct ways don't always open.
-		tried := slices.DeleteFunc(p.s.endpointsOf(l), func(a Address) bool { return a.Transport == linksettings.Direct })
+		// P2P links don't always open.
+		tried := slices.DeleteFunc(p.s.endpointsOf(l), func(a Address) bool { return a.Transport == linksettings.P2P })
 		if len(tried) < len(p.s.Nodes[l.To].Endpoints) {
 			if m.Tried == nil {
 				m.Tried = map[string][]string{}
@@ -55,7 +55,7 @@ func (p *planner) shape() *mapShape {
 		}
 	}
 	for _, path := range p.s.Paths {
-		if p.s.needsDirect(path) {
+		if p.s.needsP2P(path) {
 			continue
 		}
 		var ids []string

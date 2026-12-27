@@ -89,15 +89,15 @@
 //     could go round in circles, following any next hop toward one
 //     destination, are refused, and so are those that could take a packet to
 //     a relay that doesn't know the end it comes from, and drops it.
-//   - Direct ways: direct in links, between a device and a server that may be
+//   - P2P links: p2p in links, between a device and a server that may be
 //     behind home routers. It has no endpoint in nodes: the dialer's has the
 //     server's address in the space instead, where the two ask each other for a way
 //     past the routers. So they need a path to each other that works without it: one more
 //     transport in the link, or a path through other servers. A server without
-//     endpoints can have direct as a link's only transport; a longer path through that
+//     endpoints can have p2p as a link's only transport; a longer path through that
 //     link needs one beside it too.
 //   - Help from outside the space (stun, nostr): in the sections of nodes with a
-//     direct link, with the addresses that the names have when the map is built.
+//     p2p link, with the addresses that the names have when the map is built.
 //   - Links: every pair of neighbours on a path is linked once. A device
 //     dials the server, which must have ingress on, so no device's section
 //     has the address of a server with ingress off; of two servers, the one

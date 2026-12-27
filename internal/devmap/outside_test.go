@@ -44,7 +44,7 @@ func TestOnlyNodesWithADirectLinkLearnWhoHelpsFromOutside(t *testing.T) {
 		if name == "relay" {
 			want := netmap.Outside{}
 			if !reflect.DeepEqual(sec.Outside, want) {
-				t.Errorf("relay has no direct link, but %+v", sec.Outside)
+				t.Errorf("relay has no p2p link, but %+v", sec.Outside)
 			}
 		} else if !reflect.DeepEqual(sec.Outside, want) {
 			t.Errorf("%s has %+v", name, sec.Outside)

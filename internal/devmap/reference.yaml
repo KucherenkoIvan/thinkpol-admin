@@ -22,7 +22,7 @@ space:                        # optional
   # The overlay IPv6 network: a ULA /48 (inside fd00::/8). Without it, the
   # random /48 `tpol-admin space keygen` made (in space.key) is used.
   ipv6: fd12:3456:789a::/48
-  # Help from outside the space for machines with a direct link, once they reach none
+  # Help from outside the space for machines with a p2p link, once they reach none
   # of its servers; off unless set. on: the public servers this program knows; or a
   # list of your own. Their names are looked up when the map is built: one without an
   # address then is left out, with a warning.
@@ -173,11 +173,11 @@ paths:
 # Links: optional. The transports that two neighbours try, in this order,
 # instead of all in the order of the endpoints. One left out is off. Those of
 # fallback are tried after the others, and a device's member can't put them first.
-# Between a device and a server, direct is one more: a way straight through the
+# Between a device and a server, p2p is one more: a way straight through the
 # routers that either is behind, which the two find by asking each other through
 # the space. They need a path to each other that works without it: another transport
 # here, or a path through other servers. With that, the server needs no endpoints.
-# A longer path through a link with only direct needs another between its ends too.
+# A longer path through a link with only p2p needs another between its ends too.
 #
 # by_exit_interface, between two servers: these leave the one that dials (listed
 # first in nodes) by the interface of its config.json's server.egress.interface, and
@@ -192,7 +192,7 @@ links:
   - between: [device-b, server-1]
     transports: [reality]
     fallback: [udp]
-  - {between: [device-a, server-2], transports: [direct, udp]}
+  - {between: [device-a, server-2], transports: [p2p, udp]}
   - between: [server-1, server-2]
     transports: [udp]
     by_exit_interface: [udp]

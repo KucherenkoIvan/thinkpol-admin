@@ -221,9 +221,9 @@ paths:
 	}
 }
 
-func TestEditsKeepADirectWay(t *testing.T) {
+func TestEditsKeepAP2PLink(t *testing.T) {
 	const link = "links:\n  - {between: [laptop, relay], transports: [%s]}\n"
-	spec := strings.Replace(example.Spec, "rules:\n", fmt.Sprintf(link, "direct, reality, udp")+"rules:\n", 1)
+	spec := strings.Replace(example.Spec, "rules:\n", fmt.Sprintf(link, "p2p, reality, udp")+"rules:\n", 1)
 	spec = strings.Replace(spec, "{name: example}", "{name: example, stun: [\"198.51.100.9:3478\"], nostr: [\"wss://198.51.100.9\"]}", 1)
 	o := newOwner(t, spec)
 	o.wantLines()
@@ -234,7 +234,7 @@ func TestEditsKeepADirectWay(t *testing.T) {
 	o.write(spec)
 	laptop, relay := o.id("laptop"), o.id("relay")
 	o.do(domain.Do(domain.SetAddress(relay, "203.0.113.1")), domain.Do(domain.RaiseTransport(domain.Between(laptop, relay), "reality")))
-	want := strings.NewReplacer("198.51.100.7", "203.0.113.1", "direct, reality, udp", "reality, direct, udp").Replace(spec)
+	want := strings.NewReplacer("198.51.100.7", "203.0.113.1", "p2p, reality, udp", "reality, p2p, udp").Replace(spec)
 	if s := o.get(); o.text() != want || s.Ahead.Problem != "" {
 		t.Errorf("%+v\n%s", s.Ahead, o.text())
 	}

@@ -160,15 +160,15 @@ func checkRelay(name string) error {
 	return err
 }
 
-// addOutside is for the nodes that may have to find each other: those with a direct
+// addOutside is for the nodes that may have to find each other: those with a p2p
 // link.
 func (p *planner) addOutside() {
-	direct := func(transport string) bool { return transport == linksettings.Direct }
+	p2p := func(transport string) bool { return transport == linksettings.P2P }
 	for i := range p.sections {
 		sec := &p.sections[i]
-		if slices.ContainsFunc(sec.Inbound, func(in netmap.InboundLink) bool { return direct(in.Transport) }) ||
+		if slices.ContainsFunc(sec.Inbound, func(in netmap.InboundLink) bool { return p2p(in.Transport) }) ||
 			slices.ContainsFunc(sec.Links, func(l netmap.Link) bool {
-				return slices.ContainsFunc(l.Endpoints, func(e netmap.Endpoint) bool { return direct(e.Transport) })
+				return slices.ContainsFunc(l.Endpoints, func(e netmap.Endpoint) bool { return p2p(e.Transport) })
 			}) {
 			sec.Outside = p.s.outside
 		}
