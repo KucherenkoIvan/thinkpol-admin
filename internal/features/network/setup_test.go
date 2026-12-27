@@ -80,8 +80,8 @@ func (a *admin) tell() {
 }
 
 // Publish is where the space's changes are told.
-func (a *admin) Publish(context.Context, ddd.Transaction, ...ddd.DomainEvent) error {
-	a.tell()
+func (a *admin) Publish(ctx context.Context, tx ddd.Transaction, _ ...ddd.DomainEvent) error {
+	ddd.AfterCommit(ctx, tx, func(context.Context) { a.tell() })
 	return nil
 }
 
@@ -588,5 +588,24 @@ func TestWhatKeepsSetUpWaiting(t *testing.T) {
 	a.pick(id, "relay", "ingress") // without ingress nothing is asked
 	if v := a.until(canSetUp); v.Asks {
 		t.Errorf("%+v", v)
+	}
+}
+
+func TestTheClockOfAMachine(t *testing.T) {
+	for _, test := range []struct {
+		off, none string
+		want      setup.Stage
+		set       bool
+	}{
+		{"-2h", "", setup.Idle, true}, {"2h", "no", setup.Stopped, false}, {"2s", "no", setup.Idle, false},
+	} {
+		c, a := newComputer(t)
+		a.ok(errors.Join(c.Set("clock", test.off), c.Set("no-ntp", test.none)))
+		id := a.connected("root@rented")
+		a.pick(id, "relay")
+		a.ok(a.setups.SetUp(t.Context(), id))
+		if a.stage(test.want); strings.Contains(c.Changes(), "ntp") != test.set {
+			t.Errorf("%+v: it changed %q", test, c.Changes())
+		}
 	}
 }

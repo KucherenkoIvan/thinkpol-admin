@@ -80,18 +80,26 @@ func NewQueries(canvas ports.CanvasReader, commands *Commands) *Queries {
 func (q *Queries) Addresses() []string { return q.shell.Addresses() }
 
 func (q *Queries) Machines(ctx context.Context) ([]MachineView, error) {
-	jobs := q.jobs.now() // first: what a job saved is in the canvas once the job is over
-	canvas, err := q.canvas.Canvas(ctx, ddd.NoTransaction)
-	if err != nil {
-		return nil, ports.Meant(err)
+	for {
+		jobs, turn := q.jobs.now()
+		canvas, err := q.canvas.Canvas(ctx, ddd.NoTransaction)
+		if err != nil {
+			return nil, ports.Meant(err)
+		}
+		if _, now := q.jobs.now(); now == turn { // or the two may be of different times
+			return q.views(canvas, jobs), nil
+		}
 	}
+}
+
+func (q *Queries) views(canvas domain.CanvasReadModel, jobs map[domain.NodeID]job) []MachineView {
 	views := []MachineView{}
 	for _, id := range slices.Sorted(maps.Keys(canvas.Machines)) {
 		if node := canvas.Draft.Node(id); node != nil {
 			views = append(views, q.view(canvas, canvas.Machines[id], *node, jobs[id]))
 		}
 	}
-	return views, nil
+	return views
 }
 
 func (q *Queries) view(canvas domain.CanvasReadModel, m domain.Machine, node domain.Node, j job) MachineView {

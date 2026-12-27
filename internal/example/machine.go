@@ -27,6 +27,7 @@ import (
 //
 //	is      no-key, new-key, changed, off
 //	look    what it says of itself in place of a line about the same
+//	clock   how far it is off, with nothing that sets it; no-ntp: nothing could
 //	holder  the program at the port asked for
 //	cut     the connection breaks before a script with this in it, once
 //	cut+    the same, after it
@@ -288,7 +289,12 @@ func (m Machine) Run(script string, args []string, input []byte) (string, error)
 	case is("node keys"):
 		return m.keys(input, args[0])
 	case is("CanNTP"):
-		return fmt.Sprintf("NTP=yes\nCanNTP=yes\nNTPSynchronized=yes\nNow=%d\n", time.Now().Unix()), nil
+		off, _ := time.ParseDuration(m.word("clock"))
+		ntp := map[bool]string{true: "yes", false: "no"}[off == 0 || m.has("ntp")]
+		can := map[bool]string{true: "no", false: "yes"}[m.word("no-ntp") != ""]
+		return fmt.Sprintf("NTP=%s\nCanNTP=%s\nNTPSynchronized=no\nNow=%d\n", ntp, can, time.Now().Add(off).Unix()), nil
+	case is("set-ntp true"):
+		return "", m.write("ntp", nil)
 	case is("service install"):
 		return "", m.write(service, []byte(args[0]))
 	case is("is-enabled"):

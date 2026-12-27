@@ -90,12 +90,6 @@ func (c *Commands) setUp(ctx context.Context, id domain.NodeID) {
 		return
 	}
 	c.cleanUp(ctx, m.SSH)
-	c.mu.Lock()
-	if as != id && ctx.Err() == nil {
-		c.of[as] = c.of[id]
-		delete(c.of, id)
-	}
-	c.mu.Unlock()
 	c.bringMap(ctx, as)
 }
 
@@ -119,7 +113,13 @@ func (c *Commands) enter(ctx context.Context, id domain.NodeID, node domain.Node
 	if err := c.files.AddPublic(name, public); err != nil {
 		return "", err
 	}
-	return as, c.editor.Act(ctx, domain.SetUp(id, as, allows))
+	keep := c.share(id, as)
+	if err := c.editor.Act(ctx, domain.SetUp(id, as, allows)); err != nil {
+		keep(id)
+		return "", err
+	}
+	keep(as)
+	return as, nil
 }
 
 // bringMap gives a node the last map if it is in it: until then nobody is its peer to
@@ -177,7 +177,7 @@ func sum(data []byte) string {
 }
 
 func (c *Commands) put(ctx context.Context, m domain.Machine, path, mode string, data []byte) error {
-	_, err := c.run(ctx, m, slow, data, putScript, path, mode, sum(data))
+	_, err := c.run(ctx, m, upload, data, putScript, path, mode, sum(data))
 	return err
 }
 
@@ -299,24 +299,19 @@ func (c *Commands) clock(m domain.Machine) step {
 		now, _ := strconv.ParseInt(is["Now"], 10, 64)
 		return is, time.Since(time.Unix(now, 0)).Abs(), err
 	}
-	return step{
-		name: "Clock",
-		done: func(ctx context.Context) (bool, error) {
-			is, off, err := ask(ctx)
-			kept := is["NTP"] == "yes" || is["NTPSynchronized"] == "yes"
-			return kept || is["CanNTP"] != "yes" && off < mostOff, err
-		},
-		do: func(ctx context.Context) error {
-			is, off, err := ask(ctx)
-			if err == nil && is["CanNTP"] != "yes" {
-				return fmt.Errorf("it is %s off, and nothing there sets it", off.Round(time.Second))
+	return step{name: "Clock", do: func(ctx context.Context) error {
+		is, off, err := ask(ctx)
+		kept := func() bool { return is["NTP"] == "yes" || is["NTPSynchronized"] == "yes" }
+		if err == nil && !kept() && is["CanNTP"] == "yes" {
+			if _, err = c.run(ctx, m, quick, nil, `timedatectl set-ntp true`); err == nil {
+				is, off, err = ask(ctx)
 			}
-			if err == nil {
-				_, err = c.run(ctx, m, quick, nil, `timedatectl set-ntp true`)
-			}
-			return err
-		},
-	}
+		}
+		if err == nil && !kept() && off > mostOff { // a container has its host's, and starts none
+			err = fmt.Errorf("it is %s off, and nothing there sets it", off.Round(time.Second))
+		}
+		return err
+	}}
 }
 
 // Both scripts have the switches that config.json allows in $1. What is printed is kept

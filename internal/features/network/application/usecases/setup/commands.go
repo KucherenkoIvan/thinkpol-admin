@@ -80,12 +80,14 @@ type job struct {
 }
 
 type jobs struct {
-	mu sync.Mutex
-	of map[domain.NodeID]*job
+	mu   sync.Mutex
+	of   map[domain.NodeID]*job
+	turn int // another after each change
 }
 
 // job is made for a machine that has none yet. mu is locked.
 func (all *jobs) job(id domain.NodeID) *job {
+	all.turn++
 	if all.of[id] == nil {
 		all.of[id] = &job{}
 	}
@@ -93,14 +95,36 @@ func (all *jobs) job(id domain.NodeID) *job {
 }
 
 // now is a copy.
-func (all *jobs) now() map[domain.NodeID]job {
+func (all *jobs) now() (of map[domain.NodeID]job, turn int) {
 	all.mu.Lock()
 	defer all.mu.Unlock()
-	now := map[domain.NodeID]job{}
+	of = map[domain.NodeID]job{}
 	for id, j := range all.of {
-		now[id] = *j
+		of[id] = *j
 	}
-	return now
+	return of, all.turn
+}
+
+// share gives the node as the job of id as well, while one becomes the other. Then
+// keep says which of them has it.
+func (all *jobs) share(id, as domain.NodeID) (keep func(domain.NodeID)) {
+	all.mu.Lock()
+	defer all.mu.Unlock()
+	before, j := all.of[as], all.job(id)
+	all.of[as] = j
+	return func(kept domain.NodeID) {
+		all.mu.Lock()
+		defer all.mu.Unlock()
+		all.turn++
+		if id == as {
+			return
+		}
+		if kept == as {
+			delete(all.of, id)
+		} else if delete(all.of, as); before != nil {
+			all.of[as] = before
+		}
+	}
 }
 
 // start does work instead of what is being done with the machine.
@@ -141,7 +165,10 @@ func (c *Commands) update(ctx context.Context, id domain.NodeID, change func(*jo
 	c.tell()
 }
 
-func (c *Commands) stage(id domain.NodeID) Stage { return c.now()[id].stage }
+func (c *Commands) stage(id domain.NodeID) Stage {
+	of, _ := c.now()
+	return of[id].stage
+}
 
 func (c *Commands) machine(ctx context.Context, id domain.NodeID) (*domain.Space, domain.Machine, domain.Node, error) {
 	space, err := c.spaces.Get(ctx, ddd.NoTransaction)

@@ -12,10 +12,12 @@ import (
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
 )
 
-// quick is for a command that only asks, slow for one that waits for something there.
+// quick is for a command that only asks, slow for one that waits for something there, and
+// upload for one that gets thinkpol.
 const (
-	quick = 30 * time.Second
-	slow  = 3 * time.Minute
+	quick  = 30 * time.Second
+	slow   = 3 * time.Minute
+	upload = 15 * time.Minute
 )
 
 func (c *Commands) run(ctx context.Context, m domain.Machine, limit time.Duration, input []byte, script string, args ...string) (string, error) {
