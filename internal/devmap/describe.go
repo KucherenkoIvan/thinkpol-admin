@@ -68,11 +68,14 @@ func DescribeSection(w io.Writer, s netmap.Section, names Names) error {
 		p.line(1, "- peer: %s", names.Of(l.Peer))
 		p.line(2, "endpoints:")
 		for _, e := range l.Endpoints {
-			fallback := ""
+			more := ""
 			if e.FallbackOnly {
-				fallback = ", fallback only"
+				more = ", fallback only"
 			}
-			p.line(3, "- %s://%s, credential %s%s", e.Transport, netmap.AddrPortString(e.Address), fingerprint(e.Credential), settings(e.Settings)+previous(e.Previous)+fallback)
+			if e.ByExitInterface {
+				more += ", by the exit interface"
+			}
+			p.line(3, "- %s://%s, credential %s%s", e.Transport, netmap.AddrPortString(e.Address), fingerprint(e.Credential), settings(e.Settings)+previous(e.Previous)+more)
 		}
 	})
 	p.list(0, "inbound", len(s.Inbound), func(i int) {

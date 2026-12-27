@@ -476,7 +476,7 @@ func (p *planner) addLinkSecrets() error {
 		mtu := linkMTU(from, to)
 		budget := math.MaxInt
 		made := map[string]secret{}
-		link, fallback := netmap.Link{Peer: p.ids[l.To]}, s.orderOf(l).Fallback
+		link, order := netmap.Link{Peer: p.ids[l.To]}, s.orderOf(l)
 		for _, e := range s.endpointsOf(l) {
 			budget = min(budget, linksettings.OverlayMTU(e.Transport, int(mtu)))
 			sec, ok := made[e.Transport]
@@ -499,7 +499,7 @@ func (p *planner) addLinkSecrets() error {
 			if err != nil {
 				return err
 			}
-			ep := netmap.Endpoint{Transport: e.Transport, Address: e.AddrPort, Credential: sec.Secret, Settings: settings, LinkMTU: mtu, FallbackOnly: slices.Contains(fallback, e.Transport)}
+			ep := netmap.Endpoint{Transport: e.Transport, Address: e.AddrPort, Credential: sec.Secret, Settings: settings, LinkMTU: mtu, FallbackOnly: slices.Contains(order.Fallback, e.Transport), ByExitInterface: slices.Contains(order.ByExitInterface, e.Transport)}
 			if sec.Previous != nil {
 				if settings, err = p.endpointSettings(l.To, e, keys.previous); err != nil {
 					return err

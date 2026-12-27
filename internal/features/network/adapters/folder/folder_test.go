@@ -244,14 +244,15 @@ var kinds = strings.Replace(example.Spec, "rules:\n", "rules:\n  - cidr:203.0.11
 // picks lets a member pick an exit, and keeps a transport for when the other fails.
 var picks = strings.NewReplacer(
 	"{name: desktop, kind: device}", "{name: desktop, kind: device, exits: [far]}",
-	"\nrules:\n", "\nlinks:\n  - {between: [laptop, relay], transports: [reality], fallback: [udp]}\n  - {between: [desktop, relay], transports: [udp], fallback: [reality]}\nrules:\n",
+	"\nrules:\n", "\nlinks:\n  - {between: [laptop, relay], transports: [reality], fallback: [udp]}\n  - {between: [desktop, relay], transports: [udp], fallback: [reality]}\n"+
+		"  - {between: [relay-home, relay], transports: [reality], fallback: [udp], by_exit_interface: [reality]}\nrules:\n",
 ).Replace(example.Spec)
 
 // What the canvas doesn't show of them stays through its edits, until it goes with
 // what it names.
 func TestEditsKeepWhatAMemberMayPick(t *testing.T) {
 	o := newOwner(t, picks)
-	laptop, desktop, nas, relay := o.id("laptop"), o.id("desktop"), o.id("nas"), o.id("relay")
+	laptop, desktop, nas, home, relay := o.id("laptop"), o.id("desktop"), o.id("nas"), o.id("relay-home"), o.id("relay")
 	kept := func(what string, want ...string) {
 		t.Helper()
 		for _, text := range want {
@@ -263,15 +264,19 @@ func TestEditsKeepWhatAMemberMayPick(t *testing.T) {
 			t.Errorf("%s: %+v", what, s.Ahead)
 		}
 	}
-	const fallback = "transports: [reality], fallback: [udp]"
+	const fallback = "transports: [reality], fallback: [udp]}"
 	o.do(domain.Do(domain.SetExit(nas, relay)), domain.Do(domain.Rename(relay, "far-away")))
 	kept("other edits", "exits: [far]", fallback)
 	o.do(domain.Do(domain.RaiseTransport(domain.Between(laptop, relay), "udp")))
 	if kept("raised", "transports: [udp, reality]}"); strings.Contains(o.text(), fallback) {
 		t.Errorf("a fallback that goes first:\n%s", o.text())
 	}
+	o.do((*domain.Space).Undo)
+	o.do(domain.Do(domain.RaiseTransport(domain.Between(home, relay), "udp")))
+	kept("raised between servers", "transports: [udp, reality], by_exit_interface: [reality]}")
+	o.do((*domain.Space).Undo)
 	// Nothing else sends the desktop there, so its link was the only way.
-	o.do((*domain.Space).Undo, domain.Do(domain.RemoveSite(relay, "example.com")), domain.Do(domain.RemoveSite(relay, "example.org")))
+	o.do(domain.Do(domain.RemoveSite(relay, "example.com")), domain.Do(domain.RemoveSite(relay, "example.org")))
 	kept("no site goes there", "exits: [far]", fallback)
 	o.do(domain.Do(domain.Unlink(domain.Between(desktop, relay))))
 	kept("the way to the exit goes", fallback)
@@ -288,7 +293,7 @@ func TestEditsKeepWhatAMemberMayPick(t *testing.T) {
 		t.Errorf("%s", o.text())
 	}
 	// The canvas shows neither, so it says that the draft has more.
-	for _, edit := range []*strings.Replacer{strings.NewReplacer("exits: [far]", "exits: [home]"), strings.NewReplacer("[reality], fallback: [udp]", "[reality, udp]")} {
+	for _, edit := range []*strings.Replacer{strings.NewReplacer("exits: [far]", "exits: [home]"), strings.NewReplacer("[reality], fallback: [udp]", "[reality, udp]"), strings.NewReplacer(", by_exit_interface: [reality]", "")} {
 		o.write(edit.Replace(picks))
 		if s := o.get(); !s.Ahead.Unseen || s.Ahead.Problem != "" {
 			t.Errorf("%+v", s.Ahead)
