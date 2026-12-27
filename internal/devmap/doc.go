@@ -49,6 +49,7 @@
 //	  - [device-b, {fastest: [server-1, server-2]}, server-3]   # the fastest first
 //	links:                      # optional: the transports two neighbours try, in this order
 //	  - {between: [device-a, server-1], transports: [reality], fallback: [udp]}   # fallback: last, and never picked by the member
+//	  - {between: [server-1, server-2], transports: [udp], by_exit_interface: [udp]}   # out by server-1's server.egress.interface
 //	rules:                      # optional, every device's: first match wins
 //	  - domain-suffix:example.ru -> direct
 //	  - default -> chain:nl

@@ -163,10 +163,23 @@ paths:
 # Links: optional. The transports that two neighbours try, in this order,
 # instead of all in the order of the endpoints. One left out is off. Those of
 # fallback are tried after the others, and a device's member can't put them first.
+#
+# by_exit_interface, between two servers: these leave the one that dials (listed
+# first in nodes) by the interface of its config.json's server.egress.interface, and
+# by nothing else: the other server's address isn't seen on its own network. Without
+# the interface they are passed over, and the next transport is tried, if there is
+# one. For udp and reality only. udp's packets must fit the interface: set the
+# dialing server's link_mtu to the interface's MTU, plus 20 if the other server's
+# address is IPv4. With less than 1460 the paths through that link carry no IPv6
+# inside the space; reality has neither limit. The dialing server must be updated
+# first: an older one refuses such a map and keeps the one it has.
 links:
   - between: [device-b, server-1]
     transports: [reality]
     fallback: [udp]
+  - between: [server-1, server-2]
+    transports: [udp]
+    by_exit_interface: [udp]
 
 # Routing rules: optional. The space's rules, in order (the first that
 # matches decides), as `<match> -> <action>`; the last must match default.

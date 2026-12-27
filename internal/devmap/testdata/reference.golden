@@ -12,7 +12,7 @@ size: 66171 bytes
 node: a1e2d7676663f3d4 (server-1)
 kind: server
 ingress: on, relay: on, egress: off
-min reader: 2
+min reader: 3
 ipv4: 100.64.0.1 in 100.64.0.0/10
 ipv6: fd12:3456:789a::1 in fd12:3456:789a::/48
 listeners:
@@ -33,7 +33,7 @@ peers:
 links:
   - peer: f2b29856eb44337c (server-2)
     endpoints:
-      - udp://198.51.100.2:4500, credential 32 bytes, sha256 9aefd093…
+      - udp://198.51.100.2:4500, credential 32 bytes, sha256 9aefd093…, by the exit interface
   - peer: 982fe5e68ec4fe9d (server-3)
     endpoints:
       - udp://203.0.113.3:4500, credential 32 bytes, sha256 c58a710a…
