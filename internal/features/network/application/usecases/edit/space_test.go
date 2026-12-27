@@ -295,6 +295,11 @@ func TestWhatALineWouldDo(t *testing.T) {
 		}
 	}
 	// a link the live map has comes back as it was there
+	s = with(t, s, func(f *Folder) {
+		live := f.Maps[0].Network.Clone()
+		live.Link(Between("nas", "relay")).Transports = []Transport{{Name: "udp"}, {Name: "reality", Off: true}}
+		f.Maps = []Map{{Version: 2, First: 200, Last: 210, Network: live}}
+	})
 	do(t, s, func(s *Space) error { return s.Pull(Physical, "relay", "nas") })
 	wantLines(t, s)
 	if _, err := edit.NewPulls(canvas(s), Overlay, "x", now); err == nil {
@@ -615,7 +620,10 @@ func TestWhatMayBePublished(t *testing.T) {
 
 func TestTheOldAddressBesideTheNewOne(t *testing.T) {
 	s := small()
-	do(t, s, Do(SetAddress("relay", "203.0.113.1")))
+	do(t, s, Do(SetAddress("relay", "203.0.113.1")), (*Space).KeepOldAddresses)
+	if wantLines(t, s, "· relay address 203.0.113.1"); view(s).MovedAway {
+		t.Error("nobody is cut off")
+	}
 	s = with(t, s, func(f *Folder) { f.Ahead.CutOff = []CutOff{{ID: "nas", Reason: "relay moved"}} })
 	if v := view(s); !v.MovedAway || node(t, s, Health{}, "nas").Network != "relay moved" {
 		t.Errorf("%+v", v)
