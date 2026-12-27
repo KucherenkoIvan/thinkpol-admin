@@ -37,7 +37,7 @@ type Spec struct {
 	// (netmap.Zones); empty: no names in the map.
 	SpaceName string
 	// STUN (host:port) and Nostr (wss://…) are servers outside the space that help its
-	// machines find each other; empty: nobody hears of them.
+	// nodes find each other; empty: nobody hears of them.
 	STUN, Nostr []string
 	outside     netmap.Outside // their addresses, once looked up
 	Nodes       []Node

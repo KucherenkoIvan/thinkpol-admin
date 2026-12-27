@@ -22,14 +22,14 @@ space:                        # optional
   # The overlay IPv6 network: a ULA /48 (inside fd00::/8). Without it, the
   # random /48 `tpol-admin space keygen` made (in space.key) is used.
   ipv6: fd12:3456:789a::/48
-  # Help from outside the space for machines with a p2p link, once they reach none
+  # Help from outside the space for nodes with a p2p link, once they reach none
   # of its servers; off unless set. on: the public servers this program knows; or a
   # list of your own. Their names are looked up when the map is built: one without an
   # address then is left out, with a warning.
   #
-  # stun: servers that tell a machine its address outside its router.
+  # stun: servers that tell a node its address outside its router.
   stun: [stun.example.net:3478]
-  # nostr: relays at which the machines leave sealed notes for each other. Whoever runs
+  # nostr: relays at which the nodes leave sealed notes for each other. Whoever runs
   # one, or reads all its notes, sees which addresses left them and when.
   nostr: [wss://relay.example.net]
 
