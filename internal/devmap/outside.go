@@ -20,7 +20,7 @@ import (
 // What `on` stands for: servers of different owners. The Nostr relays pass a note of an
 // unknown sender on to who listens for it.
 var (
-	publicSTUN  = []string{"stun.l.google.com:19302", "stun.cloudflare.com:3478", "stun.nextcloud.com:3478", "stun.sipgate.net:3478"}
+	publicSTUN  = []string{"stun.cloudflare.com:3478", "stun.nextcloud.com:3478", "stun.sipgate.net:3478"}
 	publicNostr = []string{
 		"wss://nos.lol", "wss://relay.primal.net", "wss://relay.snort.social", "wss://relay.nostr.net", "wss://offchain.pub",
 		"wss://nostr.mom", "wss://nostr.bitcoiner.social", "wss://nostr.data.haus", "wss://nostr.rtvslawenia.com",
