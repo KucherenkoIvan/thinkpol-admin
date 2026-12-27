@@ -28,8 +28,8 @@ func (s *Space) Invites(layer Layer, from, to NodeID) (device, server Node, yes 
 	if err != nil || layer != Physical || s.state.Draft.Node(second) == nil {
 		return device, server, false
 	}
-	_, edit := s.pull(layer, from, to)
-	return *d, *s.state.Draft.Node(second), edit != nil
+	_, err = Pull(s.state.Draft, s.Live(), layer, from, to)
+	return *d, *s.state.Draft.Node(second), err == nil
 }
 
 // Waiting is a device that hasn't joined and the server it is linked to.
@@ -99,26 +99,34 @@ func (s *Space) NameInMap(server NodeID) (string, error) {
 	return live.Name, nil
 }
 
-// settle looks at what became of the invites, here or by the link commands.
-func (s *Space) settle(now time.Time) {
-	for _, n := range slices.Clone(s.state.Draft.Nodes) {
-		if n.Invite == nil || n.Invite.URL == "" {
-			continue
+// WithWaiting is a copy with the devices of a draft that wait to join.
+func (n Network) WithWaiting(draft Network) Network {
+	n = n.Clone()
+	for _, o := range draft.Nodes {
+		if o.Invite != nil && n.Node(o.ID) == nil {
+			n.copyNode(draft, o.ID)
 		}
-		place := find(s.state.Places, func(p Place) bool { return p.Node == n.Invite.Place })
-		if place != nil && place.Approved {
-			s.joined(n.ID, place.Node)
-			continue
-		}
-		n.Invite.Over = place == nil || place.Declined || !now.Before(place.Until)
 	}
+	return n
 }
 
-// joined ends the waiting: the device is in the folder now, under another id. The
-// drafts before don't have it.
-func (s *Space) joined(device, now NodeID) {
-	s.state.Positions[now] = s.state.Positions[device]
-	delete(s.state.Positions, device)
-	s.state.Draft.remove(device)
-	s.state.Past, s.state.Future = nil, nil
+// Settle looks at what became of the invites, here or by the link commands. A device
+// that joined is in the folder now, under the id of its place: it stops waiting, and
+// leaves its position to that one.
+func (n *Network) Settle(places []Place, positions map[NodeID]Position, now time.Time) (joined bool) {
+	for _, o := range slices.Clone(n.Nodes) {
+		if o.Invite == nil || o.Invite.URL == "" {
+			continue
+		}
+		place := find(places, func(p Place) bool { return p.Node == o.Invite.Place })
+		if place != nil && place.Approved {
+			positions[place.Node] = positions[o.ID]
+			delete(positions, o.ID)
+			n.remove(o.ID)
+			joined = true
+			continue
+		}
+		o.Invite.Over = place == nil || place.Declined || !now.Before(place.Until)
+	}
+	return joined
 }

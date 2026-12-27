@@ -73,10 +73,10 @@ func (m *Machines) Samples(_ context.Context, link domain.Pair) ([]float64, erro
 func (m *Machines) Send(ctx context.Context) error {
 	env, err := os.ReadFile(m.folder.MapFile())
 	if err != nil {
-		return &domain.Failure{Reason: "not sent: there is no map.bin"}
+		return &ports.FailedError{Reason: "not sent: there is no map.bin"}
 	}
 	if _, err := links.HandIn(ctx, m.api, env); err != nil {
-		return &domain.Failure{Reason: "not sent: " + short(err)}
+		return &ports.FailedError{Reason: "not sent: " + short(err)}
 	}
 	m.Sent()
 	return nil

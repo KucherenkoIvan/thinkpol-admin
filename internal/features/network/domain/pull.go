@@ -9,74 +9,50 @@ const (
 	Overlay  Layer = "overlay" // where traffic goes
 )
 
-// Pull is what a line pulled to a node would do.
-type Pull struct {
-	To   NodeID
-	Says string
-	Can  bool
-}
-
-// Pulls answers for every node the line may end at.
-func (s *Space) Pulls(layer Layer, from NodeID) ([]Pull, error) {
-	if s.state.Draft.Node(from) == nil {
-		return nil, &NotFoundError{}
-	}
-	pulls := []Pull{}
-	for _, n := range s.state.Draft.Nodes {
-		if n.ID != from {
-			says, edit := s.pull(layer, from, n.ID)
-			pulls = append(pulls, Pull{To: n.ID, Says: says, Can: edit != nil})
-		}
-	}
-	return pulls, nil
-}
-
 func (s *Space) Pull(layer Layer, from, to NodeID) error {
 	if from == to || !s.state.Draft.both(Between(from, to)) {
 		return &NotFoundError{}
 	}
-	says, edit := s.pull(layer, from, to)
-	if edit == nil {
-		return Refuse(says)
+	edit, err := Pull(s.state.Draft, s.Live(), layer, from, to)
+	if err != nil {
+		return err
 	}
 	return s.Edit(edit)
 }
 
-// pull has no edit when the line can't be.
-func (s *Space) pull(layer Layer, from, to NodeID) (says string, _ Edit) {
-	n, pair := s.state.Draft, Between(from, to)
+// Pull is what a line pulled from one node of the draft to another would do, or why
+// it can't be. A link that the live map has comes back as it is there.
+func Pull(n, live Network, layer Layer, from, to NodeID) (Edit, error) {
+	pair := Between(from, to)
 	first, second := n.Ends(pair)
 	a, b := n.Node(first), n.Node(second)
 	switch {
 	case layer == Physical && b.Kind == Device:
-		return "only to a server", nil
+		return nil, Refuse("only to a server")
 	case layer == Physical && n.Link(pair) != nil:
-		return "already linked", nil
+		return nil, Refuse("already linked")
 	case layer == Physical && a.Invite != nil && n.Linked(first):
-		return "one link until it joins", nil
+		return nil, Refuse("one link until it joins")
 	case layer == Physical && a.Kind == Device && !b.Ingress:
-		return b.Name + " lets no devices in", nil
+		return nil, Refuse(b.Name + " lets no devices in")
 	case layer == Physical:
 		link := n.newLink(pair)
-		if was := s.Live().Link(pair); was != nil {
+		if was := live.Link(pair); was != nil {
 			link = *was
 		}
-		return "link " + n.Node(from).Name + " – " + n.Node(to).Name, edit(func(n *Network) { n.Links = append(n.Links, link) })
+		return edit(func(n *Network) { n.Links = append(n.Links, link) }), nil
 	case a.Kind == Server:
-		return "chains: later", nil
+		return nil, Refuse("chains: later")
 	case b.Kind == Server && n.ExitFor(first) == second:
-		return "already goes there", nil
-	case b.Kind == Server && !b.Egress:
-		return b.Name + " lets no traffic out", nil
+		return nil, Refuse("already goes there")
 	case b.Kind == Server:
-		return a.Name + ": internet through " + b.Name, SetExit(first, second)
+		return SetExit(first, second), n.letsOut(second)
 	case a.Invite != nil || b.Invite != nil:
-		return "it hasn't joined", nil
+		return nil, Refuse("it hasn't joined")
 	case slices.Contains(n.Talks, pair):
-		return "already talk", nil
-	default:
-		return n.Node(from).Name + " ↔ " + n.Node(to).Name, SwitchTalk(pair)
+		return nil, Refuse("already talk")
 	}
+	return SwitchTalk(pair), nil
 }
 
 // newLink tries what the server dialed has, in its order.

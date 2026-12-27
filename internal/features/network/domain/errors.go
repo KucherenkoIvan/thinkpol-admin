@@ -11,7 +11,6 @@ type Refusal struct {
 func (e *Refusal) Error() string                   { return e.Code }
 func (e *Refusal) ErrorDetails() map[string]string { return map[string]string{"reason": e.Reason} }
 
-// Refuse is for the map's builder too, which has reasons of its own.
 func Refuse(reason string) error { return &Refusal{Code: "refused", Reason: reason} }
 
 // KeyTaken is about a key file that a node would need for its own.
@@ -31,9 +30,13 @@ func specChanged() error {
 type Failure struct {
 	ddd.DomainError
 	Reason string
+	cause  error
 }
 
+func Fail(reason string, cause error) error { return &Failure{Reason: reason, cause: cause} }
+
 func (e *Failure) Error() string                   { return "failed" }
+func (e *Failure) Unwrap() error                   { return e.cause }
 func (e *Failure) ErrorDetails() map[string]string { return map[string]string{"reason": e.Reason} }
 
 // NotFoundError is about something another tab, or an undo, took away.

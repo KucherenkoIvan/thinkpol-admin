@@ -49,9 +49,7 @@ func small() *Space {
 	first := before.Snapshot().Draft
 	first.Source = "one"
 	folder.Maps = []Map{{Version: 2, First: 200, Last: 210, Network: n}, {Version: 1, First: 100, Last: 100, Network: first}}
-	s := RestoreSpace(SpaceSnapshot{Folder: folder}, now)
-	edit.FillPositions(s)
-	return s
+	return RestoreSpace(SpaceSnapshot{Folder: folder}, now)
 }
 
 // with is the space saved, and read when its folder says something else.
@@ -64,22 +62,48 @@ func with(t *testing.T, s *Space, change func(*Folder)) *Space {
 	}
 	state.Text, state.Shown = state.Draft.Source, state.Draft.Joined()
 	body, err := json.Marshal(state.Saved)
-	state.Saved = Saved{}
-	if err == nil {
-		err = json.Unmarshal(body, &state.Saved)
-	}
 	if err != nil {
 		t.Fatal(err)
 	}
 	change(&state.Folder)
-	return RestoreSpace(state, now)
+	read := func() SpaceSnapshot {
+		state.Saved = Saved{}
+		if err := json.Unmarshal(body, &state.Saved); err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+	was := edit.NewView(model(read()), Health{}, now)
+	s = RestoreSpace(read(), now)
+	if v := view(s); !reflect.DeepEqual(was, v) {
+		t.Fatalf("the canvas shows\n%+v\nand the space is\n%+v", was, v)
+	}
+	return s
+}
+
+func model(s SpaceSnapshot) CanvasReadModel {
+	return CanvasReadModel{Folder: s.Folder, Draft: s.Draft, Positions: s.Positions, CanUndo: len(s.Past) > 0, CanRedo: len(s.Future) > 0}
+}
+
+// canvas is what the canvas is drawn from once the space is saved.
+func canvas(s *Space) CanvasReadModel {
+	state := s.Snapshot()
+	if state.Broken == "" {
+		state.Text, state.Shown = state.Draft.Source, state.Draft.Joined()
+	}
+	for _, n := range state.Draft.Nodes { // the map has the places of the open invites
+		if n.Invite != nil && !n.Invite.Over {
+			state.Places = append(slices.Clone(state.Places), Place{Node: n.Invite.Place, Until: now.Add(time.Hour)})
+		}
+	}
+	return model(state)
 }
 
 var written int
 
 func reread(t *testing.T, s *Space) *Space { return with(t, s, func(*Folder) {}) }
 
-func view(s *Space) edit.View { return edit.NewView(s, Health{}, now) }
+func view(s *Space) edit.View { return edit.NewView(canvas(s), Health{}, now) }
 
 func do(t *testing.T, s *Space, acts ...Action) {
 	t.Helper()
@@ -127,7 +151,7 @@ func wantLines(t *testing.T, s *Space, want ...string) {
 
 func node(t *testing.T, s *Space, h Health, id NodeID) edit.NodeView {
 	t.Helper()
-	for _, n := range edit.NewView(s, h, now).Nodes {
+	for _, n := range edit.NewView(canvas(s), h, now).Nodes {
 		if n.ID == id {
 			return n
 		}
@@ -253,11 +277,11 @@ func TestWhatALineWouldDo(t *testing.T) {
 		{Overlay, "laptop", "nas", "already talk", false},
 		{Overlay, "nas", id, "it hasn't joined", false},
 	} {
-		pulls, err := s.Pulls(test.layer, test.from)
+		pulls, err := edit.NewPulls(canvas(s), test.layer, test.from, now)
 		if err != nil || len(pulls) != 5 {
 			t.Fatalf("%v, %v", pulls, err)
 		}
-		i := slices.IndexFunc(pulls, func(p Pull) bool { return p.To == test.to })
+		i := slices.IndexFunc(pulls, func(p edit.Pull) bool { return p.To == test.to })
 		if pulls[i].Says != test.says || pulls[i].Can != test.can {
 			t.Errorf("%s to %s: %+v", test.from, test.to, pulls[i])
 		}
@@ -273,7 +297,7 @@ func TestWhatALineWouldDo(t *testing.T) {
 	// a link the live map has comes back as it was there
 	do(t, s, func(s *Space) error { return s.Pull(Physical, "relay", "nas") })
 	wantLines(t, s)
-	if _, err := s.Pulls(Overlay, "x"); err == nil {
+	if _, err := edit.NewPulls(canvas(s), Overlay, "x", now); err == nil {
 		t.Error("a line from nowhere")
 	}
 }
@@ -453,7 +477,7 @@ func TestADeviceJoins(t *testing.T) {
 		return s.Invited(id, "relay", Invite{Name: "laptop-2", Place: "abc", URL: "thinkpol://x"})
 	})
 	says("waiting")
-	if edit.NewView(s, h, now).CanUndo {
+	if edit.NewView(canvas(s), h, now).CanUndo {
 		t.Error("undo leaves a link that works")
 	}
 	if err := s.Pull(Physical, id, "relay-home"); reason(err) != "one link until it joins" {
@@ -578,7 +602,7 @@ func TestWhatMayBePublished(t *testing.T) {
 	}
 	// the last map was never sent, so that is what Publish does
 	h.Builds["laptop"] = 205
-	if err := small().CheckPublish(h, now, false); err != nil || !edit.NewView(s, h, now).Unsent {
+	if err := small().CheckPublish(h, now, false); err != nil || !edit.NewView(canvas(s), h, now).Unsent {
 		t.Errorf("%v", reason(err))
 	}
 	// one that the folder doesn't say any more is not what was looked at
@@ -659,7 +683,7 @@ func TestWhatChangesTheSpaceIsAnEvent(t *testing.T) {
 
 func TestOnlyWhatThisMachineKnowsIsShown(t *testing.T) {
 	s := small()
-	v := edit.NewView(s, Health{Problem: "thinkpol is off"}, now)
+	v := edit.NewView(canvas(s), Health{Problem: "thinkpol is off"}, now)
 	if v.Machines != 5 || v.Known+v.Online+v.UpToDate+len(v.Alarms) != 0 || v.Problem == "" {
 		t.Errorf("%+v", v)
 	}
@@ -668,7 +692,7 @@ func TestOnlyWhatThisMachineKnowsIsShown(t *testing.T) {
 		Self: "laptop", Builds: map[NodeID]uint64{"laptop": 205, "relay": 100, "relay-home": 999},
 		Links: map[Pair]LinkHealth{mine: {Up: true, Transport: "udp"}, other: {Since: now}},
 	}
-	v = edit.NewView(s, h, now)
+	v = edit.NewView(canvas(s), h, now)
 	if v.Known != 3 || v.Online != 2 || v.UpToDate != 2 {
 		t.Errorf("known %d, online %d, up to date %d", v.Known, v.Online, v.UpToDate)
 	}
@@ -714,7 +738,6 @@ func TestPositions(t *testing.T) {
 	s = with(t, s, func(f *Folder) {
 		f.Shown.Nodes = append(f.Shown.Nodes, Node{ID: "camera", Name: "camera", Kind: Device})
 	})
-	edit.FillPositions(s)
 	if n := node(t, s, Health{}, "camera"); n.Y <= 1_000_000 {
 		t.Errorf("the camera is at %v, %v", n.X, n.Y)
 	}

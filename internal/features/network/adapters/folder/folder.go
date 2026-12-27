@@ -175,10 +175,7 @@ func (f *Folder) readMaps(r *reading) error {
 			continue
 		}
 		s := source{m.Spec, idsOf(m.Spec, m.Nodes)}
-		now := domain.Map{Version: len(r.maps) + 1, First: m.Version, Last: m.Version, Title: "the first kept", Network: s.network()}
-		if i > 0 {
-			now.Title = domain.Title(r.maps[0].Network, now.Network)
-		}
+		now := domain.Map{Version: len(r.maps) + 1, First: m.Version, Last: m.Version, Network: s.network()}
 		r.maps, r.past = slices.Insert(r.maps, 0, now), slices.Insert(r.past, 0, s)
 	}
 	r.live = ports.Live{Space: published.Space().String(), Version: published.Version(), Nodes: map[netip.Addr]domain.NodeID{}}
@@ -346,23 +343,36 @@ func (f *Folder) outcome(err error) error {
 	case err == nil:
 		return nil
 	case errors.As(err, &refused), errors.As(err, &spec):
-		return domain.Refuse(f.line(err))
+		return &ports.RefusedError{Reason: f.line(err)}
 	}
-	return &domain.Failure{Reason: f.line(err)}
+	return &ports.FailedError{Reason: f.line(err)}
 }
 
 func (f *Folder) Get(ctx context.Context, tx ddd.Transaction) (*domain.Space, error) {
-	r, err := f.read()
+	says, saved, err := f.both(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
-	saved, err := f.saved.Get(ctx, tx)
+	return domain.RestoreSpace(domain.SpaceSnapshot{Saved: saved, Folder: says}, time.Now()), nil
+}
+
+func (f *Folder) Canvas(ctx context.Context, tx ddd.Transaction) (domain.CanvasReadModel, error) {
+	says, saved, err := f.both(ctx, tx)
+	return domain.CanvasReadModel{
+		Folder: says, Draft: saved.Draft, Positions: saved.Positions, CanUndo: len(saved.Past) > 0, CanRedo: len(saved.Future) > 0,
+	}, err
+}
+
+// both are what the files say and what was saved.
+func (f *Folder) both(ctx context.Context, tx ddd.Transaction) (domain.Folder, domain.Saved, error) {
+	r, err := f.read()
 	if err != nil {
-		return nil, f.outcome(err)
+		return domain.Folder{}, domain.Saved{}, f.outcome(err)
 	}
-	return domain.RestoreSpace(domain.SpaceSnapshot{Saved: saved, Folder: domain.Folder{
+	saved, err := f.saved.Get(ctx, tx)
+	return domain.Folder{
 		Name: r.draft.SpaceName, Text: r.text, Broken: r.broken, Shown: r.shown, Maps: r.maps, Places: r.places, Ahead: r.ahead,
-	}}, time.Now()), nil
+	}, saved, f.outcome(err)
 }
 
 // Save writes the files last: if saving fails after that, the spec counts as
@@ -379,7 +389,7 @@ func (f *Folder) Save(ctx context.Context, tx ddd.Transaction, space *domain.Spa
 	want := s.Draft.Joined()
 	if s.Draft.Source == "" {
 		if s.Draft.Source, err = compose(r, want); err != nil {
-			return domain.Refuse(f.line(err))
+			return &ports.RefusedError{Reason: f.line(err)}
 		}
 	}
 	missing, err := f.publicFiles(r, want)
@@ -430,13 +440,13 @@ func (f *Folder) publicFiles(r reading, want domain.Network) (map[string]devmap.
 		if ours {
 			owner := r.draft.ids[n.Name]
 			if _, kept := r.known[owner]; !kept && want.Node(owner) == nil {
-				return nil, domain.KeyTaken("keys/" + keyfile.NodePublicFile(n.Name))
+				return nil, &ports.KeyTakenError{File: "keys/" + keyfile.NodePublicFile(n.Name)}
 			}
 		} else {
 			if there, err := devmap.ReadNodePublic(f.publicFile(n.Name)); err == nil && there == pub {
 				continue
 			} else if !errors.Is(err, fs.ErrNotExist) {
-				return nil, domain.KeyTaken("keys/" + keyfile.NodePublicFile(n.Name))
+				return nil, &ports.KeyTakenError{File: "keys/" + keyfile.NodePublicFile(n.Name)}
 			}
 		}
 		missing[n.Name] = pub

@@ -12,13 +12,28 @@ import (
 )
 
 type SpaceRepository interface {
-	SpaceReader
+	Get(ctx context.Context, tx ddd.Transaction) (*domain.Space, error)
 	Save(ctx context.Context, tx ddd.Transaction, space *domain.Space) error
 }
 
-type SpaceReader interface {
-	Get(ctx context.Context, tx ddd.Transaction) (*domain.Space, error)
+type CanvasReader interface {
+	Canvas(ctx context.Context, tx ddd.Transaction) (domain.CanvasReadModel, error)
 }
+
+// RefusedError is what the space's folder or its builder has against what was asked.
+type RefusedError struct{ Reason string }
+
+func (e *RefusedError) Error() string { return e.Reason }
+
+// KeyTakenError is about a file that a node needs, with another machine's key in it.
+type KeyTakenError struct{ File string }
+
+func (e *KeyTakenError) Error() string { return e.File + " has another key" }
+
+// FailedError is what went wrong while doing it: a disk, the database, thinkpol.
+type FailedError struct{ Reason string }
+
+func (e *FailedError) Error() string { return e.Reason }
 
 // Builder makes maps of the space, of the one that was read only. A device that
 // joins has a map made for it alone. The servers are named as in the last map.

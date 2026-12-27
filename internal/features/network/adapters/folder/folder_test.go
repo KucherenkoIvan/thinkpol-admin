@@ -19,6 +19,7 @@ import (
 
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/example"
 	sqliteadapter "github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/adapters/sqlite"
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/ports"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/edit"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/shared/infra/storage"
@@ -116,9 +117,18 @@ func (o *owner) id(name string) domain.NodeID {
 // view is what the page shows.
 func (o *owner) view() edit.View {
 	o.t.Helper()
-	s := o.get()
-	edit.FillPositions(s)
-	return edit.NewView(s, domain.Health{}, time.Now())
+	m, err := o.Canvas(o.t.Context(), ddd.NoTransaction)
+	if err != nil {
+		o.t.Fatal(err)
+	}
+	v, s := edit.NewView(m, domain.Health{}, time.Now()), o.get().Snapshot()
+	same := edit.NewView(domain.CanvasReadModel{
+		Folder: s.Folder, Draft: s.Draft, Positions: s.Positions, CanUndo: len(s.Past) > 0, CanRedo: len(s.Future) > 0,
+	}, domain.Health{}, time.Now())
+	if !reflect.DeepEqual(v, same) {
+		o.t.Errorf("the canvas shows\n%+v\nand the space is\n%+v", v, same)
+	}
+	return v
 }
 
 func (o *owner) node(id domain.NodeID) edit.NodeView {
@@ -497,9 +507,9 @@ func TestRandomEdits(t *testing.T) {
 					continue
 				}
 				err := o.try(acts[name])
-				var refused *domain.Refusal
-				var none *domain.NotFoundError
-				if errors.As(err, &refused) || errors.As(err, &none) {
+				var refused *ports.RefusedError
+				var taken *ports.KeyTakenError
+				if ddd.IsDomainError(err) || errors.As(err, &refused) || errors.As(err, &taken) {
 					if refused != nil && refused.Reason == "change it in spec.yaml" {
 						t.Errorf("%s: %s", name, refused.Reason)
 					}
@@ -656,7 +666,8 @@ func TestARenameMovesThePublicFileOnly(t *testing.T) {
 	if err := os.Rename(filepath.Join(o.dir, "keys/desktop.pub"), filepath.Join(o.dir, "keys/old.pub")); err != nil {
 		t.Fatal(err)
 	}
-	if err := o.try(domain.Do(domain.Rename(nas, "old"))); reason(err) != "keys/old.pub is another machine's" {
-		t.Error(reason(err))
+	err := edit.NewCommands(o.db, o, o, nil, nobody{}).Act(t.Context(), domain.Do(domain.Rename(nas, "old")))
+	if code, _ := ddd.DomainErrorCode(err); code != "key_taken" || reason(err) != "keys/old.pub is another machine's" {
+		t.Errorf("%s, %s", code, reason(err))
 	}
 }

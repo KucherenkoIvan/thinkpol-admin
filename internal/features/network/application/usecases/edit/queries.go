@@ -11,38 +11,32 @@ import (
 )
 
 type Queries struct {
-	spaces   ports.SpaceReader
+	canvas   ports.CanvasReader
 	machines ports.Machines
 }
 
-func NewQueries(spaces ports.SpaceReader, machines ports.Machines) *Queries {
-	return &Queries{spaces: spaces, machines: machines}
+func NewQueries(canvas ports.CanvasReader, machines ports.Machines) *Queries {
+	return &Queries{canvas: canvas, machines: machines}
 }
 
 func (q *Queries) View(ctx context.Context) (View, error) {
-	space, err := q.spaces.Get(ctx, ddd.NoTransaction)
+	canvas, err := q.canvas.Canvas(ctx, ddd.NoTransaction)
 	if err != nil {
-		return View{}, err
+		return View{}, meant(err)
 	}
-	FillPositions(space)
 	health, err := q.machines.Health(ctx)
 	if err != nil {
 		return View{}, err
 	}
-	return NewView(space, health, time.Now()), nil
+	return NewView(canvas, health, time.Now()), nil
 }
 
 func (q *Queries) Pulls(ctx context.Context, layer domain.Layer, from domain.NodeID) ([]Pull, error) {
-	space, err := q.spaces.Get(ctx, ddd.NoTransaction)
+	canvas, err := q.canvas.Canvas(ctx, ddd.NoTransaction)
 	if err != nil {
-		return nil, err
+		return nil, meant(err)
 	}
-	all, err := space.Pulls(layer, from)
-	pulls := []Pull{}
-	for _, p := range all {
-		pulls = append(pulls, Pull(p))
-	}
-	return pulls, err
+	return NewPulls(canvas, layer, from, time.Now())
 }
 
 func (q *Queries) Samples(ctx context.Context, link domain.Pair) (Samples, error) {
