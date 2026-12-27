@@ -71,11 +71,17 @@ func (alone) Samples(context.Context, domain.Pair) ([]float64, error) {
 func (alone) Send(context.Context) error { return nil }
 func (alone) Sent()                      {}
 
-// heard gives the setups the events that are theirs, once they are saved.
-type heard struct{ all []ddd.DomainEvent }
+// tell has until look again.
+func (a *admin) tell() {
+	select {
+	case a.told <- struct{}{}:
+	default:
+	}
+}
 
-func (h *heard) Publish(_ context.Context, _ ddd.Transaction, events ...ddd.DomainEvent) error {
-	h.all = append(h.all, events...)
+// Publish is where the space's changes are told.
+func (a *admin) Publish(context.Context, ddd.Transaction, ...ddd.DomainEvent) error {
+	a.tell()
 	return nil
 }
 
@@ -93,13 +99,8 @@ func newAdmin(t *testing.T, shell func(dir string) ports.Shell) *admin {
 	if a.Folder, err = folder.New(a.dir, sqliteadapter.New(db), nil); err != nil {
 		t.Fatal(err)
 	}
-	a.edits = edit.NewCommands(db, a, a, alone{a}, &heard{})
-	a.setups = setup.NewCommands(a, a.edits, shell(a.dir), a, binaries{}, a.out, func() {
-		select {
-		case a.told <- struct{}{}:
-		default:
-		}
-	})
+	a.edits = edit.NewCommands(db, a, a, alone{a}, a)
+	a.setups = setup.NewCommands(a, a.edits, shell(a.dir), a, binaries{}, a.out, a.tell)
 	a.views = setup.NewQueries(a, a.setups)
 	ctx, stop := context.WithCancel(context.Background())
 	ended := make(chan struct{})
@@ -429,6 +430,9 @@ func TestAFirstMapThatWasCutOff(t *testing.T) {
 		if c.ran < cut {
 			break
 		}
+		if a.space().Machines[v.Node].HasMap && !strings.Contains(c.Changes(), "runs-map") {
+			t.Fatalf("cut off at command %d, it is taken for one with a map", cut-1)
+		}
 		if v.Card == "" && !strings.Contains(c.Changes(), "runs-map") {
 			t.Fatalf("cut off at command %d, it is said to run", cut)
 		}
@@ -499,6 +503,15 @@ func TestSwitchesOfANode(t *testing.T) {
 	if c.Allowed() != "egress" {
 		t.Errorf("allows %q", c.Allowed())
 	}
+
+	a.pick(id, "relay")
+	a.ok(a.setups.SetUp(t.Context(), id))
+	a.until(func(v setup.MachineView) bool { return idle(v) && has().Relay })
+	a.publish()
+	a.until(idle)
+	a.pick(id, "relay")
+	a.publish()
+	a.until(func(v setup.MachineView) bool { return c.Allowed() == "egress" && len(v.Allows) == 0 })
 	if err := a.setups.Switch(t.Context(), id, "egress"); err == nil || reason(err) != "one has to stay on" {
 		t.Errorf("the last one: %v", reason(err))
 	}
