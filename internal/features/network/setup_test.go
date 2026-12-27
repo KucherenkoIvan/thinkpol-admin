@@ -591,6 +591,23 @@ func TestWhatKeepsSetUpWaiting(t *testing.T) {
 	}
 }
 
+// Nothing of one machine is kept for another that the admin connects to instead.
+func TestAnotherMachineIsAtItsOwnAddress(t *testing.T) {
+	c, a := newComputer(t)
+	id := a.asked("root@rented")
+	a.ok(c.Set("look", "address 198.51.100.9"))
+	a.ok(a.setups.Connect(t.Context(), id, "root@another"))
+	v := a.until(canSetUp)
+	if v.Address != "198.51.100.9" {
+		t.Errorf("%+v", v)
+	}
+	a.ok(a.setups.Set(t.Context(), id, domain.SetMachineAddress("198.51.100.10")))
+	a.ok(a.setups.Connect(t.Context(), id, "root@another"))
+	if v := a.until(canSetUp); v.Address != "198.51.100.10" {
+		t.Errorf("connected again, what the admin typed is gone: %+v", v)
+	}
+}
+
 func TestTheClockOfAMachine(t *testing.T) {
 	for _, test := range []struct {
 		off, none string

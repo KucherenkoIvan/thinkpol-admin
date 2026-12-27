@@ -123,7 +123,12 @@ func SetMachine(id NodeID, change func(*Machine) error) Action {
 // address's, if that is a name.
 func Reach(id NodeID, address string) Action {
 	return func(s *Space) error {
-		err := SetMachine(id, func(m *Machine) error { m.SSH = address; return nil })(s)
+		err := SetMachine(id, func(m *Machine) error {
+			if address != m.SSH { // another machine is at other addresses
+				m.SSH, m.Address, m.Target = address, netip.Addr{}, netip.AddrPort{}
+			}
+			return nil
+		})(s)
 		if err != nil {
 			return err
 		}
