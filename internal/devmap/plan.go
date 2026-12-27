@@ -428,7 +428,7 @@ func (p *planner) addPeersAndRoutes() error {
 				ID:           p.ids[peer],
 				WireGuardKey: p.k.Nodes[s.Nodes[peer].Name].WireGuard,
 				Addresses:    []netip.Addr{p.ipv4[peer], p.ipv6[peer]},
-				Device:       s.Nodes[peer].Kind == netmap.NodeDevice,
+				Sleeps:       s.Nodes[peer].Kind == netmap.NodeDevice,
 			})
 			j = len(sec.Peers) - 1
 		}

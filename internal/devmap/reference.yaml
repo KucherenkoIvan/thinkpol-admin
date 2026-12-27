@@ -38,7 +38,7 @@ nodes:
                               # dashes, none at either end; also names the
                               # node's key files (server-1.key, .pub)
     kind: server              # server (relays, has endpoints) or device
-                              # (dials servers: no endpoints, no listen)
+                              # (no endpoints, no listen: it dials)
     # Overlay addresses: optional. Nodes without one keep the last map's, or
     # get the lowest free host address of the network, in the order listed.
     # A fixed ipv6 needs space.ipv6.

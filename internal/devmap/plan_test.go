@@ -177,8 +177,8 @@ func TestFirstHopsFollowPathOrder(t *testing.T) {
 		for _, h := range p.Paths {
 			got = append(got, h.FirstHop)
 		}
-		if want := []netmap.NodeID{byName("server-1"), byName("server-2")}; !slices.Equal(got, want) {
-			t.Fatalf("device-a's first hops to device-b %v, want server-1 then server-2", got)
+		if want := []netmap.NodeID{byName("device-b"), byName("server-1"), byName("server-2")}; !slices.Equal(got, want) {
+			t.Fatalf("device-a's first hops to device-b %v, want itself, then server-1, then server-2", got)
 		}
 		return
 	}
@@ -738,10 +738,10 @@ func TestAP2PLinkBetweenDevices(t *testing.T) {
 	}
 	for name, s := range map[string]netmap.Section{"a": a, "b": b, "relay": relay} {
 		for _, p := range s.Peers {
-			if p.Device != (p.ID != relay.Node.ID) {
+			if p.Sleeps != (p.ID != relay.Node.ID) {
 				t.Errorf("%s: peer %+v", name, p)
 			}
-			if name != "relay" && p.Device && !slices.Equal(p.Paths, []netmap.Path{{FirstHop: p.ID}, {FirstHop: relay.Node.ID}}) {
+			if name != "relay" && p.Sleeps && !slices.Equal(p.Paths, []netmap.Path{{FirstHop: p.ID}, {FirstHop: relay.Node.ID}}) {
 				t.Errorf("%s reaches the other by %+v", name, p.Paths)
 			}
 		}
