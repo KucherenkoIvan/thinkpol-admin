@@ -13,13 +13,13 @@ import (
 // Two servers that aren't peers: device a carries maps between them. phone has
 // one server, exit is reached through s1, and nothing reaches c.
 const cutSpec = `nodes:
-  - {name: s1, kind: server, endpoints: ["udp://192.0.2.1:4500"], ingress: true, relay: true}
-  - {name: s2, kind: server, endpoints: ["udp://192.0.2.2:4500"], ingress: true, relay: true}
-  - {name: exit, kind: server, endpoints: ["udp://192.0.2.3:4500"], egress: true}
-  - {name: a, kind: device}
-  - {name: b, kind: device}
-  - {name: phone, kind: device}
-  - {name: c, kind: device}
+  - {name: s1, lan: false, tunnel: false, endpoints: ["udp://192.0.2.1:4500"], ingress: true, relay: true}
+  - {name: s2, lan: false, tunnel: false, endpoints: ["udp://192.0.2.2:4500"], ingress: true, relay: true}
+  - {name: exit, lan: false, tunnel: false, endpoints: ["udp://192.0.2.3:4500"], egress: true}
+  - {name: a}
+  - {name: b}
+  - {name: phone}
+  - {name: c}
 paths:
   - [a, s1]
   - [a, s2]
@@ -30,12 +30,13 @@ paths:
 
 const realityOnlySpec = `nodes:
   - name: s
-    kind: server
+    lan: false
+    tunnel: false
     endpoints: [reality://192.0.2.1:443]
     reality: {target: 192.0.2.80:443, server_names: [www.example.net]}
     ingress: true
-  - {name: a, kind: device}
-  - {name: b, kind: device}
+  - {name: a}
+  - {name: b}
 paths:
   - [a, s]
   - [b, s]
@@ -43,16 +44,17 @@ paths:
 
 const pigeonSpec = `nodes:
   - name: s
-    kind: server
+    lan: false
+    tunnel: false
     endpoints: [{transport: pigeon, settings: loft-7}]
     ingress: true
-  - {name: a, kind: device}
+  - {name: a}
 paths:
   - [a, s]
 `
 
 // homeWithUDP's home can be dialed, and is only by a.
-var homeWithUDP = strings.NewReplacer("{name: home, kind: server,", `{name: home, kind: server, endpoints: ["udp://192.0.2.2:4500"],`, "  - [a, relay, home]\n", "  - [a, relay]\n", "[p2p]", "[p2p, udp]").Replace(homeSpec)
+var homeWithUDP = strings.NewReplacer("{name: home, lan: false, tunnel: false,", `{name: home, lan: false, tunnel: false, endpoints: ["udp://192.0.2.2:4500"],`, "  - [a, relay, home]\n", "  - [a, relay]\n", "[p2p]", "[p2p, udp]").Replace(homeSpec)
 
 // refused are the names in the error's list, in order; nil if err is nil.
 func refused(t *testing.T, err error) []string {
@@ -85,11 +87,11 @@ func TestAMapThatCutsNodesOff(t *testing.T) {
 		{"a server beside others moves", cutSpec, []string{s1, "192.0.2.9:4500"}, []string{"s1", "exit", "b"}, "s1"},
 		{"a relayed server moves", cutSpec, []string{exit, "192.0.2.9:4500"}, []string{"exit"}, "exit"},
 		{"the space falls into two", cutSpec, []string{"  - [a, s2]\n", ""}, []string{"s2", "phone"}, "s2"},
-		{"the only server leaves", cutSpec, []string{"  - {name: s2, kind: server, endpoints: [\"udp://" + s2 + "\"], ingress: true, relay: true}\n", "", "  - [a, s2]\n", "", "[phone, s2]", "[phone, s1]"}, []string{"phone"}, "s2"},
-		{"a device leaves", cutSpec, []string{"  - {name: b, kind: device}\n", "", "  - [b, s1]\n", ""}, nil, ""},
-		{"the device between two servers leaves", cutSpec, []string{"  - {name: a, kind: device}\n", "", "  - [a, s1]\n", "", "  - [a, s2]\n", "", "  - [a, s1, exit]\n", ""}, []string{"s2", "exit", "phone"}, "a"},
-		{"a device is added first", cutSpec, []string{"nodes:\n", "nodes:\n  - {name: new, kind: device}\n", "paths:\n", "paths:\n  - [new, s1]\n"}, nil, ""},
-		{"a device's address in the space changes", cutSpec, []string{"nodes:\n", "space: {ipv4: 100.64.0.0/10}\nnodes:\n", "{name: phone,", "{name: phone, ipv4: 100.64.0.77,"}, []string{"phone"}, "ipv4: 100.106.230.6"},
+		{"the only server leaves", cutSpec, []string{"  - {name: s2, lan: false, tunnel: false, endpoints: [\"udp://" + s2 + "\"], ingress: true, relay: true}\n", "", "  - [a, s2]\n", "", "[phone, s2]", "[phone, s1]"}, []string{"phone"}, "s2"},
+		{"a device leaves", cutSpec, []string{"  - {name: b}\n", "", "  - [b, s1]\n", ""}, nil, ""},
+		{"the device between two servers leaves", cutSpec, []string{"  - {name: a}\n", "", "  - [a, s1]\n", "", "  - [a, s2]\n", "", "  - [a, s1, exit]\n", ""}, []string{"s2", "exit", "phone"}, "a"},
+		{"a device is added first", cutSpec, []string{"nodes:\n", "nodes:\n  - {name: new}\n", "paths:\n", "paths:\n  - [new, s1]\n"}, nil, ""},
+		{"a device's address in the space changes", cutSpec, []string{"nodes:\n", "space: {ipv4: 100.64.0.0/10}\nnodes:\n", "{name: phone}", "{name: phone, ipv4: 100.64.0.77}"}, []string{"phone"}, "ipv4: 100.106.230.6"},
 		{"two linked servers swap places", cutSpec + "  - [s1, s2]\n", []string{"{name: s1,", "{name: s2,", s1, s2, "{name: s2,", "{name: s1,", s2, s1}, nil, ""},
 		{"reality: another name", realityOnlySpec, []string{"[www.example.net]", "[www.example.com]"}, []string{"a", "b"}, "s"},
 		{"reality: one more name", realityOnlySpec, []string{"[www.example.net]", "[www.example.net, www.example.com]"}, nil, ""},
@@ -163,9 +165,9 @@ func TestAMapThatCutsNodesOff(t *testing.T) {
 
 // Of two servers, the first in the spec dials.
 func TestServersThatSwapPlacesAreCutOff(t *testing.T) {
-	x := `  - {name: x, kind: server, endpoints: ["udp://192.0.2.1:4500"]}` + "\n"
-	y := `  - {name: y, kind: server, endpoints: ["udp://192.0.2.2:4500"], ingress: true, relay: true}` + "\n"
-	rest := "  - {name: d, kind: device}\npaths:\n  - [d, y, x]\n  - [d, y]\n"
+	x := `  - {name: x, lan: false, tunnel: false, endpoints: ["udp://192.0.2.1:4500"]}` + "\n"
+	y := `  - {name: y, lan: false, tunnel: false, endpoints: ["udp://192.0.2.2:4500"], ingress: true, relay: true}` + "\n"
+	rest := "  - {name: d}\npaths:\n  - [d, y, x]\n  - [d, y]\n"
 	b := newBuilder(t)
 	b.spec("nodes:\n" + x + y + rest)
 	if _, err := b.at(day0, false, false); err != nil {
@@ -193,7 +195,7 @@ func TestAServerMovesInTwoMaps(t *testing.T) {
 func TestRemovedAndReissuedNodesStopNothing(t *testing.T) {
 	b := newBuilder(t)
 	b.build(day0)
-	b.spec(strings.NewReplacer("  - {name: a, kind: device}\n", "", "  - [a, s]\n", "").Replace(pairSpec))
+	b.spec(strings.NewReplacer("  - {name: a}\n", "", "  - [a, s]\n", "").Replace(pairSpec))
 	built, err := b.at(day0.Add(day), false, false)
 	if err != nil || !slices.Equal(built.Removed, []string{"a"}) {
 		t.Fatalf("removed %v, %v", built.Removed, err)

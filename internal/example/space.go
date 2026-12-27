@@ -18,11 +18,11 @@ space: {name: example}
 
 nodes:
   - name: laptop   # this machine
-    kind: device
-  - {name: desktop, kind: device}
-  - {name: nas, kind: device} # in the attic
+  - {name: desktop}
+  - {name: nas} # in the attic
   - name: relay-home
-    kind: server
+    lan: false
+    tunnel: false
     endpoints: ["udp://192.0.2.10:443", "reality://192.0.2.10:443"]
     reality: {target: 192.0.2.80:443, server_names: [www.example.net]}
     ingress: true
@@ -30,7 +30,8 @@ nodes:
     egress: true
   # rented until May
   - name: relay
-    kind: server
+    lan: false
+    tunnel: false
     endpoints:
       - reality://198.51.100.7:443
       - udp://198.51.100.7:443

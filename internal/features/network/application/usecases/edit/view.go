@@ -69,16 +69,16 @@ type Alarm struct {
 }
 
 type NodeView struct {
-	ID       domain.NodeID `json:"id"`
-	Name     string        `json:"name"`
-	Kind     domain.Kind   `json:"kind"`
-	Icon     string        `json:"icon"`
-	X        float64       `json:"x"`
-	Y        float64       `json:"y"`
-	State    State         `json:"state"`
-	CutOff   bool          `json:"cutOff"`
-	Has      int           `json:"has"`      // the version of its map, 0 if that is unknown
-	UpToDate bool          `json:"upToDate"` // with the newest one, even while it is going out
+	ID        domain.NodeID `json:"id"`
+	Name      string        `json:"name"`
+	ClosedOff bool          `json:"closedOff"` // shown as a server, not a device
+	Icon      string        `json:"icon"`
+	X         float64       `json:"x"`
+	Y         float64       `json:"y"`
+	State     State         `json:"state"`
+	CutOff    bool          `json:"cutOff"`
+	Has       int           `json:"has"`      // the version of its map, 0 if that is unknown
+	UpToDate  bool          `json:"upToDate"` // with the newest one, even while it is going out
 	// Network and Overlay are what the card says in each layer.
 	Network    string        `json:"network"`
 	Overlay    string        `json:"overlay"`
@@ -278,7 +278,7 @@ func (d drawing) alarms() []Alarm {
 			continue
 		}
 		affects := []string{}
-		if device, _ := d.all.Ends(l.Pair); d.old.Node(device).Kind == domain.Device {
+		if device, _ := d.all.Ends(l.Pair); !d.old.Node(device).ClosedOff {
 			affects = append(affects, d.name(device)+" "+d.wayAround(device))
 		}
 		alarms = append(alarms, Alarm{On: l.String(), Name: d.names(l.Pair, " – "), Since: millis(d.health.Links[l.Pair].Since), Affects: affects})
@@ -298,7 +298,7 @@ func (d drawing) wayAround(device domain.NodeID) string {
 func (d drawing) node(n domain.Node) NodeView {
 	was, now := d.old.Node(n.ID), d.now.Node(n.ID)
 	v := NodeView{
-		ID: n.ID, Name: n.Name, Kind: n.Kind, Icon: n.Icon, X: d.Positions[n.ID].X, Y: d.Positions[n.ID].Y,
+		ID: n.ID, Name: n.Name, ClosedOff: n.ClosedOff, Icon: n.Icon, X: d.Positions[n.ID].X, Y: d.Positions[n.ID].Y,
 		State: state(was != nil, now != nil, true), Has: d.number(d.health.Builds[n.ID]),
 		Hostname: n.Name, Settings: []Setting{}, ExitNode: d.now.ExitNodeFor(n.ID), Waiting: n.Invite != nil,
 	}
@@ -355,7 +355,7 @@ func (d drawing) says(n domain.Node, v NodeView) (network, overlay string) {
 	switch {
 	case v.State == Gone:
 		return both("removed")
-	case v.State == New && n.Kind == domain.Server:
+	case v.State == New && n.ClosedOff:
 		return both("new")
 	case v.Waiting && !d.now.Linked(n.ID):
 		return both("no link")
@@ -367,14 +367,14 @@ func (d drawing) says(n domain.Node, v NodeView) (network, overlay string) {
 		return both("waiting")
 	case v.State == New: // somebody wrote it in the spec
 		return both("new")
-	case n.Kind == domain.Device && v.ExitNode == "":
+	case !n.ClosedOff && v.ExitNode == "":
 		return "", "direct"
-	case n.Kind == domain.Device:
+	case !n.ClosedOff:
 		return "", "via " + d.now.Node(v.ExitNode).Name
 	}
 	mine, all := 0, 0
 	for _, o := range d.now.Nodes {
-		if o.Kind == domain.Device && !o.Outside {
+		if o.Tunnel {
 			all++
 		}
 		if o.ExitNode == n.ID {
@@ -434,7 +434,7 @@ func (d drawing) routes() []Route {
 			continue
 		}
 		for _, n := range d.now.Nodes {
-			if n.Kind == domain.Device && !n.Outside && d.now.Linked(n.ID) {
+			if n.Tunnel && d.now.Linked(n.ID) {
 				routes = append(routes, Route{Device: n.ID, Server: s.ID, Sites: true,
 					State: state(len(was) > 0 && d.old.Node(n.ID) != nil, len(sites) > 0, true)})
 			}

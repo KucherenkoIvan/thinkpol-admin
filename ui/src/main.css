@@ -261,7 +261,7 @@ main {
   height: 24px;
 }
 
-.card.server .picture {
+.card.closed-off .picture {
   background: var(--ink);
   color: var(--on-ink);
 }
@@ -349,7 +349,7 @@ main {
   color: var(--new);
 }
 
-.card.new.server .picture {
+.card.new.closed-off .picture {
   background: var(--new);
 }
 

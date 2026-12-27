@@ -9,9 +9,8 @@ size: 66130 bytes
 
 # section of server-1
 node: a1e2d7676663f3d4 (server-1)
-kind: server
-ingress: on, relay: on, egress: off
-min reader: 2
+ingress: on, relay: on, egress: off, lan: off, tunnel: off
+min reader: 1
 ipv4: 100.106.230.1 in 100.106.230.0/24
 ipv6: fddb:e588:2e25::1 in fddb:e588:2e25::/48
 listeners:
@@ -30,9 +29,9 @@ peers:
       - 982fe5e68ec4fe9d (device-b)
 links: none
 inbound:
-  - peer: f2b29856eb44337c (device-a), device
+  - peer: f2b29856eb44337c (device-a)
     udp, credential 32 bytes, sha256 0811569a…
-  - peer: 982fe5e68ec4fe9d (device-b), device
+  - peer: 982fe5e68ec4fe9d (device-b)
     udp, credential 32 bytes, sha256 e65c5ff4…
 routes:
   - to: 982fe5e68ec4fe9d (device-b)
@@ -45,8 +44,8 @@ blobs: none
 
 # section of device-a
 node: f2b29856eb44337c (device-a)
-kind: device
-min reader: 2
+ingress: off, relay: off, egress: off, lan: on, tunnel: on
+min reader: 1
 ipv4: 100.106.230.2 in 100.106.230.0/24
 ipv6: fddb:e588:2e25::2 in fddb:e588:2e25::/48
 listeners: none
@@ -72,8 +71,8 @@ blobs: none
 
 # section of device-b
 node: 982fe5e68ec4fe9d (device-b)
-kind: device
-min reader: 2
+ingress: off, relay: off, egress: off, lan: on, tunnel: on
+min reader: 1
 ipv4: 100.106.230.3 in 100.106.230.0/24
 ipv6: fddb:e588:2e25::3 in fddb:e588:2e25::/48
 listeners: none

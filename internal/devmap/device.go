@@ -10,10 +10,10 @@ import (
 	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
 )
 
-// Device is a machine to add to a spec, connected to one server.
+// Device is a member's machine to add to a spec, connected to one server.
 type Device struct {
 	Name, Server string
-	// LAN: a path to every other device whose lan is on, through the
+	// LAN: a path to every other node whose lan is on, through the
 	// server, and through a second one if the device isn't connected to the first.
 	// Tunnel: the space's rules, with paths to the exit nodes they use.
 	LAN, Tunnel bool
@@ -37,7 +37,7 @@ func (s *Spec) AddDevice(d Device) (_ *Spec, unreachable []string, err error) {
 	case keyfile.CheckName(d.Name) != nil:
 		return nil, nil, keyfile.CheckName(d.Name)
 	}
-	node := []string{"name: " + d.Name, "kind: device"}
+	node := []string{"name: " + d.Name}
 	var paths []string
 	addPaths := func(to int) bool {
 		ways := s.ways(server, to)
@@ -65,7 +65,7 @@ func (s *Spec) AddDevice(d Device) (_ *Spec, unreachable []string, err error) {
 		}
 	}
 	for i, n := range s.Nodes {
-		if d.LAN && n.Kind == netmap.NodeDevice && !n.LANOff && !addPaths(i) {
+		if d.LAN && n.LAN && !addPaths(i) {
 			unreachable = append(unreachable, n.Name)
 		}
 	}
@@ -88,7 +88,7 @@ func (s *Spec) AddDevice(d Device) (_ *Spec, unreachable []string, err error) {
 // space's rules ask of a device connected to server, with an exit of its own or
 // none.
 func (s *Spec) tunnelNeeds(server int, exit string) (settings []string, exits []int, err error) {
-	dev, chains := Node{Kind: netmap.NodeDevice}, s
+	dev, chains := Node{Switches: netmap.Switches{Tunnel: true}}, s
 	if exit != "" {
 		dev.Exit = s.chainTo(exit)
 		if with := *s; !slices.ContainsFunc(s.Chains, func(ch Chain) bool { return ch.Name == dev.Exit }) {

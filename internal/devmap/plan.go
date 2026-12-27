@@ -51,9 +51,9 @@ func secretSize(transport string) int {
 type Link struct{ From, To int }
 
 // Links derives who dials whom from a spec's paths: the node without endpoints
-// (a device) dials the one with; when both have them, the one declared first. With
-// none, only a p2p link can link them: a device dials the server, and of two devices
-// the one declared first the other.
+// dials the one with; when both have them, the one declared first. With none, only a
+// p2p link can link them: the one without ingress dials the one with it, and of two
+// alike a member's node one that runs closed off, else the one declared first the other.
 func Links(s *Spec) ([]Link, error) {
 	var links []Link
 	var errs []error
@@ -73,7 +73,8 @@ func Links(s *Spec) ([]Link, error) {
 				links = append(links, Link{From: y, To: x})
 			default:
 				l := Link{From: min(x, y), To: max(x, y)}
-				if s.Nodes[l.From].Kind != netmap.NodeDevice {
+				if from, to := s.Nodes[l.From], s.Nodes[l.To]; from.Ingress && !to.Ingress ||
+					from.Ingress == to.Ingress && from.RunsClosedOff() && !to.RunsClosedOff() {
 					l = Link{From: l.To, To: l.From}
 				}
 				links = append(links, l)
@@ -123,7 +124,7 @@ func (s *Spec) checkP2P(links []Link) error {
 		a, b, o := l.From, l.To, s.orderOf(l)
 		if slices.Contains(o.all(), linksettings.P2P) && !without(a, b) {
 			errs = append(errs, &Error{File: s.File, Pos: o.Pos, Msg: fmt.Sprintf(
-				"links: %s and %s find a p2p link by asking each other: they need a path to each other that works without it, through another transport here or through other servers",
+				"links: %s and %s find a p2p link by asking each other: they need a path to each other that works without it, through another transport here or through other nodes",
 				s.Nodes[a].Name, s.Nodes[b].Name)})
 		}
 	}
@@ -174,7 +175,7 @@ func Plan(s *Spec, k Keys, version uint64, secrets *Secrets) (netmap.Contents, N
 	}
 	p.limitOverlayMTUs()
 	secrets.next = p.shape()
-	if err := p.addDeviceSettings(); err != nil {
+	if err := p.addNamesAndRules(); err != nil {
 		return netmap.Contents{}, nil, err
 	}
 
@@ -215,7 +216,7 @@ func (p *planner) fail(n Node, format string, args ...any) error {
 	return &Error{File: p.s.File, Pos: n.Pos, Msg: n.Name + ": " + fmt.Sprintf(format, args...)}
 }
 
-// rulesOf are the space's, with a device's own exit in them.
+// rulesOf are the space's, with a node's own exit in them.
 func (s *Spec) rulesOf(n Node) ([]netmap.Rule, netmap.RulePresets) {
 	rules, presets := slices.Clone(s.Rules), s.Presets
 	if n.Exit == "" {
@@ -229,7 +230,7 @@ func (s *Spec) rulesOf(n Node) ([]netmap.Rule, netmap.RulePresets) {
 	return rules, presets
 }
 
-// exitsOf are the chains that a device's member may pick from, the usual one first.
+// exitsOf are the chains that a node's member may pick from, the usual one first.
 func (s *Spec) exitsOf(n Node) []string {
 	rules, presets := s.rulesOf(n)
 	usual := presets.Chain
@@ -248,11 +249,11 @@ func (s *Spec) exitsOf(n Node) []string {
 	return exits
 }
 
-// chainsOf are the chains a device gets: those the space's rules and presets use,
+// chainsOf are the chains a node with tunnel on gets: those the space's rules and presets use,
 // and those the spec allows it.
 func (s *Spec) chainsOf(n Node) []Chain {
 	var out []Chain
-	if n.TunnelOff {
+	if !n.Tunnel {
 		return nil
 	}
 	rules, _ := s.rulesOf(n)
@@ -266,13 +267,13 @@ func (s *Spec) chainsOf(n Node) []Chain {
 	return out
 }
 
-// withNeededPaths leaves out devices' paths to the exit nodes of chains they don't
-// get, so a seized device gives away no exit node it had no use for.
+// withNeededPaths leaves out paths to the exit nodes of chains that their other end
+// doesn't get, so a seized machine gives away no exit node it had no use for.
 func (s *Spec) withNeededPaths() *Spec {
-	hidden := func(dev, peer int) bool {
+	hidden := func(node, peer int) bool {
 		endsAtPeer := func(ch Chain) bool { return ch.ExitNode == peer }
-		return s.Nodes[dev].Kind == netmap.NodeDevice && !s.Nodes[dev].TunnelOff && slices.ContainsFunc(s.Chains, endsAtPeer) &&
-			!slices.ContainsFunc(s.chainsOf(s.Nodes[dev]), endsAtPeer)
+		return s.Nodes[node].Tunnel && slices.ContainsFunc(s.Chains, endsAtPeer) &&
+			!slices.ContainsFunc(s.chainsOf(s.Nodes[node]), endsAtPeer)
 	}
 	out := *s
 	out.Paths = slices.DeleteFunc(slices.Clone(s.Paths), func(p Path) bool {
@@ -334,8 +335,7 @@ func (p *planner) writeSections() error {
 	p.sections = make([]netmap.Section, len(s.Nodes))
 	for i, n := range s.Nodes {
 		node := netmap.NodeSettings{
-			ID: p.ids[i], Kind: n.Kind, IPv4: p.ipv4[i], IPv6: p.ipv6[i], IPv4Network: p.v4, IPv6Network: p.v6,
-			AllowIngress: n.Ingress, AllowRelay: n.Relay, AllowEgress: n.Egress,
+			ID: p.ids[i], Switches: n.Switches, IPv4: p.ipv4[i], IPv6: p.ipv6[i], IPv4Network: p.v4, IPv6Network: p.v6,
 		}
 		for _, l := range n.Listeners {
 			nl := netmap.Listener{Transport: l.Transport, Address: l.AddrPort, Settings: []byte(l.Settings)}
@@ -365,7 +365,7 @@ func (p *planner) writeSections() error {
 			return &Error{File: s.File, Pos: l.Pos, Msg: "list " + l.Name + ": not read (ReadLists)"}
 		}
 		if total += l.Ref.Size; total > netmap.ServerMaxHeldSize {
-			return &Error{File: s.File, Pos: l.Pos, Msg: fmt.Sprintf("list %s: the lists together pass %d bytes, what a server holds", l.Name, netmap.ServerMaxHeldSize)}
+			return &Error{File: s.File, Pos: l.Pos, Msg: fmt.Sprintf("list %s: the lists together pass %d bytes, what a node that runs closed off holds", l.Name, netmap.ServerMaxHeldSize)}
 		}
 		ref := l.Ref
 		ref.Name = "" // the header lists blobs unnamed
@@ -424,7 +424,7 @@ func (p *planner) addPeersAndRoutes() error {
 	s := p.s
 	// A path's ends are peers, each with its neighbour on the path as a first
 	// hop; every node in between routes to both ends through its neighbours.
-	addPeer := func(at, peer, firstHop int, fastest bool) {
+	addPeer := func(at, peer, firstHop int, fastest, follow bool) {
 		sec := &p.sections[at]
 		j := slices.IndexFunc(sec.Peers, func(pp netmap.Peer) bool { return pp.ID == p.ids[peer] })
 		if j < 0 {
@@ -432,7 +432,7 @@ func (p *planner) addPeersAndRoutes() error {
 				ID:           p.ids[peer],
 				WireGuardKey: p.k.Nodes[s.Nodes[peer].Name].WireGuard,
 				Addresses:    []netip.Addr{p.ipv4[peer], p.ipv6[peer]},
-				Sleeps:       s.Nodes[peer].Kind == netmap.NodeDevice,
+				Sleeps:       !s.Nodes[peer].RunsClosedOff(),
 			})
 			j = len(sec.Peers) - 1
 		}
@@ -440,11 +440,12 @@ func (p *planner) addPeersAndRoutes() error {
 			sec.Peers[j].Paths = append(sec.Peers[j].Paths, hop)
 		}
 		sec.Peers[j].Fastest = sec.Peers[j].Fastest || fastest
+		sec.Peers[j].Follow = sec.Peers[j].Follow || follow
 	}
 	for _, path := range s.Paths {
 		a, b := path.Nodes[0], path.Nodes[len(path.Nodes)-1]
-		addPeer(a, b, path.Nodes[1], path.Fastest)
-		addPeer(b, a, path.Nodes[len(path.Nodes)-2], path.Fastest)
+		addPeer(a, b, path.Nodes[1], path.Fastest, false)
+		addPeer(b, a, path.Nodes[len(path.Nodes)-2], false, path.Fastest)
 	}
 	routes, err := s.routes()
 	if err != nil {
@@ -490,7 +491,7 @@ func (p *planner) addLinkSecrets() error {
 					return err
 				}
 				made[e.Transport] = sec
-				in := netmap.InboundLink{Peer: p.ids[l.From], PeerKind: from.Kind, Transport: e.Transport, Credential: sec.Secret, LinkMTU: mtu}
+				in := netmap.InboundLink{Peer: p.ids[l.From], WithoutIngress: netmap.WithoutIngress(from.Switches, to.Switches, e.Transport), Transport: e.Transport, Credential: sec.Secret, LinkMTU: mtu}
 				if sec.Previous != nil {
 					in.Previous = &netmap.PreviousCredential{Credential: sec.Previous, Until: p.secrets.previousUntil()}
 				} else {
@@ -518,10 +519,10 @@ func (p *planner) addLinkSecrets() error {
 	return nil
 }
 
-// limitOverlayMTUs gives both ends of a path what the links between servers
-// beyond their own carry: a relay drops what is too long for its next link
-// without a word back. Devices' links further on are left out: TCP fits both
-// ends' own MTUs.
+// limitOverlayMTUs gives both ends of a path what the links between nodes
+// that run closed off carry beyond their own: a relay drops what is too long for its
+// next link without a word back. The link of a member's node further on is left out:
+// TCP fits both ends' own MTUs.
 func (p *planner) limitOverlayMTUs() {
 	for _, path := range p.s.Paths {
 		back := slices.Clone(path.Nodes)
@@ -529,7 +530,7 @@ func (p *planner) limitOverlayMTUs() {
 		for _, hops := range [][]int{path.Nodes, back} {
 			node := &p.sections[hops[0]].Node
 			for h := 1; h < len(hops)-1; h++ {
-				if p.s.Nodes[hops[h+1]].Kind == netmap.NodeDevice {
+				if !p.s.Nodes[hops[h+1]].RunsClosedOff() {
 					continue
 				}
 				budget := uint32(p.budgets[[2]int{hops[h], hops[h+1]}]) //nolint:gosec // a link's MTU, checked above linksettings.MinLinkMTU
@@ -541,21 +542,19 @@ func (p *planner) limitOverlayMTUs() {
 	}
 }
 
-// addDeviceSettings skips servers: their sections hold neither names nor rules.
-func (p *planner) addDeviceSettings() error {
+// addNamesAndRules gives names to the nodes with LAN or tunnel on, and rules, chains
+// and presets to those with tunnel on.
+func (p *planner) addNamesAndRules() error {
 	s := p.s
 	for i, n := range s.Nodes {
 		sec := &p.sections[i]
-		if n.Kind != netmap.NodeDevice {
-			continue
-		}
-		if s.SpaceName != "" {
+		if s.SpaceName != "" && n.LANOrTunnel() {
 			sec.SpaceName, sec.Node.Name = s.SpaceName, n.Name
 			for j := range sec.Peers {
 				sec.Peers[j].Name = p.names[sec.Peers[j].ID]
 			}
 		}
-		if n.TunnelOff {
+		if !n.Tunnel {
 			continue
 		}
 		for _, r := range s.Rules {
@@ -742,7 +741,7 @@ func cutOff(s *Spec, a, b Path, at, next, src, dest int) error {
 		return strings.Join(out, " → ")
 	}
 	return &Error{File: s.File, Pos: b.Pos, Msg: fmt.Sprintf(
-		"the paths on lines %d and %d can't work side by side (%s; %s): %s sends everything for %s to one next server at a time, and %s drops what comes from %s; give both paths the same list of servers between the server they share and %[6]s",
+		"the paths on lines %d and %d can't work side by side (%s; %s): %s sends everything for %s to one next node at a time, and %s drops what comes from %s; give both paths the same list of nodes between the node they share and %[6]s",
 		a.Pos.Line, b.Pos.Line, names(a.Nodes...), names(b.Nodes...), names(at), names(dest), names(next), names(src))}
 }
 
@@ -872,9 +871,9 @@ func ReadLists(s *Spec, read func(path string) ([]byte, error)) error {
 			fail(l, "%s is %d bytes, more than a node holds (%d)", path, len(data), netmap.MaxBlobSize)
 			continue
 		}
-		// The header lists every list, and servers hold all of them.
+		// The header lists every list, and nodes that run closed off hold all of them.
 		if total += len(data); total > netmap.ServerMaxHeldSize {
-			fail(l, "the lists together pass %d bytes, what a server holds", netmap.ServerMaxHeldSize)
+			fail(l, "the lists together pass %d bytes, what a node that runs closed off holds", netmap.ServerMaxHeldSize)
 			continue
 		}
 		if _, err := lists.Decode(data); err != nil {

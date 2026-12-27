@@ -4,8 +4,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
-
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/devmap"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
 )
@@ -36,16 +34,15 @@ func project(s *devmap.Spec, ids ids) domain.Network {
 	n.Default = exits[s.DefaultChain()]
 	for i, o := range s.Nodes {
 		node := domain.Node{
-			ID: id(i), Name: o.Name, Kind: domain.Device, Icon: icon(o), IPv4: o.IPv4,
-			Ingress: o.Ingress, Egress: o.Egress, Outside: o.TunnelOff,
+			ID: id(i), Name: o.Name, ClosedOff: o.RunsClosedOff(), Icon: icon(o), IPv4: o.IPv4,
+			Ingress: o.Ingress, Egress: o.Egress, Tunnel: o.Tunnel,
 		}
 		// The canvas shows only transports the builder knows; SetEndpoints keeps the others.
 		o.Endpoints, o.Listeners = known(o.Endpoints), known(o.Listeners)
 		for _, e := range o.Endpoints {
 			node.Endpoints = append(node.Endpoints, domain.Endpoint{Transport: e.Transport, Addr: e.AddrPort.Addr(), Port: e.AddrPort.Port()})
 		}
-		if o.Kind == netmap.NodeServer {
-			node.Kind = domain.Server
+		if node.ClosedOff {
 			node.OwnListen = slices.ContainsFunc(o.Listeners, func(a devmap.Address) bool { return !a.AddrPort.Addr().IsUnspecified() }) ||
 				len(o.Listeners) > 0 && len(o.Endpoints) > 0 && o.Listeners[0].AddrPort.Port() != node.Endpoints[0].Port
 		} else {
@@ -73,7 +70,7 @@ func project(s *devmap.Spec, ids ids) domain.Network {
 	for _, p := range s.Paths {
 		a, b := p.Nodes[0], p.Nodes[len(p.Nodes)-1]
 		talk := domain.Between(id(a), id(b))
-		if s.Nodes[a].Kind == netmap.NodeDevice && s.Nodes[b].Kind == netmap.NodeDevice && !slices.Contains(n.Talks, talk) {
+		if !s.Nodes[a].RunsClosedOff() && !s.Nodes[b].RunsClosedOff() && !slices.Contains(n.Talks, talk) {
 			n.Talks = append(n.Talks, talk)
 		}
 	}
@@ -90,7 +87,7 @@ func known(all []devmap.Address) []devmap.Address {
 }
 
 func icon(n devmap.Node) string {
-	if n.Kind == netmap.NodeServer {
+	if n.RunsClosedOff() {
 		return "server"
 	}
 	for _, by := range [][]string{{"phone", "phone", "pixel", "android", "tablet", "ipad"}, {"box", "nas", "box", "router"}, {"pc", "pc", "desktop"}} {

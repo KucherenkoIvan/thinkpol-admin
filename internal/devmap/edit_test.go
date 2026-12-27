@@ -17,20 +17,19 @@ lists:
 
 nodes:
   - name: server-1   # the way in
-    kind: server
+    lan: false
+    tunnel: false # nobody sits at it
     endpoints: ["udp://${ADDR}:4500", 'reality://${ADDR}:443'] # both
     reality: {target: 192.0.2.80:443, server_names: [www.example.net]}
     ingress: true
     relay: true
     egress: true
   # hidden
-  - {name: server-2, kind: server, endpoints: ["udp://[2001:db8::2]:4500"], relay: true, ingress: true}
-  - {name: server-3, kind: server, endpoints: ["udp://203.0.113.3:4500"], egress: true}
+  - {name: server-2, lan: false, tunnel: false, endpoints: ["udp://[2001:db8::2]:4500"], relay: true, ingress: true}
+  - {name: server-3, lan: false, tunnel: false, endpoints: ["udp://203.0.113.3:4500"], egress: true}
   - name: "laptop"
-    kind: device
     lists: [ru]
   - name: phone
-    kind: device
     lists:
       - ru
 
@@ -137,7 +136,7 @@ func TestAnEditChangesOnlyItsLines(t *testing.T) {
 +- [mine, {fastest: [server-1, server-2]}, server-3]
 +- [laptop, server-1, mine]`},
 		"an exit goes": {func(s *Spec) (*Spec, error) { return s.Remove("server-3") }, `
--- {name: server-3, kind: server, endpoints: ["udp://203.0.113.3:4500"], egress: true}
+-- {name: server-3, lan: false, tunnel: false, endpoints: ["udp://203.0.113.3:4500"], egress: true}
 -- [laptop, [server-1, server-2], server-3]  # два пути
 -- [phone, {fastest: [server-1, server-2]}, server-3]
 -- domain-suffix:example.com -> chain:nl # work
@@ -145,7 +144,7 @@ func TestAnEditChangesOnlyItsLines(t *testing.T) {
 -- {name: nl, exit_node: server-3}
 +- default -> direct`},
 		"a relay in lists goes": {func(s *Spec) (*Spec, error) { return s.Remove("server-2") }, `
--- {name: server-2, kind: server, endpoints: ["udp://[2001:db8::2]:4500"], relay: true, ingress: true}
+-- {name: server-2, lan: false, tunnel: false, endpoints: ["udp://[2001:db8::2]:4500"], relay: true, ingress: true}
 -- [laptop, [server-1, server-2], server-3]  # два пути
 -- [phone, {fastest: [server-1, server-2]}, server-3]
 +- [laptop, [server-1], server-3]  # два пути

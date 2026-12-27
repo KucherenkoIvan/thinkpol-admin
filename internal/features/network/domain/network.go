@@ -15,13 +15,6 @@ import (
 
 type NodeID string
 
-type Kind string
-
-const (
-	Server Kind = "server"
-	Device Kind = "device"
-)
-
 type Network struct {
 	Nodes []Node
 	Links []Link
@@ -37,23 +30,24 @@ type Network struct {
 type Node struct {
 	ID   NodeID // stays when the name changes
 	Name string
-	Kind Kind
 	Icon string
 	IPv4 netip.Addr
+	// ClosedOff is as the map builder takes it from the switches: the page shows such a
+	// node as a server, and any other as a device.
+	ClosedOff bool
 
-	// A server's.
 	Endpoints  []Endpoint
 	Camouflage string // the site its reality endpoints imitate
-	// Ingress lets devices in, Egress lets traffic out to the internet.
-	Ingress, Egress bool
+	// Those of the five switches that a rule here asks for: Ingress lets devices in,
+	// Egress lets traffic out to the internet, and with Tunnel the node's own traffic
+	// goes by the space's rules.
+	Ingress, Egress, Tunnel bool
 	// OwnListen: where it listens is written apart from its endpoints.
 	OwnListen bool
 
 	// ExitNode is the server a device's traffic leaves from, all but what the rules
 	// send elsewhere. Empty: it stays outside the space.
 	ExitNode NodeID `json:"Exit"` // as it is stored
-	// Outside: what the rules send elsewhere stays outside too.
-	Outside bool
 	// Invite is by what a new device joins; nil once it is in the space.
 	Invite *Invite
 }
@@ -274,7 +268,7 @@ func (n *Network) copyNode(from Network, id NodeID) {
 // Ends are in the order shown: a device before its server.
 func (n Network) Ends(p Pair) (first, second NodeID) {
 	a, b := n.Node(p.A), n.Node(p.B)
-	if a != nil && b != nil && a.Kind > b.Kind {
+	if a != nil && b != nil && a.ClosedOff && !b.ClosedOff {
 		return p.B, p.A
 	}
 	return p.A, p.B

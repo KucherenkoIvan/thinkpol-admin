@@ -36,7 +36,7 @@ export type Alarm = {
 export type NodeView = {
   id: string
   name: string
-  kind: string
+  closedOff: boolean
   icon: string
   x: number
   y: number

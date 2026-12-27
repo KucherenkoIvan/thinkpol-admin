@@ -54,7 +54,7 @@ func onNode(id NodeID, edit func(n *Network, node *Node) error) Edit {
 // onServer is for one that has an address.
 func onServer(id NodeID, edit func(n *Network, server *Node) error) Edit {
 	return onNode(id, func(n *Network, node *Node) error {
-		if node.Kind != Server || len(node.Endpoints) == 0 {
+		if len(node.Endpoints) == 0 {
 			return Refuse("only a server has this")
 		}
 		return edit(n, node)
@@ -177,7 +177,7 @@ func SwitchTransport(p Pair, name string) Edit {
 
 func (n Network) letsOut(server NodeID) error {
 	switch s := n.Node(server); {
-	case s == nil || s.Kind != Server:
+	case s == nil:
 		return &NotFoundError{}
 	case !s.Egress:
 		return Refuse(s.Name + " lets no traffic out")
@@ -189,7 +189,7 @@ func (n Network) letsOut(server NodeID) error {
 // one past the space.
 func SetExit(device, server NodeID) Edit {
 	return onNode(device, func(n *Network, d *Node) error {
-		if d.Kind != Device {
+		if d.ClosedOff {
 			return Refuse("only a device's traffic goes out")
 		}
 		if server != "" {
@@ -208,7 +208,7 @@ func SwitchTalk(p Pair) Edit {
 		if a == nil || b == nil {
 			return &NotFoundError{}
 		}
-		if p.A == p.B || a.Kind != Device || b.Kind != Device {
+		if p.A == p.B || a.ClosedOff || b.ClosedOff {
 			return Refuse("only two devices talk")
 		}
 		if a.Invite != nil || b.Invite != nil {

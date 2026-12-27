@@ -29,10 +29,7 @@ func DescribeSection(w io.Writer, s netmap.Section, names Names) error {
 	p := printer{w: w}
 	n := s.Node
 	p.line(0, "node: %s", names.Of(n.ID))
-	p.line(0, "kind: %v", n.Kind)
-	if n.Kind == netmap.NodeServer {
-		p.line(0, "ingress: %s, relay: %s, egress: %s", onOff(n.AllowIngress), onOff(n.AllowRelay), onOff(n.AllowEgress))
-	}
+	p.line(0, "ingress: %s, relay: %s, egress: %s, lan: %s, tunnel: %s", onOff(n.Ingress), onOff(n.Relay), onOff(n.Egress), onOff(n.LAN), onOff(n.Tunnel))
 	p.line(0, "min reader: %d", s.MinReader)
 	p.line(0, "ipv4: %v in %v", n.IPv4, n.IPv4Network)
 	p.line(0, "ipv6: %v in %v", n.IPv6, n.IPv6Network)
@@ -56,7 +53,10 @@ func DescribeSection(w io.Writer, s netmap.Section, names Names) error {
 		}
 		p.line(2, "addresses: %s", strings.Join(addrs, ", "))
 		if peer.Fastest {
-			p.line(2, "the device picks the fastest first hop")
+			p.line(2, "this node picks the fastest first hop")
+		}
+		if peer.Follow {
+			p.line(2, "the peer picks the fastest first hop")
 		}
 		p.line(2, "first hops:")
 		for _, path := range peer.Paths {
@@ -80,11 +80,13 @@ func DescribeSection(w io.Writer, s netmap.Section, names Names) error {
 	})
 	p.list(0, "inbound", len(s.Inbound), func(i int) {
 		in := s.Inbound[i]
-		refused := ""
-		if !n.AcceptsInbound(in) {
-			refused = " (refused: ingress off)"
+		ingress := ""
+		if in.WithoutIngress {
+			ingress = ", needs no ingress"
+		} else if !n.AcceptsInbound(in) {
+			ingress = " (refused: ingress off)"
 		}
-		p.line(1, "- peer: %s, %v%s", names.Of(in.Peer), in.PeerKind, refused)
+		p.line(1, "- peer: %s%s", names.Of(in.Peer), ingress)
 		p.line(2, "%s, credential %s%s", in.Transport, fingerprint(in.Credential), settings(in.Settings)+previous(in.Previous))
 	})
 	for _, pl := range s.Places {

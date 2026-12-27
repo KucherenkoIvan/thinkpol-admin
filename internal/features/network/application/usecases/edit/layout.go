@@ -26,7 +26,7 @@ func Add(at *domain.Position, added *domain.NodeID) domain.Action {
 	return func(s *domain.Space) (err error) {
 		if at == nil {
 			state := s.Snapshot()
-			free := free(state.Positions, state.Draft.Nodes, domain.Device)
+			free := free(state.Positions, state.Draft.Nodes, false)
 			at = &free
 		}
 		*added, err = s.Add(*at)
@@ -42,20 +42,20 @@ func filled(positions map[domain.NodeID]domain.Position, draft, live domain.Netw
 	}
 	for _, n := range slices.Concat(draft.Nodes, live.Nodes) {
 		if _, ok := positions[n.ID]; !ok {
-			positions[n.ID] = free(positions, draft.Nodes, n.Kind)
+			positions[n.ID] = free(positions, draft.Nodes, n.ClosedOff)
 		}
 	}
 	return positions
 }
 
-func free(positions map[domain.NodeID]domain.Position, nodes []domain.Node, kind domain.Kind) domain.Position {
+func free(positions map[domain.NodeID]domain.Position, nodes []domain.Node, closedOff bool) domain.Position {
 	free := domain.Position{}
-	if kind == domain.Server {
+	if closedOff {
 		free.X = columnWidth
 	}
 	first := true
 	for _, n := range nodes {
-		if p, ok := positions[n.ID]; ok && n.Kind == kind {
+		if p, ok := positions[n.ID]; ok && n.ClosedOff == closedOff {
 			if first {
 				free = p
 			}
@@ -71,7 +71,7 @@ func free(positions map[domain.NodeID]domain.Position, nodes []domain.Node, kind
 func arranged(nodes []domain.Node) map[domain.NodeID]domain.Position {
 	devices, servers := 0, 0
 	for _, n := range nodes {
-		if n.Kind == domain.Device {
+		if !n.ClosedOff {
 			devices++
 		} else {
 			servers++
@@ -82,7 +82,7 @@ func arranged(nodes []domain.Node) map[domain.NodeID]domain.Position {
 	device, server := 0, 0
 	positions := map[domain.NodeID]domain.Position{}
 	for _, n := range nodes {
-		if n.Kind == domain.Device {
+		if !n.ClosedOff {
 			column := device / rows
 			// every other column is half a row lower, so that links pass between
 			positions[n.ID] = domain.Position{X: float64(column * deviceColumn), Y: float64(device%rows*deviceRow + column%2*deviceRow/2)}

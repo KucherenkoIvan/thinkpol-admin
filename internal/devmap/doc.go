@@ -11,7 +11,7 @@
 // (`tpol-admin map spec` prints it):
 //
 //	space:                      # optional
-//	  name: home                # overlay names <node>.home.tpol.internal (devices)
+//	  name: home                # overlay names <node>.home.tpol.internal
 //	  ipv4: 100.64.0.0/10       # overlay IPv4 network, inside 100.64.0.0/10; default: the space's own /24
 //	  ipv6: fd12:3456:789a::/48 # ULA /48; default: the space's own, from space.key
 //	lists:                      # optional: GeoIP list blobs (`tpol-admin lists build`)
@@ -19,7 +19,6 @@
 //	    file: lists/ru.geoip    # relative to the spec's directory
 //	nodes:
 //	  - name: server-1          # also names the node's key files
-//	    kind: server            # server | device
 //	    ipv4: 100.64.0.1        # optional, as is ipv6
 //	    endpoints:              # what other nodes dial: transport://ip:port
 //	      - udp://192.0.2.1:4500
@@ -31,15 +30,14 @@
 //	    reality:                # with reality endpoints: what they imitate
 //	      target: 192.0.2.80:443
 //	      server_names: [www.example.net]
-//	    ingress: true           # devices may connect (servers; default false)
-//	    relay: true             # paths may go through it (servers; default false)
-//	    egress: true            # internet traffic may leave (servers; default false)
+//	    ingress: true           # other nodes may connect (default false)
+//	    relay: true             # paths may go through it (default false)
+//	    egress: true            # internet traffic may leave from it (default false)
+//	    lan: false              # the space's nodes reach the machine, and it them (default true)
+//	    tunnel: false           # its internet traffic goes by the rules (default true)
 //	  - name: device-a
-//	    kind: device
 //	    lists: [ru]             # optional: the lists the node uses
 //	    chains: [us]            # optional: chains besides those the rules and presets use
-//	    lan: true               # other devices may have paths to it (devices; default true)
-//	    tunnel: true            # it gets the rules, chains and presets (devices; default true)
 //	    exit: us                # optional: the chain of its default rule and presets
 //	    exits: [nl]             # optional: chains its member may pick in its place
 //	paths:                      # [one end, relays..., other end]
@@ -49,18 +47,27 @@
 //	  - [device-b, {fastest: [server-1, server-2]}, server-3]   # the fastest first
 //	links:                      # optional: the transports two neighbours try, in this order
 //	  - {between: [device-a, server-1], transports: [reality], fallback: [udp]}   # fallback: last, and never picked by the member
-//	  - {between: [server-1, server-2], transports: [udp], by_egress_interface: [udp]}   # out by server-1's server.egress.interface
-//	rules:                      # optional, every device's: first match wins
+//	  - {between: [server-1, server-2], transports: [udp], by_egress_interface: [udp]}   # out by server-1's egress.interface
+//	rules:                      # optional, for every node with tunnel on: first match wins
 //	  - domain-suffix:example.ru -> direct
 //	  - default -> chain:nl
 //	chains:
-//	  - {name: nl, exit_node: server-3}   # a server with egress: true
+//	  - {name: nl, exit_node: server-3}   # a node with egress: true
 //	  - {name: us, exit_node: server-4}
 //	presets: {domestic: ru, chain: nl}   # optional: what the presets use
 //
 // Values may use ${NAME}, filled from the environment by `tpol-admin map build`,
 // for addresses known only at run time (the lab's, which Docker assigns).
 // Errors name the file, line and column of what is wrong.
+//
+// # Switches
+//
+// Relay, egress, endpoints and listen need a node that runs closed off, which one with
+// LAN or tunnel on can't, so the spec is refused. Whether a node with both off does is
+// for its config.json; where the map depends on it, one that the space has a use for
+// (ingress, relay, egress or endpoints) counts as closed off and any other as a member's
+// machine ([Node.RunsClosedOff]): who sleeps, who picks entry nodes, who dials
+// whom by p2p.
 //
 // # Derivation
 //
@@ -71,8 +78,7 @@
 //     `tpol-admin space keygen` stored in space.key.
 //   - Listeners: without listen, one per transport, port and address family
 //     of the node's endpoints, bound to every address of the family
-//     (0.0.0.0 or ::), with the endpoint's settings. Only servers have
-//     endpoints and listeners.
+//     (0.0.0.0 or ::), with the endpoint's settings.
 //   - Transports that the builder doesn't know, such as a plugin's: any name,
 //     the settings' text passed on unread. Address and settings may be left
 //     out. The nodes that use it need the transport, and skip the endpoint
@@ -82,58 +88,56 @@
 //     the same ends add first hops in the order the paths are written,
 //     which is the order failover follows. A hop that is a list stands for
 //     one path per member, so everything below holds for each. With fastest,
-//     a device's entry nodes on the way to a server, both ends' sections say that
-//     the device picks, and a relay's right behind the entry nodes that it follows.
-//   - Routes: each node inside a path (a server with relay: true; devices
-//     don't relay) routes to both ends through its neighbours. Routes in which a packet
+//     the section of the one that picks says so ([netmap.Peer].Fastest), and those of
+//     the other end and of a relay right behind the entry nodes that they follow.
+//   - Routes: each node inside a path (one with relay on) routes to both ends through its neighbours. Routes in which a packet
 //     could go round in circles, following any next hop toward one
 //     destination, are refused, and so are those that could take a packet to
 //     a relay that doesn't know the end it comes from, and drops it.
-//   - P2P links: p2p in links, between a device and a server that may be
-//     behind home routers, or between two devices, of which the one declared first
-//     dials. It has no endpoint in nodes: the dialer's has the
+//   - P2P links: p2p in links, dialed by a member's node; either end may be
+//     behind a home router. Without endpoints at either, the one without ingress
+//     dials the one with it, and of two alike the one declared first. It has no endpoint in nodes: the dialer's has the
 //     other's address in the space instead, where the two ask each other for a way
 //     past the routers. So they need a path to each other that works without it: one more
-//     transport in the link, or a path through other servers. A server without
-//     endpoints can have p2p as a link's only transport; a longer path through that
-//     link needs one beside it too. No path goes through a device.
+//     transport in the link, or a path through other nodes. One without
+//     endpoints that runs closed off can have p2p as a link's only transport; a longer path through that
+//     link needs one beside it too.
 //   - Help from outside the space (stun, nostr): in the sections of nodes with a
 //     p2p link, with the addresses that the names have when the map is built. A name
 //     without one is left out; if none of a kind has one, no map is built.
-//   - Links: every pair of neighbours on a path is linked once. A device
-//     dials the server, which must have ingress on, so no device's section
-//     has the address of a server with ingress off; of two servers, the one
-//     declared first dials. The
+//   - Links: every pair of neighbours on a path is linked once. The one
+//     without endpoints dials the one with them, and of two with endpoints the one
+//     declared first. A member's node links only to one with ingress on, so its section
+//     never has the address of one with ingress off. The
 //     dialer's link lists the other node's endpoints, all or those of links; the
 //     dialed node gets an inbound link per transport of these.
 //   - Credentials: one random secret per link and transport: the dialer's
 //     credential and the listener's verifier, the same bytes (udp's shared
 //     secret, reality's 8-byte short id). The next maps keep it: see Link
 //     secrets.
-//   - Reality: each server with reality endpoints gets a listener key, an
+//   - Reality: each node with reality endpoints gets a listener key, an
 //     X25519 key kept from map to map like the secrets; its reality
 //     listeners' settings carry it with the target and server names, and
 //     a dialer's reality endpoints the first server name, its public key
 //     and the chrome fingerprint.
-//   - Names: with a space name, each device's section holds it, the
-//     device's own name and its peers' (a node is named only to the
-//     devices that have it as a peer); servers' sections hold no names.
-//   - Rules: every device's section gets the space's rules, with its own exit in
-//     the default one, unless its tunnel is
-//     off; then it also gets no chains, and keeps its paths to every exit node. One
-//     without any path gets block for what they send through a chain.
-//   - Chains: a device gets those the rules and presets use and those its
+//   - Names: with a space name, the section of a node with LAN or tunnel on holds
+//     it, the node's own name and its peers'; other sections hold no names.
+//   - Rules: a node with tunnel on gets the space's rules, with its own exit in
+//     the default one. With tunnel off it gets neither rules nor chains, and keeps
+//     its paths to every exit node. One without any path gets block for what they
+//     send through a chain.
+//   - Chains: a node with tunnel on gets those the rules and presets use and those its
 //     node names in chains and exits, and needs a path to the exit node of each. Its paths to other
 //     chains' exit nodes are left out before anything is derived from them, so
 //     neither section knows of the other node; an exit node that is also inside
-//     a path the device keeps stays visible as what it is there.
+//     a path the node keeps stays visible as what it is there.
 //   - Overlay MTU: both ends of a path get the smallest budget of the links
-//     between servers further on, over all their endpoints: the ends can't
+//     between nodes that run closed off further on, over all their endpoints: the ends can't
 //     see those links, and a relay drops what is too long for one.
 //   - Ids: random, made by `thinkpol keygen` and kept in the node's files.
 //   - Lists: ReadLists reads each list's file and checks it is a GeoIP list
 //     blob. The header lists every list, unnamed (the availability set
-//     servers hold and pass on); a node's section names the lists in its
+//     those that run closed off hold and pass on); a node's section names the lists in its
 //     lists. Nodes fetch the blobs from their peers, so some node needs a
 //     copy among its seeds (space/seeds/<hex SHA-256>).
 //
@@ -163,7 +167,7 @@
 // All are replaced together, by the first map built 30 days after the last
 // replacement or by tpol-admin map rotate. A replaced one works for 30 more days,
 // which the map tells both ends (PreviousCredential). So there are at most two
-// at a time, a dialer's previous secret always goes with its server's previous
+// at a time, a dialer's previous secret always goes with its listener's previous
 // key, and a link added in between has its first secret for less than 30 days.
 // Without new maps nothing is replaced.
 //
@@ -176,7 +180,7 @@
 // The file also holds what the last map was built from ([Published]): the spec
 // with its variables, the lists' hashes and the nodes' public keys. So the next
 // map can have one change in it and none of the edits made to the files since:
-// a place for a machine with a link, or that machine as a device
+// a place for a machine with a link, or that machine as a node
 // ([Spec.AddDevice] also adds it to the spec's text). A map built from the spec
 // has the open links' places too, and replaces no secret while an approved
 // machine may have only its link's.
@@ -197,13 +201,13 @@
 // leave nodes where neither it nor the next one could reach them through the
 // network isn't built, unless forced (tpol-admin map build -force).
 //
-// A map travels between a device and a server that are WireGuard peers, over the
+// A map travels between a member's node and one that runs closed off that are WireGuard peers, over the
 // overlay. A path between them works, whichever of the two maps each node has,
 // if both maps have it, its ends keep their IPv4 addresses in the space, and on
 // each link the same end dials and an endpoint stays: for reality, each map's
 // listener must also take the name the other map's dialer asks for. The nodes
 // that are in both maps must hang together over such paths as they did over all
-// of the last map's. Of the parts they fall into, the largest with a server is
+// of the last map's. Of the parts they fall into, the largest with one that runs closed off is
 // the network, and the others are cut off. One comparison covers this map and
 // the next: what stays works before, while and after this one spreads, and the
 // next build compares with this one. A file without the last map, or none, means

@@ -198,13 +198,13 @@ func TestAnEditChangesItsLinesOnly(t *testing.T) {
 		"address": {domain.SetAddress(relay, "203.0.113.1"), []swap{{"reality://198.51.100.7:443", "reality://203.0.113.1:443"}, {"udp://198.51.100.7:443", "udp://203.0.113.1:443"}}},
 		"order": {domain.RaiseTransport(domain.Between(nas, home), "reality"), []swap{{"  - {name: far, exit_node: relay}\n",
 			"  - {name: far, exit_node: relay}\n\nlinks:\n  - between: [nas, relay-home]\n    transports: [reality, udp]\n"}}},
-		"exit":    {domain.SetExit(nas, relay), []swap{{"{name: nas, kind: device}", "{name: nas, kind: device, exit: far, chains: [home]}"}}},
-		"no exit": {domain.SetExit(laptop, ""), []swap{{"    kind: device\n", "    kind: device\n    tunnel: false\n"}}},
+		"exit":    {domain.SetExit(nas, relay), []swap{{"{name: nas}", "{name: nas, exit: far, chains: [home]}"}}},
+		"no exit": {domain.SetExit(laptop, ""), []swap{{"# this machine\n", "# this machine\n    tunnel: false\n"}}},
 		"site":    {domain.AddSite(home, "example.net"), []swap{{"  - default", "  - domain-suffix:example.net -> chain:home\n  - default"}}},
 		"no site": {domain.RemoveSite(relay, "example.com"), []swap{{"  - domain-suffix:example.com -> chain:far\n", ""}}},
 		"no talk": {domain.SwitchTalk(domain.Between(laptop, nas)), []swap{{"  - [laptop, relay-home, nas]\n", ""}, {"  - [laptop, relay, nas]\n", ""}}},
 		"link":    {domain.Unlink(domain.Between(nas, relay)), []swap{{"  - [nas, relay]\n", ""}, {"  - [laptop, relay, nas]\n", ""}, {"  - [desktop, relay, nas]\n", "  - [nas, relay-home, relay]\n"}}}, // for the sites
-		"rename":  {domain.Rename(nas, "attic"), []swap{{"{name: nas,", "{name: attic,"}, {"[nas,", "[attic,"}, {"[nas,", "[attic,"}, {", nas]", ", attic]"}, {", nas]", ", attic]"}, {", nas]", ", attic]"}, {", nas]", ", attic]"}}},
+		"rename":  {domain.Rename(nas, "attic"), []swap{{"{name: nas}", "{name: attic}"}, {"[nas,", "[attic,"}, {"[nas,", "[attic,"}, {", nas]", ", attic]"}, {", nas]", ", attic]"}, {", nas]", ", attic]"}, {", nas]", ", attic]"}}},
 	} {
 		want := example.Spec
 		for _, s := range test.want {
@@ -229,17 +229,19 @@ func TestAnEditChangesItsLinesOnly(t *testing.T) {
 // it there.
 func TestEditsKeepAnUnknownTransport(t *testing.T) {
 	const spec = `nodes:
-  - {name: laptop, kind: device}
-  - {name: nas, kind: device}
+  - {name: laptop}
+  - {name: nas}
   - name: relay
-    kind: server
+    lan: false
+    tunnel: false
     endpoints:
       - {transport: pigeon, settings: loft-7}
       - udp://198.51.100.7:443
       - {transport: dove, address: "198.51.100.8:4600"}
     ingress: true
   - name: relay-home
-    kind: server
+    lan: false
+    tunnel: false
     endpoints: [udp://192.0.2.10:443]
     ingress: true
 paths:
@@ -289,7 +291,7 @@ var kinds = strings.Replace(example.Spec, "rules:\n", "rules:\n  - cidr:203.0.11
 
 // picks lets a member pick an exit, and keeps a transport for when the other fails.
 var picks = strings.NewReplacer(
-	"{name: desktop, kind: device}", "{name: desktop, kind: device, exits: [far]}",
+	"{name: desktop}", "{name: desktop, exits: [far]}",
 	"\nrules:\n", "\nlinks:\n  - {between: [laptop, relay], transports: [reality], fallback: [udp]}\n  - {between: [desktop, relay], transports: [udp], fallback: [reality]}\n"+
 		"  - {between: [relay-home, relay], transports: [reality], fallback: [udp], by_egress_interface: [reality]}\nrules:\n",
 ).Replace(example.Spec)
@@ -379,7 +381,7 @@ func TestALinkStaysInTheMapWithoutItsExit(t *testing.T) {
 	o := newAdmin(t, sparse)
 	nas, desktop, home, relay := o.id("nas"), o.id("desktop"), o.id("relay-home"), o.id("relay")
 	o.do(domain.Do(domain.SetExit(nas, relay)))
-	moved := strings.Replace(sparse, "{name: nas, kind: device}", "{name: nas, kind: device, exit: far, chains: [home]}", 1)
+	moved := strings.Replace(sparse, "{name: nas}", "{name: nas, exit: far, chains: [home]}", 1)
 	if o.text() != moved {
 		t.Errorf("%s", o.text())
 	}
@@ -417,13 +419,13 @@ func TestALinkStaysInTheMapWithoutItsExit(t *testing.T) {
 }
 
 func TestADeviceWhoseExitGoesTakesTheSpaces(t *testing.T) {
-	spec := strings.Replace(example.Spec, "{name: nas, kind: device}", "{name: nas, kind: device, exit: far}", 1)
+	spec := strings.Replace(example.Spec, "{name: nas}", "{name: nas, exit: far}", 1)
 	spec = strings.Replace(spec, "  - [nas, relay-home]\n", "", 1)
 	o := newAdmin(t, spec)
 	nas, home, relay := o.id("nas"), o.id("relay-home"), o.id("relay")
 	exit := func() domain.NodeID { return o.node(nas).ExitNode }
 	o.do(domain.Do(domain.Remove(relay)))
-	if exit() != home || strings.Contains(o.text(), "tunnel: false") || o.view().CantBuild != "" {
+	if exit() != home || strings.Count(o.text(), "tunnel: false") != 1 || o.view().CantBuild != "" {
 		t.Errorf("%q, %s\n%s", exit(), o.view().CantBuild, o.text())
 	}
 	o.do(func(s *domain.Space) error { return s.TakeBack("node:" + string(relay)) })
@@ -601,7 +603,7 @@ func TestAHandEditWins(t *testing.T) {
 		t.Errorf("%s", o.text())
 	}
 	// a comment is no change, and what says nothing new is left where it is
-	o.write("# mine\n" + strings.Replace(o.text(), "{name: desktop, ", "{name: desktop, chains: [home], ", 1))
+	o.write("# mine\n" + strings.Replace(o.text(), "{name: desktop}", "{name: desktop, chains: [home]}", 1))
 	o.do((*domain.Space).TakeIn, domain.Do(domain.Rename(nas, "attic")))
 	if !strings.Contains(o.text(), "chains: [home]") {
 		t.Errorf("%s", o.text())

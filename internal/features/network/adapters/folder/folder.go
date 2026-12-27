@@ -185,7 +185,7 @@ func (f *Folder) readMaps(r *reading) error {
 		for _, at := range addresses[string(n.ID)] {
 			r.live.Nodes[at] = n.ID
 		}
-		if n.Kind == domain.Server {
+		if n.ClosedOff {
 			r.live.Servers = append(r.live.Servers, n.ID)
 		}
 	}

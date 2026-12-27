@@ -180,7 +180,7 @@ func (t *Thinkpol) HandInMap(_ context.Context, req *localapiv1.HandInMapRequest
 }
 
 func (t *Thinkpol) status() *localapiv1.Status {
-	st := &localapiv1.Status{Mode: localapiv1.Mode_MODE_DEVICE, SpaceId: t.trust.SpaceID.String(), MapVersion: t.header}
+	st := &localapiv1.Status{Mode: localapiv1.Mode_MODE_TUNNEL, SpaceId: t.trust.SpaceID.String(), MapVersion: t.header}
 	if t.off {
 		return st
 	}

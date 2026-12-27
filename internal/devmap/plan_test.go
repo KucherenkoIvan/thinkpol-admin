@@ -189,12 +189,12 @@ func TestFirstHopsFollowPathOrder(t *testing.T) {
 // chooses, and each member is linked to all of its neighbours.
 func TestListsInAPath(t *testing.T) {
 	const spec = `nodes:
-  - {name: d, kind: device}
-  - {name: ru1, kind: server, endpoints: ['udp://192.0.2.1:4500'], ingress: true, relay: true}
-  - {name: ru2, kind: server, endpoints: ['udp://192.0.2.2:4500'], ingress: true, relay: true}
-  - {name: mid1, kind: server, endpoints: ['udp://192.0.2.3:4500'], relay: true}
-  - {name: mid2, kind: server, endpoints: ['udp://192.0.2.4:4500'], relay: true}
-  - {name: nl, kind: server, endpoints: ['udp://192.0.2.5:4500'], egress: true}
+  - {name: d}
+  - {name: ru1, lan: false, tunnel: false, endpoints: ['udp://192.0.2.1:4500'], ingress: true, relay: true}
+  - {name: ru2, lan: false, tunnel: false, endpoints: ['udp://192.0.2.2:4500'], ingress: true, relay: true}
+  - {name: mid1, lan: false, tunnel: false, endpoints: ['udp://192.0.2.3:4500'], relay: true}
+  - {name: mid2, lan: false, tunnel: false, endpoints: ['udp://192.0.2.4:4500'], relay: true}
+  - {name: nl, lan: false, tunnel: false, endpoints: ['udp://192.0.2.5:4500'], egress: true}
 paths:
   - [d, [ru2, ru1], [mid1, mid2], nl]
 `
@@ -239,13 +239,13 @@ paths:
 // the one whose next hop is an entry, which follows the device.
 func TestAFastestEntryInAPath(t *testing.T) {
 	const spec = `nodes:
-  - {name: d, kind: device}
-  - {name: other, kind: device}
-  - {name: ru1, kind: server, endpoints: ['udp://192.0.2.1:4500'], ingress: true, relay: true}
-  - {name: ru2, kind: server, endpoints: ['udp://192.0.2.2:4500'], ingress: true, relay: true}
-  - {name: mid1, kind: server, endpoints: ['udp://192.0.2.3:4500'], relay: true}
-  - {name: mid2, kind: server, endpoints: ['udp://192.0.2.4:4500'], relay: true}
-  - {name: nl, kind: server, endpoints: ['udp://192.0.2.5:4500'], egress: true}
+  - {name: d}
+  - {name: other}
+  - {name: ru1, lan: false, tunnel: false, endpoints: ['udp://192.0.2.1:4500'], ingress: true, relay: true}
+  - {name: ru2, lan: false, tunnel: false, endpoints: ['udp://192.0.2.2:4500'], ingress: true, relay: true}
+  - {name: mid1, lan: false, tunnel: false, endpoints: ['udp://192.0.2.3:4500'], relay: true}
+  - {name: mid2, lan: false, tunnel: false, endpoints: ['udp://192.0.2.4:4500'], relay: true}
+  - {name: nl, lan: false, tunnel: false, endpoints: ['udp://192.0.2.5:4500'], egress: true}
 paths:
   - [d, {fastest: [ru2, ru1]}, mid1, mid2, nl]
   - [other, [ru2, ru1], mid1, mid2, nl]
@@ -256,6 +256,9 @@ paths:
 		for _, p := range sec.Peers {
 			if p.Fastest {
 				got = append(got, at+" to "+names[p.ID])
+			}
+			if p.Follow {
+				got = append(got, at+" follows "+names[p.ID])
 			}
 			if at == "d" && (len(p.Paths) != 2 || names[p.Paths[0].FirstHop] != "ru2") {
 				t.Errorf("d's first hops are %v, want the list as written", p.Paths)
@@ -268,7 +271,7 @@ paths:
 		}
 	}
 	slices.Sort(got)
-	if want := []string{"d to nl", "mid1 follows d", "nl to d"}; !slices.Equal(got, want) {
+	if want := []string{"d to nl", "mid1 follows d", "nl follows d"}; !slices.Equal(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 }
@@ -327,7 +330,7 @@ func TestPlanNeedsEveryNodesKeys(t *testing.T) {
 
 func TestReferenceIsTheFormat(t *testing.T) {
 	// Every field the parser knows appears in the reference spec.
-	for _, field := range []string{"space:", "ipv4:", "ipv6:", "stun:", "nostr:", "lists:", "file:", "nodes:", "name:", "kind:", "endpoints:", "listen:", "reality:", "target:", "server_names:", "ingress:", "relay:", "egress:", "paths:", "rules:", "chains: [", "chains:", "exit:", "exits:", "links:", "between:", "transports:", "fallback:", "by_egress_interface:", "presets:", "domestic:", "chain:"} {
+	for _, field := range []string{"space:", "ipv4:", "ipv6:", "stun:", "nostr:", "lists:", "file:", "nodes:", "name:", "lan:", "tunnel:", "endpoints:", "listen:", "reality:", "target:", "server_names:", "ingress:", "relay:", "egress:", "paths:", "rules:", "chains: [", "chains:", "exit:", "exits:", "links:", "between:", "transports:", "fallback:", "by_egress_interface:", "presets:", "domestic:", "chain:"} {
 		if !bytes.Contains([]byte(Reference), []byte("\n"+field)) && !bytes.Contains([]byte(Reference), []byte(" "+field)) {
 			t.Errorf("reference spec lacks %s", field)
 		}
@@ -335,16 +338,18 @@ func TestReferenceIsTheFormat(t *testing.T) {
 }
 
 const fourServers = `nodes:
-  - {name: a, kind: device}
-  - {name: b, kind: device}
-  - {name: c, kind: device}
+  - {name: a}
+  - {name: b}
+  - {name: c}
   - name: s1
-    kind: server
+    lan: false
+    tunnel: false
     endpoints: [udp://192.0.2.1:4500]
     ingress: true
     relay: true
   - name: s2
-    kind: server
+    lan: false
+    tunnel: false
     endpoints: [udp://192.0.2.2:4500]
     ingress: true
     relay: true
@@ -356,7 +361,7 @@ func TestForwardingLoopsAreRefused(t *testing.T) {
 	spec := fourServers + "paths:\n  - [a, s1, s2, b]\n  - [c, s2, s1, b]\n"
 	f := newFixture(t, "spec.yaml", []byte(spec), nil)
 	_, _, err := Plan(f.spec, f.keys, 1, nil)
-	if err == nil || !strings.Contains(err.Error(), "spec.yaml:17:5: the paths on lines 16 and 17 make a forwarding loop toward b: s1 → s2 → s1") {
+	if err == nil || !strings.Contains(err.Error(), "spec.yaml:19:5: the paths on lines 18 and 19 make a forwarding loop toward b: s1 → s2 → s1") {
 		t.Fatalf("err %v", err)
 	}
 
@@ -378,15 +383,15 @@ func TestForwardingLoopsAreRefused(t *testing.T) {
 // comes from a node it doesn't know.
 func TestPathsThatCutEachOtherOffAreRefused(t *testing.T) {
 	const nodes = `nodes:
-  - {name: phone, kind: device}
-  - {name: laptop, kind: device}
-  - {name: e1, kind: server, endpoints: ['udp://192.0.2.1:4500'], ingress: true, relay: true}
-  - {name: e2, kind: server, endpoints: ['udp://192.0.2.2:4500'], ingress: true, relay: true}
-  - {name: m1, kind: server, endpoints: ['udp://192.0.2.3:4500'], ingress: true, relay: true}
-  - {name: m2, kind: server, endpoints: ['udp://192.0.2.4:4500'], ingress: true, relay: true}
-  - {name: m3, kind: server, endpoints: ['udp://192.0.2.5:4500'], relay: true}
-  - {name: x1, kind: server, endpoints: ['udp://192.0.2.6:4500'], ingress: true, egress: true}
-  - {name: x2, kind: server, endpoints: ['udp://192.0.2.7:4500'], ingress: true, egress: true}
+  - {name: phone}
+  - {name: laptop}
+  - {name: e1, lan: false, tunnel: false, endpoints: ['udp://192.0.2.1:4500'], ingress: true, relay: true}
+  - {name: e2, lan: false, tunnel: false, endpoints: ['udp://192.0.2.2:4500'], ingress: true, relay: true}
+  - {name: m1, lan: false, tunnel: false, endpoints: ['udp://192.0.2.3:4500'], ingress: true, relay: true}
+  - {name: m2, lan: false, tunnel: false, endpoints: ['udp://192.0.2.4:4500'], ingress: true, relay: true}
+  - {name: m3, lan: false, tunnel: false, endpoints: ['udp://192.0.2.5:4500'], relay: true}
+  - {name: x1, lan: false, tunnel: false, endpoints: ['udp://192.0.2.6:4500'], ingress: true, egress: true}
+  - {name: x2, lan: false, tunnel: false, endpoints: ['udp://192.0.2.7:4500'], ingress: true, egress: true}
 paths:
 `
 	for _, tt := range []struct {
@@ -428,26 +433,23 @@ paths:
 	}
 }
 
-// What `tpol-admin map inspect` shows of a device's section never has the address
-// of a server with ingress off, even one the device reaches through relays;
-// the settings reach each server's own section.
-func TestDevicesNeverSeeAnIngressOffServer(t *testing.T) {
+// What `tpol-admin map inspect` shows of a member's section never has the address
+// of a node with ingress off, even one reached through relays; the switches reach
+// each node's own section.
+func TestMembersNodesNeverSeeOneWithIngressOff(t *testing.T) {
 	f := referenceFixture(t)
 	_, secs, names := f.sections(t, 1)
 	hidden := 0
 	for _, n := range f.spec.Nodes {
-		if n.Kind != netmap.NodeServer {
-			continue
+		if got := secs[n.Name].Node.Switches; got != n.Switches {
+			t.Errorf("%s: section has %+v, spec %+v", n.Name, got, n.Switches)
 		}
-		if got := secs[n.Name].Node; got.AllowIngress != n.Ingress || got.AllowEgress != n.Egress {
-			t.Errorf("%s: section has ingress %v, egress %v; spec %v, %v", n.Name, got.AllowIngress, got.AllowEgress, n.Ingress, n.Egress)
-		}
-		if n.Ingress {
+		if n.LANOrTunnel() || n.Ingress {
 			continue
 		}
 		hidden++
 		for _, d := range f.spec.Nodes {
-			if d.Kind != netmap.NodeDevice {
+			if !d.LANOrTunnel() {
 				continue
 			}
 			var b bytes.Buffer
@@ -468,7 +470,7 @@ func TestDevicesNeverSeeAnIngressOffServer(t *testing.T) {
 
 func TestDevicesCantBeLinked(t *testing.T) {
 	f := newFixture(t, "spec.yaml", []byte(fourServers+"paths:\n  - [a, b]\n"), nil)
-	if _, _, err := Plan(f.spec, f.keys, 1, nil); err == nil || err.Error() != "spec.yaml:16:9: neither a nor b has endpoints, so neither can dial the other" {
+	if _, _, err := Plan(f.spec, f.keys, 1, nil); err == nil || err.Error() != "spec.yaml:18:9: neither a nor b has endpoints, so neither can dial the other" {
 		t.Fatalf("err %v", err)
 	}
 }
@@ -477,10 +479,11 @@ func TestDevicesCantBeLinked(t *testing.T) {
 // without a path to a chain's exit can't be planned.
 func TestDevicesNeedAPathToEveryChainsExit(t *testing.T) {
 	spec := `nodes:
-  - {name: a, kind: device}
-  - {name: b, kind: device}
+  - {name: a}
+  - {name: b}
   - name: s
-    kind: server
+    lan: false
+    tunnel: false
     endpoints: [udp://192.0.2.1:4500]
     ingress: true
     relay: true
@@ -504,10 +507,11 @@ func TestDevicesNeedTheListsOfGeoIPRules(t *testing.T) {
 	spec := `lists:
   - {name: ru, file: ru.geoip}
 nodes:
-  - {name: a, kind: device, lists: [ru]}
-  - {name: b, kind: device}
+  - {name: a, lists: [ru]}
+  - {name: b}
   - name: s
-    kind: server
+    lan: false
+    tunnel: false
     endpoints: [udp://192.0.2.1:4500]
     ingress: true
     egress: true
@@ -524,7 +528,7 @@ chains:
 	if _, _, err := Plan(f.spec, f.keys, 1, nil); err == nil || !strings.Contains(err.Error(), "b: rule geoip:ru -> direct needs the list") {
 		t.Fatalf("err %v", err)
 	}
-	f = newFixture(t, "spec.yaml", []byte(strings.Replace(spec, "{name: b, kind: device}", "{name: b, kind: device, lists: [ru]}", 1)), nil)
+	f = newFixture(t, "spec.yaml", []byte(strings.Replace(spec, "{name: b}", "{name: b, lists: [ru]}", 1)), nil)
 	if _, err := Build(f.spec, f.keys, 1, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -576,15 +580,74 @@ func TestVersions(t *testing.T) {
 	}
 }
 
+// Names go where a member sees them and rules where a tunnel follows them: a seized
+// machine tells no more than it needs.
+func TestTheSwitchesSayWhatANodeLearns(t *testing.T) {
+	const spec = `space: {name: home}
+nodes:
+  - {name: both}
+  - {name: friend, ingress: true}
+  - {name: lan, tunnel: false}
+  - {name: tunnel, lan: false}
+  - {name: neither, lan: false, tunnel: false}
+  - {name: entry, lan: false, tunnel: false, endpoints: ["udp://192.0.2.1:4500"], ingress: true, relay: true}
+  - {name: exit, lan: false, tunnel: false, endpoints: ["udp://192.0.2.2:4500"], egress: true}
+paths:
+  - [both, entry, exit]
+  - [both, entry, friend]
+  - [friend, both]
+  - [friend, entry, exit]
+  - [lan, entry, exit]
+  - [tunnel, entry, exit]
+  - [neither, entry, exit]
+links: [{between: [both, friend], transports: [p2p]}]
+rules: [default -> chain:nl]
+chains: [{name: nl, exit_node: exit}]
+presets: {chain: nl}
+`
+	_, secs, names := newFixture(t, "spec.yaml", []byte(spec), nil).sections(t, 1)
+	for node, want := range map[string]struct {
+		named, rules bool
+		dials        []string
+	}{
+		"both":    {true, true, []string{"entry", "friend"}}, // friend has ingress on
+		"friend":  {true, true, []string{"entry"}},
+		"lan":     {true, false, []string{"entry"}},
+		"tunnel":  {true, true, []string{"entry"}},
+		"neither": {false, false, []string{"entry"}},
+		"entry":   {false, false, []string{"exit"}},
+		"exit":    {false, false, nil},
+	} {
+		s := secs[node]
+		var dials []string
+		for _, l := range s.Links {
+			dials = append(dials, names[l.Peer])
+		}
+		if slices.Sort(dials); !slices.Equal(dials, want.dials) {
+			t.Errorf("%s dials %v, want %v", node, dials, want.dials)
+		}
+		named := func(p netmap.Peer) bool { return p.Name != "" }
+		if (s.SpaceName != "") != want.named || (s.Node.Name != "") != want.named || slices.ContainsFunc(s.Peers, named) != want.named {
+			t.Errorf("%s: the space is %q to it, it is %q itself, its peers are %+v", node, s.SpaceName, s.Node.Name, s.Peers)
+		}
+		if (len(s.Rules) > 0) != want.rules || (len(s.Chains) > 0) != want.rules || (s.Presets.Chain != "") != want.rules {
+			t.Errorf("%s has rules %v, chains %v, presets %+v", node, s.Rules, s.Chains, s.Presets)
+		}
+	}
+	if s := secs["friend"]; len(s.Inbound) != 1 || s.Inbound[0].Transport != "p2p" || !s.Node.AcceptsInbound(s.Inbound[0]) {
+		t.Errorf("friend lets in %+v", s.Inbound)
+	}
+}
+
 // Inspect marks a device's link that a server with ingress off refuses: no
 // map Build makes has one, but a map is read as it is.
 func TestInspectMarksRefusedLinks(t *testing.T) {
 	s := netmap.Section{
 		MinReader: 1,
-		Node:      netmap.NodeSettings{ID: netmap.NodeID{1}, Kind: netmap.NodeServer, AllowEgress: true},
+		Node:      netmap.NodeSettings{ID: netmap.NodeID{1}, Switches: netmap.Switches{Egress: true}},
 		Inbound: []netmap.InboundLink{
-			{Peer: netmap.NodeID{2}, PeerKind: netmap.NodeServer, Transport: "udp", Credential: []byte{1}},
-			{Peer: netmap.NodeID{3}, PeerKind: netmap.NodeDevice, Transport: "udp", Credential: []byte{2}},
+			{Peer: netmap.NodeID{2}, WithoutIngress: true, Transport: "udp", Credential: []byte{1}},
+			{Peer: netmap.NodeID{3}, Transport: "udp", Credential: []byte{2}},
 		},
 	}
 	var b bytes.Buffer
@@ -593,9 +656,9 @@ func TestInspectMarksRefusedLinks(t *testing.T) {
 	}
 	out := b.String()
 	for _, want := range []string{
-		"ingress: off, relay: off, egress: on\nmin reader: 1\n",
-		"0200000000000000, server\n",
-		"0300000000000000, device (refused: ingress off)\n",
+		"ingress: off, relay: off, egress: on, lan: off, tunnel: off\nmin reader: 1\n",
+		"0200000000000000, needs no ingress\n",
+		"0300000000000000 (refused: ingress off)\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in:\n%s", want, out)
@@ -608,13 +671,14 @@ func TestInspectMarksRefusedLinks(t *testing.T) {
 func TestATransportTheBuilderDoesntKnow(t *testing.T) {
 	spec := `nodes:
   - name: s
-    kind: server
+    lan: false
+    tunnel: false
     endpoints:
       - udp://192.0.2.1:4500
       - {transport: pigeon, settings: "loft=${LOFT}"}
       - {transport: dove, address: "192.0.2.2:4600", settings: cote}
     ingress: true
-  - {name: a, kind: device}
+  - {name: a}
 paths:
   - [a, s]
 `
@@ -646,9 +710,9 @@ paths:
 
 // home is behind a home router: nothing dials it but the ways that its ends open.
 const homeSpec = `nodes:
-  - {name: relay, kind: server, endpoints: ["udp://192.0.2.1:4500"], ingress: true, relay: true}
-  - {name: home, kind: server, ingress: true}
-  - {name: a, kind: device}
+  - {name: relay, lan: false, tunnel: false, endpoints: ["udp://192.0.2.1:4500"], ingress: true, relay: true}
+  - {name: home, lan: false, tunnel: false, ingress: true}
+  - {name: a}
 paths:
   - [a, home]
   - [a, relay, home]
@@ -685,7 +749,7 @@ func TestAP2PLink(t *testing.T) {
 	loop := strings.NewReplacer("  - [a, relay, home]\n", "  - [a, relay, home]\n  - [a, home, relay]\n  - [a, relay]\n", "ingress: true}\n  - {name: a", "ingress: true, relay: true}\n  - {name: a").Replace(homeSpec) +
 		"  - {between: [a, relay], transports: [p2p]}\n"
 	// b is behind home, with or without a way there by the relay.
-	behind := strings.NewReplacer("home, kind: server, ingress: true}", "home, kind: server, ingress: true, relay: true}\n  - {name: b, kind: device}",
+	behind := strings.NewReplacer("home, lan: false, tunnel: false, ingress: true}", "home, lan: false, tunnel: false, ingress: true, relay: true}\n  - {name: b}",
 		"  - [a, relay, home]\n", "  - [a, relay, home]\n  - [b, relay, home]\n  - [b, home]\n  - [a, home, b]\n",
 		"links:\n", "links:\n  - {between: [b, home], transports: [p2p]}\n").Replace(homeSpec)
 	newFixture(t, "spec.yaml", []byte(strings.Replace(behind, "links:", "  - [a, relay, b]\nlinks:", 1)), nil).sections(t, 1)
@@ -704,9 +768,9 @@ func TestAP2PLink(t *testing.T) {
 }
 
 const twoDevices = `nodes:
-  - {name: relay, kind: server, endpoints: ["udp://192.0.2.1:4500"], ingress: true, relay: true}
-  - {name: b, kind: device}
-  - {name: a, kind: device}
+  - {name: relay, lan: false, tunnel: false, endpoints: ["udp://192.0.2.1:4500"], ingress: true, relay: true}
+  - {name: b}
+  - {name: a}
 paths:
   - [a, b]
   - [a, relay, b]
@@ -733,7 +797,7 @@ func TestAP2PLinkBetweenDevices(t *testing.T) {
 	if ask, err := linksettings.ParseP2PDial("", dials[0].Credential, dials[0].Settings); err != nil || ask != a.Node.IPv4 {
 		t.Errorf("b asks %v (%v), want a's address in the space", ask, err)
 	}
-	if in := a.Inbound; len(in) != 1 || in[0].Peer != b.Node.ID || in[0].PeerKind != netmap.NodeDevice || !bytes.Equal(in[0].Credential, dials[0].Credential) {
+	if in := a.Inbound; len(in) != 1 || in[0].Peer != b.Node.ID || !in[0].WithoutIngress || !bytes.Equal(in[0].Credential, dials[0].Credential) {
 		t.Errorf("a's inbound %+v", in)
 	}
 	for name, s := range map[string]netmap.Section{"a": a, "b": b, "relay": relay} {
@@ -750,7 +814,7 @@ func TestAP2PLinkBetweenDevices(t *testing.T) {
 	for name, test := range map[string]struct{ spec, want string }{
 		"no way without it": {strings.Replace(twoDevices, "  - [a, relay, b]\n", "", 1), "b and a find a p2p link"},
 		"no link":           {strings.Replace(twoDevices, "links:\n  - {between: [a, b], transports: [p2p]}\n", "", 1), "neither a nor b has endpoints"},
-		"through a device":  {strings.Replace(twoDevices, "  - [a, b]\n", "  - [a, b]\n  - [a, b, relay]\n", 1), "b is a device and can't relay"},
+		"through a device":  {strings.Replace(twoDevices, "  - [a, b]\n", "  - [a, b]\n  - [a, b, relay]\n", 1), "b has relay off, so no path goes through it"},
 	} {
 		if _, err := ParseSpec("spec.yaml", []byte(test.spec), nil); err != nil {
 			if !strings.Contains(err.Error(), test.want) {
@@ -771,14 +835,15 @@ func TestAP2PLinkBetweenDevices(t *testing.T) {
 func TestLinksTakeTheSmallerLinkMTUOfTheirEnds(t *testing.T) {
 	spec := `nodes:
   - name: s
-    kind: server
+    lan: false
+    tunnel: false
     endpoints: [udp://192.0.2.1:4500, reality://192.0.2.1:443]
     reality: {target: 192.0.2.80:443, server_names: [www.example.net]}
     ingress: true
     link_mtu: 1450
-  - {name: a, kind: device, link_mtu: 1400}
-  - {name: b, kind: device, link_mtu: 1500}
-  - {name: c, kind: device}
+  - {name: a, link_mtu: 1400}
+  - {name: b, link_mtu: 1500}
+  - {name: c}
 paths:
   - [a, s]
   - [b, s]
@@ -813,15 +878,17 @@ paths:
 // ends has neither.
 func TestRelayIsExplicit(t *testing.T) {
 	spec := `nodes:
-  - {name: a, kind: device}
-  - {name: b, kind: device}
+  - {name: a}
+  - {name: b}
   - name: s1
-    kind: server
+    lan: false
+    tunnel: false
     endpoints: [udp://192.0.2.1:4500]
     ingress: true
     relay: ${S1_RELAY}
   - name: s2
-    kind: server
+    lan: false
+    tunnel: false
     endpoints: [udp://192.0.2.2:4500]
     ingress: true
     relay: true
@@ -831,7 +898,7 @@ paths:
 `
 	off := map[string]string{"S1_RELAY": "false"}
 	if _, err := ParseSpec("spec.yaml", []byte(spec), func(k string) (string, bool) { v, ok := off[k]; return v, ok }); err == nil ||
-		!strings.Contains(err.Error(), "spec.yaml:15:9: s1 has relay off, so no path goes through it") {
+		!strings.Contains(err.Error(), "spec.yaml:17:9: s1 has relay off, so no path goes through it") {
 		t.Fatalf("a path through s1 with relay off: err %v", err)
 	}
 
@@ -844,16 +911,16 @@ paths:
 		n := r.Section.Node
 		switch name := names[n.ID]; name {
 		case "s1":
-			if !n.AllowRelay || len(r.Section.Routes) == 0 {
-				t.Errorf("s1: relay %v, %d routes; want relay and routes", n.AllowRelay, len(r.Section.Routes))
+			if !n.Relay || len(r.Section.Routes) == 0 {
+				t.Errorf("s1: relay %v, %d routes; want relay and routes", n.Relay, len(r.Section.Routes))
 			}
 		case "s2":
-			if !n.AllowRelay || len(r.Section.Routes) != 0 {
-				t.Errorf("s2: relay %v, %d routes; want relay as written, no routes", n.AllowRelay, len(r.Section.Routes))
+			if !n.Relay || len(r.Section.Routes) != 0 {
+				t.Errorf("s2: relay %v, %d routes; want relay as written, no routes", n.Relay, len(r.Section.Routes))
 			}
 		case "a", "b":
-			if n.AllowRelay {
-				t.Errorf("%s: relay on a device", name)
+			if n.Relay {
+				t.Errorf("%s: relay on a member's node", name)
 			}
 		default:
 			t.Errorf("unknown recipient %v", n.ID)
@@ -863,28 +930,33 @@ paths:
 
 // Two chains with exits of their own, and a third only device b is allowed.
 const chainsSpec = `nodes:
-  - {name: a, kind: device}
-  - {name: b, kind: device, chains: [us]}
+  - {name: a}
+  - {name: b, chains: [us]}
   - name: entry
-    kind: server
+    lan: false
+    tunnel: false
     endpoints: [reality://192.0.2.1:443]
     reality: {target: 192.0.2.80:443, server_names: [www.example.net]}
     ingress: true
     relay: true
   - name: middle
-    kind: server
+    lan: false
+    tunnel: false
     endpoints: [udp://192.0.2.2:4500]
     relay: true
   - name: nl
-    kind: server
+    lan: false
+    tunnel: false
     endpoints: [udp://192.0.2.3:4500]
     egress: true
   - name: de
-    kind: server
+    lan: false
+    tunnel: false
     endpoints: [udp://192.0.2.4:4500]
     egress: true
   - name: us
-    kind: server
+    lan: false
+    tunnel: false
     endpoints: [udp://192.0.2.5:4500]
     egress: true
 paths:
@@ -965,7 +1037,7 @@ func TestTheExitsADeviceOffers(t *testing.T) {
 		"no usual one":       {"exits: [us]", "", nil, []string{"de"}},
 		"tunnel off":         {"tunnel: false, exits: [us]", "chain: nl", nil, nil},
 	} {
-		spec := strings.NewReplacer("{name: a, kind: device}", "{name: a, kind: device, "+c.device+"}", "\n  chain: nl", "\n  "+c.presets).Replace(chainsSpec)
+		spec := strings.NewReplacer("{name: a}", "{name: a, "+c.device+"}", "\n  chain: nl", "\n  "+c.presets).Replace(chainsSpec)
 		_, secs, _ := newFixture(t, "spec.yaml", []byte(spec), nil).sections(t, 1)
 		if a := secs["a"]; !slices.Equal(a.Presets.Exits, c.exits) || !slices.Equal(chainNames(a), c.chains) {
 			t.Errorf("%s: exits %v of chains %v, want %v of %v", name, a.Presets.Exits, chainNames(a), c.exits, c.chains)
@@ -993,9 +1065,9 @@ links:
 	}
 }
 
-// A transport by the egress interface is marked in the map of the server that dials, and
-// only a map that has one needs a newer reader. One that the link has off stays off.
-func TestATransportByTheExitInterface(t *testing.T) {
+// A transport by the egress interface is marked in the map of the node that dials. One
+// that the link has off stays off.
+func TestATransportByTheEgressInterface(t *testing.T) {
 	spec := strings.NewReplacer("relay: true}", "relay: true, link_mtu: 1300}", "address: '192.0.2.2:443'", "address: '192.0.2.2:80'").Replace(twoServers)
 	for order, want := range map[string]string{
 		"transports: [reality, udp], by_egress_interface: [reality]":      "reality true, udp false",
@@ -1009,9 +1081,6 @@ func TestATransportByTheExitInterface(t *testing.T) {
 		}
 		if got := strings.Join(got, ", "); got != want {
 			t.Errorf("%s: %s, want %s", order, got, want)
-		}
-		if newer := sections["a"].MinReader > sections["b"].MinReader; newer != strings.Contains(want, "true") {
-			t.Errorf("%s: a's section needs a newer reader: %v", order, newer)
 		}
 	}
 }

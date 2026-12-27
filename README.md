@@ -18,7 +18,7 @@ The folder is the one the commands below work in: `spec.yaml`, `keys/`, `map.bin
 
 ## On the canvas
 
-- **Network** shows what is connected to what, **Overlay** where traffic goes. Pull a line from a card's square to another card: in Network it links a node to a server, in Overlay it sends a device's traffic out through a server or lets two devices talk.
+- **Network** shows what is connected to what, **Overlay** where traffic goes. Pull a line from a card's square to another card: in Network it links a node to a server, in Overlay it sends a device's traffic out through a server or lets two devices talk. A server is a node that runs closed off, a device is any other.
 - Press a card or a link for its settings and its health. Health is what the thinkpol on this machine knows: its own links, and which map it and the servers it reaches run. Right-click a card to rename or remove it.
 - A new device joins by a join link: send it, compare the join code, press Approve. That puts out a map with only this device added.
 - Everything else waits as a list of changes under **Publish**, with who has to reconnect and who would be cut off. Each line can be taken back. Publish builds the next map and gives it to thinkpol. An earlier map can be restored from the list of maps.

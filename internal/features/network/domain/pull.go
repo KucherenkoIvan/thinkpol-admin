@@ -27,13 +27,13 @@ func Pull(n, live Network, layer Layer, from, to NodeID) (Edit, error) {
 	first, second := n.Ends(pair)
 	a, b := n.Node(first), n.Node(second)
 	switch {
-	case layer == Physical && b.Kind == Device:
+	case layer == Physical && !b.ClosedOff:
 		return nil, Refuse("only to a server")
 	case layer == Physical && n.Link(pair) != nil:
 		return nil, Refuse("already linked")
 	case layer == Physical && a.Invite != nil && n.Linked(first):
 		return nil, Refuse("one link until it joins")
-	case layer == Physical && a.Kind == Device && !b.Ingress:
+	case layer == Physical && !a.ClosedOff && !b.Ingress:
 		return nil, Refuse(b.Name + " lets no devices in")
 	case layer == Physical:
 		link := n.newLink(pair)
@@ -41,11 +41,11 @@ func Pull(n, live Network, layer Layer, from, to NodeID) (Edit, error) {
 			link = *was
 		}
 		return edit(func(n *Network) { n.Links = append(n.Links, link) }), nil
-	case a.Kind == Server:
+	case a.ClosedOff:
 		return nil, Refuse("chains: later")
-	case b.Kind == Server && n.ExitNodeFor(first) == second:
+	case b.ClosedOff && n.ExitNodeFor(first) == second:
 		return nil, Refuse("already goes there")
-	case b.Kind == Server:
+	case b.ClosedOff:
 		return SetExit(first, second), n.letsOut(second)
 	case a.Invite != nil || b.Invite != nil:
 		return nil, Refuse("it hasn't joined")
