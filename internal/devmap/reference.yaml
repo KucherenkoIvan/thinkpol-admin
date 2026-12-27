@@ -194,7 +194,8 @@ paths:
 # straight, in one house inside it, and each sees the other's internet address. They
 # need a path through a relay too, which carries what they say until the way is open
 # and wherever none opens. Neither needs ingress: the one without it dials the one
-# with it, and of two alike the one listed first in nodes. The other must take
+# with it, and of two alike a member's node one that runs closed off, else the one
+# listed first in nodes. The other must take
 # connections on its address in the space, so with Windows' firewall in the way list
 # the Windows machine first, or allow thinkpol.exe there on private networks.
 #

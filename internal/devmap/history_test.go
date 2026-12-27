@@ -51,6 +51,35 @@ func TestWhichLinksReconnect(t *testing.T) {
 	}
 }
 
+// The way on from a spec that this version doesn't read: the next build doesn't read it.
+func TestAPublishedSpecThatIsNotReadTellsHowToGoOn(t *testing.T) {
+	b := newBuilder(t)
+	dir := b.opts.KeysDir
+	if err := keyfile.Write(spaceFiles(dir, dir, b.f.space)...); err != nil {
+		t.Fatal(err)
+	}
+	build(b, day0)
+	path := filepath.Join(dir, SecretsFile)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := strings.Replace(string(data), "nodes:", "gone: 1\\nnodes:", 1)
+	if old == string(data) {
+		t.Fatal("the secrets file has no spec")
+	}
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadPublished(dir, day0); err == nil || !strings.Contains(err.Error(), "tpol-admin map build") {
+		t.Errorf("%v, want how to go on", err)
+	}
+	build(b, day0.Add(day))
+	if _, err := ReadPublished(dir, day0.Add(day)); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestEveryMapIsKept(t *testing.T) {
 	b := newBuilder(t)
 	dir := b.opts.KeysDir

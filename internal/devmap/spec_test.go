@@ -362,3 +362,19 @@ func TestReadLists(t *testing.T) {
 }
 
 func unnamed(r netmap.BlobRef) netmap.BlobRef { r.Name = ""; return r }
+
+func TestWhichNodesRunClosedOff(t *testing.T) {
+	for switches, want := range map[string]bool{
+		"":                                       false,
+		"lan: false":                             false,
+		"lan: false, tunnel: false":              false,
+		"lan: false, tunnel: false, relay: true": true,
+		`lan: false, tunnel: false, listen: ["udp://0.0.0.0:4500"]`:    true,
+		`lan: false, tunnel: false, endpoints: ["udp://192.0.2.1:45"]`: true,
+	} {
+		s, err := ParseSpec("spec.yaml", []byte("nodes:\n  - {name: a, "+switches+"}\n"), nil)
+		if err != nil || s.Nodes[0].RunsClosedOff() != want {
+			t.Errorf("%s: want %v, %v", switches, want, err)
+		}
+	}
+}

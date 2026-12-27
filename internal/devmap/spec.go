@@ -113,7 +113,7 @@ type Node struct {
 // off, only its config.json says. A node with every switch off may be either, and is
 // taken for a member's machine whose member turned LAN and tunnel off.
 func (n Node) RunsClosedOff() bool {
-	return !n.LANOrTunnel() && (n.Ingress || n.Relay || n.Egress || len(n.Endpoints) > 0)
+	return !n.LANOrTunnel() && (n.Ingress || n.Relay || n.Egress || len(n.Listeners) > 0)
 }
 
 // Reality is what a node's reality listeners imitate. Target is the

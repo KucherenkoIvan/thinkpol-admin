@@ -136,7 +136,7 @@ func ReadPublished(keysDir string, now time.Time) (*Published, error) {
 		return nil, err
 	}
 	if p.Spec, err = p.secrets.published.spec(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%s: %w: build a map from the space's file with tpol-admin map build and send it with tpol-admin map send", p.path, err)
 	}
 	p.keys.Nodes = p.secrets.published.Nodes
 	return p, nil

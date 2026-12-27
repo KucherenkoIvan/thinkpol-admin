@@ -65,7 +65,7 @@
 // Relay, egress, endpoints and listen need a node that runs closed off, which one with
 // LAN or tunnel on can't, so the spec is refused. Whether a node with both off does is
 // for its config.json; where the map depends on it, one that the space has a use for
-// (ingress, relay, egress or endpoints) counts as closed off and any other as a member's
+// (ingress, relay, egress or a listener) counts as closed off and any other as a member's
 // machine ([Node.RunsClosedOff]): who sleeps, who picks entry nodes, who dials
 // whom by p2p.
 //
@@ -96,7 +96,8 @@
 //     a relay that doesn't know the end it comes from, and drops it.
 //   - P2P links: p2p in links, dialed by a member's node; either end may be
 //     behind a home router. Without endpoints at either, the one without ingress
-//     dials the one with it, and of two alike the one declared first. It has no endpoint in nodes: the dialer's has the
+//     dials the one with it, and of two alike a member's node one that runs closed
+//     off, else the one declared first. It has no endpoint in nodes: the dialer's has the
 //     other's address in the space instead, where the two ask each other for a way
 //     past the routers. So they need a path to each other that works without it: one more
 //     transport in the link, or a path through other nodes. One without
