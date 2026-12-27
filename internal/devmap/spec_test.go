@@ -47,8 +47,9 @@ func TestSpecErrorsNameTheirLocation(t *testing.T) {
 		{"ipv6 network not a /48", "space:\n  ipv6: fd00::/64\n" + nodes, []string{"spec.yaml:2:9: space ipv6 fd00::/64 is not a /48 inside fd00::/8"}},
 		{"ipv6 network not ULA", "space:\n  ipv6: 2001:db8::/48\n" + nodes, []string{"is not a /48 inside fd00::/8"}},
 		{"fixed ipv4 outside", "space:\n  ipv4: 100.64.0.0/24\nnodes:\n  - name: a\n    kind: device\n    ipv4: 100.64.1.1\n", []string{"spec.yaml:6:11: a: ipv4 100.64.1.1 is not a host address in 100.64.0.0/24"}},
-		{"fixed ipv4 is the network", "nodes:\n  - name: a\n    kind: device\n    ipv4: 100.64.0.0\n", []string{"spec.yaml:4:11: a: ipv4 100.64.0.0 is not a host address"}},
-		{"fixed ipv4 taken", "nodes:\n  - name: a\n    kind: device\n    ipv4: 100.64.0.9\n  - name: b\n    kind: device\n    ipv4: 100.64.0.9\n", []string{"spec.yaml:7:11: b: ipv4 100.64.0.9 is taken by a"}},
+		{"fixed ipv4 is the network", "space: {ipv4: 100.64.0.0/24}\nnodes:\n  - name: a\n    kind: device\n    ipv4: 100.64.0.0\n", []string{"spec.yaml:5:11: a: ipv4 100.64.0.0 is not a host address"}},
+		{"fixed ipv4 taken", "space: {ipv4: 100.64.0.0/24}\nnodes:\n  - name: a\n    kind: device\n    ipv4: 100.64.0.9\n  - name: b\n    kind: device\n    ipv4: 100.64.0.9\n", []string{"spec.yaml:8:11: b: ipv4 100.64.0.9 is taken by a"}},
+		{"fixed ipv4 without network", "nodes:\n  - name: a\n    kind: device\n    ipv4: 100.64.0.9\n", []string{"spec.yaml:4:11: a: a fixed ipv4 needs the space's ipv4 network"}},
 		{"fixed ipv6 without network", "nodes:\n  - name: a\n    kind: device\n    ipv6: fd00::9\n", []string{"spec.yaml:4:11: a: a fixed ipv6 needs the space's ipv6 network"}},
 		{"endpoint host name", "nodes:\n  - name: a\n    kind: server\n    endpoints:\n      - udp://relay.example.com:4500\n", []string{`spec.yaml:5:9: a: endpoint "udp://relay.example.com:4500": "relay.example.com:4500" is not an IP literal`}},
 		{"endpoint without transport", "nodes:\n  - name: a\n    kind: server\n    endpoints: [192.0.2.1:4500]\n", []string{"spec.yaml:4:17: a: endpoint \"192.0.2.1:4500\": write transport://ip:port"}},
@@ -269,23 +270,29 @@ nodes:
 		}
 	}
 
-	full := "space:\n  ipv4: 100.64.7.0/30\nnodes:\n  - {name: a, kind: device}\n  - {name: b, kind: device}\n  - {name: c, kind: device}\n  - {name: d, kind: device}\n"
+	full := "space:\n  ipv4: 100.64.7.0/30\nnodes:\n  - {name: a, kind: device}\n  - {name: b, kind: device}\n  - {name: c, kind: device}\n"
 	f = newFixture(t, "spec.yaml", []byte(full), nil)
-	if _, _, err := Plan(f.spec, f.keys, 1, nil); err == nil || !strings.Contains(err.Error(), "spec.yaml:7:6: d: no address left in 100.64.7.0/30") {
+	if _, _, err := Plan(f.spec, f.keys, 1, nil); err == nil || !strings.Contains(err.Error(), "spec.yaml:6:6: c: no address left in 100.64.7.0/30: name a bigger network") {
 		t.Fatalf("err %v", err)
 	}
 }
 
-// Without space.ipv6 the map uses the space's own random /48.
-func TestIPv6NetworkComesFromTheSpaceKeys(t *testing.T) {
+// Without a network in the spec the map uses the space's own.
+func TestNetworksComeFromTheSpace(t *testing.T) {
 	f := labFixture(t)
 	_, secs, _ := f.sections(t, 1)
 	if got := secs["server-1"].Node.IPv6Network; got != f.space.IPv6Network || !f.space.IPv6Network.Contains(secs["device-a"].Node.IPv6) {
 		t.Fatalf("network %v, want %v", got, f.space.IPv6Network)
 	}
+	if got, want := secs["server-1"].Node.IPv4Network, IPv4Network(f.space.ID); got != want || !want.Contains(secs["device-a"].Node.IPv4) {
+		t.Fatalf("network %v, want %v", got, want)
+	}
 	f = referenceFixture(t)
 	_, secs, _ = f.sections(t, 1)
 	if got := secs["server-1"].Node.IPv6Network; got != netip.MustParsePrefix("fd12:3456:789a::/48") {
+		t.Fatalf("the spec's network is %v", got)
+	}
+	if got := secs["server-1"].Node.IPv4Network; got != netmap.CGNAT {
 		t.Fatalf("the spec's network is %v", got)
 	}
 }

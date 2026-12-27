@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -51,7 +52,7 @@ func TestMapLabWorkflow(t *testing.T) {
 	t.Setenv("SERVER_1_IPV4", "192.0.2.10")
 	t.Setenv("SERVER_1_IPV6", "2001:db8::10")
 
-	mustRunCLI(t, "space", "keygen", "-out", keys)
+	space := mustRunCLI(t, "space", "keygen", "-out", keys)
 	nodeKeys(t, keys, "server-1", "device-a", "device-b")
 	out := mustRunCLI(t, "map", "build", "-keys", keys, "-out", mapFile, "-version", "5", "../../internal/devmap/testdata/m0.yaml")
 	if !strings.Contains(out, "map version 5") || !strings.Contains(out, "3 nodes") {
@@ -69,6 +70,9 @@ func TestMapLabWorkflow(t *testing.T) {
 	} {
 		out := mustRunCLI(t, "map", "inspect", "-keys", keys, "-node-key", filepath.Join(keys, node+".key"), mapFile)
 		section := out[strings.Index(out, "\nsection for "):]
+		if m := regexp.MustCompile(`(?m)^ipv4: \S+ in (\S+)$`).FindStringSubmatch(section); m == nil || !strings.Contains(space, "IPv4 "+m[1]+",") {
+			t.Errorf("%s's IPv4 network %q isn't the one of %q", node, m, space)
+		}
 		for _, w := range want {
 			if !strings.Contains(section, w) {
 				t.Errorf("%s's section lacks %q:\n%s", node, w, section)

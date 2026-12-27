@@ -308,6 +308,9 @@ func (p *planner) resolveNodes() error {
 func (p *planner) assignAddresses() error {
 	s := p.s
 	p.v4, p.v6 = s.IPv4Network, s.IPv6Network
+	if !p.v4.IsValid() {
+		p.v4 = IPv4Network(p.k.Space)
+	}
 	if !p.v6.IsValid() {
 		p.v6 = p.k.IPv6Network
 	}
@@ -779,8 +782,8 @@ func assign(s *Spec, network netip.Prefix, fixed func(Node) netip.Addr, last fun
 		for taken[next] {
 			next = next.Next()
 		}
-		if !network.Contains(next) {
-			return nil, &Error{File: s.File, Pos: n.Pos, Msg: fmt.Sprintf("%s: no address left in %v", n.Name, network)}
+		if !network.Contains(next.Next()) { // the last one is IPv4's broadcast address
+			return nil, &Error{File: s.File, Pos: n.Pos, Msg: fmt.Sprintf("%s: no address left in %v: name a bigger network in the spec, ipv4 under space", n.Name, network)}
 		}
 		out[i] = next
 		taken[next] = true

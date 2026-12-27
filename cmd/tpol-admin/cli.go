@@ -18,7 +18,7 @@ type command struct {
 func commands() []command {
 	return []command{
 		{"serve", "[-socket path] [-no-open] [folder]", "open a space's folder on the canvas, in the browser", runServe},
-		{"space keygen", "[-out dir] [-recovery-out dir]", "make a space's id, IPv6 network, signing and recovery keys", runSpaceKeygen},
+		{"space keygen", "[-out dir] [-recovery-out dir]", "make a space's id, networks, signing and recovery keys", runSpaceKeygen},
 		{"map build", "[-keys dir] [-out file] [-version n] [-force] <spec.yaml>", "build and sign a map from a spec (format: map spec)", runMapBuild},
 		{"map rotate", "[-keys dir] [-out file] [-force] <spec.yaml>", "rebuild the deployed map with new link secrets and a version past it", runMapRotate},
 		{"map send", "[-out file] [-socket path]", "give the built map to the thinkpol on this machine, from where it spreads", runMapSend},

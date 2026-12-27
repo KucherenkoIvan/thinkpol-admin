@@ -89,7 +89,7 @@ func TestAMapThatCutsNodesOff(t *testing.T) {
 		{"a device leaves", cutSpec, []string{"  - {name: b, kind: device}\n", "", "  - [b, s1]\n", ""}, nil, ""},
 		{"the device between two servers leaves", cutSpec, []string{"  - {name: a, kind: device}\n", "", "  - [a, s1]\n", "", "  - [a, s2]\n", "", "  - [a, s1, exit]\n", ""}, []string{"s2", "exit", "phone"}, "a"},
 		{"a device is added first", cutSpec, []string{"nodes:\n", "nodes:\n  - {name: new, kind: device}\n", "paths:\n", "paths:\n  - [new, s1]\n"}, nil, ""},
-		{"a device's address in the space changes", cutSpec, []string{"{name: phone,", "{name: phone, ipv4: 100.64.0.77,"}, []string{"phone"}, "ipv4: 100.64.0.6"},
+		{"a device's address in the space changes", cutSpec, []string{"nodes:\n", "space: {ipv4: 100.64.0.0/10}\nnodes:\n", "{name: phone,", "{name: phone, ipv4: 100.64.0.77,"}, []string{"phone"}, "ipv4: 100.106.230.6"},
 		{"two linked servers swap places", cutSpec + "  - [s1, s2]\n", []string{"{name: s1,", "{name: s2,", s1, s2, "{name: s2,", "{name: s1,", s2, s1}, nil, ""},
 		{"reality: another name", realityOnlySpec, []string{"[www.example.net]", "[www.example.com]"}, []string{"a", "b"}, "s"},
 		{"reality: one more name", realityOnlySpec, []string{"[www.example.net]", "[www.example.net, www.example.com]"}, nil, ""},

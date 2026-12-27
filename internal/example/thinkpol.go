@@ -226,7 +226,7 @@ func (t *Thinkpol) WatchStatus(req *localapiv1.WatchStatusRequest, stream locala
 func (t *Thinkpol) Diagnose(context.Context, *localapiv1.DiagnoseRequest) (*localapiv1.DiagnoseResponse, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	at := netip.PrefixFrom(t.own.Node.IPv4, 10).String()
+	at := netip.PrefixFrom(t.own.Node.IPv4, t.own.Node.IPv4Network.Bits()).String()
 	return &localapiv1.DiagnoseResponse{Diagnostics: &localapiv1.Diagnostics{Tun: &localapiv1.DiagInterface{Name: "tun0", Addresses: []string{at}}}}, nil
 }
 
