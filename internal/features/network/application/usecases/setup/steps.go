@@ -380,14 +380,16 @@ func (c *Commands) narrow(id domain.NodeID, address string, allows domain.Switch
 
 const (
 	mapFile = "/var/lib/thinkpol/space/map.bin"
-	// $1 is the oldest version that will do.
-	runsMapScript = `v=$(/usr/local/bin/thinkpol status 2>/dev/null | sed -n 's/^space:.*map version \([0-9]*\)$/\1/p')
+	// $1 is the oldest version that will do. A member is connected once it connects on
+	// boot, too: that is turned on last.
+	runsMapScript = `if [ "$2" = member ] && [ "$(/usr/local/bin/thinkpol connect-on-boot 2>/dev/null)" != "connect-on-boot: on" ]; then exit; fi
+v=$(/usr/local/bin/thinkpol status 2>/dev/null | sed -n 's/^space:.*map version \([0-9]*\)$/\1/p')
 if [ "${v:-0}" -ge "$1" ]; then echo done; fi`
 	readMapScript = `systemctl reload-or-restart thinkpol.service
 runs() { ` + runsMapScript + `; }
 for _ in $(seq 60); do if [ "$(runs "$1")" = done ]; then break; fi; sleep 1; done
 if [ "$2" = member ]; then
-	out=$({ /usr/local/bin/thinkpol connect-on-boot on && /usr/local/bin/thinkpol connect; } 2>&1) || { printf '%s\n' "$out" >&2; exit 1; }
+	out=$({ /usr/local/bin/thinkpol connect && /usr/local/bin/thinkpol connect-on-boot on; } 2>&1) || { printf '%s\n' "$out" >&2; exit 1; }
 fi`
 )
 
@@ -396,6 +398,10 @@ func (c *Commands) firstMap(m domain.Machine, closedOff bool) step {
 		sealed, version, err := c.files.LastMap()
 		return sealed, strconv.FormatUint(version, 10), err
 	}
+	is := "member"
+	if closedOff {
+		is = "closed-off"
+	}
 	return step{
 		name: "Its map",
 		done: func(ctx context.Context) (bool, error) {
@@ -403,7 +409,7 @@ func (c *Commands) firstMap(m domain.Machine, closedOff bool) step {
 			if err != nil {
 				return false, err
 			}
-			return c.isDone(ctx, m, runsMapScript, v)
+			return c.isDone(ctx, m, runsMapScript, v, is)
 		},
 		do: func(ctx context.Context) error {
 			sealed, v, err := version()
@@ -412,10 +418,6 @@ func (c *Commands) firstMap(m domain.Machine, closedOff bool) step {
 			}
 			if err := c.put(ctx, m, mapFile, "600", sealed); err != nil {
 				return err
-			}
-			is := "member"
-			if closedOff {
-				is = "closed-off"
 			}
 			_, err = c.run(ctx, m, slow, nil, readMapScript, v, is)
 			return err
