@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ecdh"
 	"maps"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -448,6 +449,26 @@ func (b *builder) server() netmap.Section {
 		b.t.Fatal(err)
 	}
 	return sec
+}
+
+// A map from before spaces had a /24 of their own: its spec names no network, its
+// nodes have addresses outside the /24. A link must not give them others.
+func TestALinkNeverMovesTheNodes(t *testing.T) {
+	b := newBuilder(t)
+	b.spec("space: {ipv4: 100.64.0.0/10}\n" + pairSpec)
+	p, _ := b.withPlace(day0.Add(day))
+	p.Spec.IPv4Network = netip.Prefix{}
+	was := b.file()
+	if _, _, err := p.Write(); err == nil || !strings.Contains(err.Error(), "100.64.0.0/10") {
+		t.Errorf("written: %v", err)
+	}
+	if string(b.file()) != string(was) {
+		t.Error("the secrets changed")
+	}
+	p.Spec.IPv4Network = netmap.CGNAT
+	if _, _, err := p.Write(); err != nil {
+		t.Error(err)
+	}
 }
 
 // Until an approved machine has connected it has only its link's secret, so

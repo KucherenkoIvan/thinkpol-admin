@@ -141,7 +141,7 @@ func (m *mapShape) breaks(next *mapShape, path []string) *change {
 	// Nodes ask each other for maps at their IPv4 addresses in the space.
 	for _, id := range []string{path[0], path[len(path)-1]} {
 		if was := m.Nodes[id]; was.IPv4 != next.Nodes[id].IPv4 {
-			return &change{was.Name + "'s address in the space changes", fmt.Sprintf("keep ipv4: %v for it", was.IPv4)}
+			return &change{was.Name + "'s address in the space changes", fmt.Sprintf("keep ipv4: %v for it: the space's ipv4 network has to contain that, as %v does", was.IPv4, netmap.CGNAT)}
 		}
 	}
 	for i := 1; i < len(path); i++ {

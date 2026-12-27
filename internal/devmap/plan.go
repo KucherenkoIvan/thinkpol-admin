@@ -783,7 +783,7 @@ func assign(s *Spec, network netip.Prefix, fixed func(Node) netip.Addr, last fun
 			next = next.Next()
 		}
 		if !network.Contains(next.Next()) { // the last one is IPv4's broadcast address
-			return nil, &Error{File: s.File, Pos: n.Pos, Msg: fmt.Sprintf("%s: no address left in %v: name a bigger network in the spec, ipv4 under space", n.Name, network)}
+			return nil, &Error{File: s.File, Pos: n.Pos, Msg: fmt.Sprintf("%s: no address left in %v: name a bigger network that contains it as the space's ipv4, such as %v", n.Name, network, netmap.CGNAT)}
 		}
 		out[i] = next
 		taken[next] = true
