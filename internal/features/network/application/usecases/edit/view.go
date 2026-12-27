@@ -2,6 +2,7 @@ package edit
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strconv"
 	"time"
@@ -162,13 +163,6 @@ type MapSummary struct {
 	Title   string `json:"title"`
 }
 
-// Pull is what a line pulled to a node would do.
-type Pull struct {
-	To   domain.NodeID `json:"to"`
-	Says string        `json:"says"`
-	Can  bool          `json:"can"`
-}
-
 // Samples are the last hour of one link, the newest last.
 type Samples struct {
 	// Delays are in milliseconds, 0 where nothing came through.
@@ -184,31 +178,44 @@ func millis(t time.Time) int64 {
 
 // drawing has what the parts of a view are made from.
 type drawing struct {
-	*domain.Space
-	state    domain.SpaceSnapshot
-	old, now domain.Network
-	all      domain.Network // the nodes of both
-	health   domain.Health
+	domain.CanvasReadModel
+	comparison
+	health domain.Health
 }
 
-func NewView(s *domain.Space, health domain.Health, now time.Time) View {
-	space := s.Snapshot()
-	d := drawing{Space: s, state: space, old: s.Live(), now: space.Draft, health: health}
-	d.all.Nodes = slices.Concat(d.now.Nodes, gone(d.old.Nodes, d.now.Nodes, func(n domain.Node) domain.NodeID { return n.ID }))
+// current is the draft as the space would have it by now. Somebody else may write
+// the spec at any time, and their text wins.
+func current(m domain.CanvasReadModel, now time.Time) domain.CanvasReadModel {
+	if m.Broken == "" && m.Draft.Source != m.Text {
+		m.CanUndo, m.CanRedo = false, false
+	}
+	if m.Broken == "" || m.Draft.Source == "" {
+		m.Draft = m.Shown.WithWaiting(m.Draft)
+	}
+	if m.Positions = maps.Clone(m.Positions); m.Positions == nil {
+		m.Positions = map[domain.NodeID]domain.Position{}
+	}
+	if m.Draft.Settle(m.Places, m.Positions, now) {
+		m.CanUndo, m.CanRedo = false, false
+	}
+	m.Positions = filled(m.Positions, m.Draft, m.Maps[0].Network)
+	return m
+}
+
+func NewView(m domain.CanvasReadModel, health domain.Health, now time.Time) View {
+	m = current(m, now)
+	last := m.Maps[0]
+	d := drawing{CanvasReadModel: m, comparison: compare(last.Network, m.Draft), health: health}
 	v := View{
-		Name: space.Name, Problem: health.Problem, Version: space.Maps[0].Version, Publishing: s.OnItsWay(health, now), Machines: len(d.old.Nodes),
+		Name: m.Name, Problem: health.Problem, Version: last.Version, Publishing: last.OnItsWay(health, now), Machines: len(d.old.Nodes),
 		Alarms: d.alarms(), Nodes: []NodeView{}, Links: []LinkView{}, Talks: []TalkView{}, Routes: d.routes(),
-		Changes: []Change{}, Reconnect: []string{}, CutOff: []string{}, MovedAway: len(s.MovedAway()) > 0,
-		Unsent: s.Unsent(health, now), CantBuild: s.CantBuild(),
-		Maps: []MapSummary{}, CanUndo: len(space.Past) > 0, CanRedo: len(space.Future) > 0,
+		Changes: d.changes(), Reconnect: []string{}, CutOff: []string{}, MovedAway: len(m.Ahead.CutOff) > 0 && len(d.now.MovedFrom(d.old)) > 0,
+		Unsent: last.Unsent(health, now), CantBuild: cmp.Or(m.Broken, m.Ahead.Problem),
+		Maps: []MapSummary{}, CanUndo: m.CanUndo, CanRedo: m.CanRedo,
 	}
 	v.Exits = d.exits(v.Routes)
-	for _, c := range s.Changes() {
-		change := Change{ID: c.ID, Sign: c.Sign, On: c.On}
-		for _, w := range c.Words {
-			change.Words = append(change.Words, Word(w))
-		}
-		v.Changes = append(v.Changes, change)
+	if m.Ahead.Unseen {
+		v.Changes = append(v.Changes, d.line(domain.Change{What: domain.SpecChange}))
 	}
 	for _, n := range d.old.Nodes {
 		build, known := health.Builds[n.ID]
@@ -216,7 +223,7 @@ func NewView(s *domain.Space, health domain.Health, now time.Time) View {
 			continue
 		}
 		v.Known++
-		if build >= space.Maps[0].First {
+		if build >= last.First {
 			v.UpToDate++
 		}
 		if l, linked := health.Links[domain.Between(health.Self, n.ID)]; !linked || l.Up {
@@ -232,30 +239,31 @@ func NewView(s *domain.Space, health domain.Health, now time.Time) View {
 	for _, p := range slices.Concat(d.now.Talks, gone(d.old.Talks, d.now.Talks, func(p domain.Pair) domain.Pair { return p })) {
 		v.Talks = append(v.Talks, TalkView{ID: p.String(), A: p.A, B: p.B, State: state(slices.Contains(d.old.Talks, p), slices.Contains(d.now.Talks, p), true)})
 	}
-	for _, p := range space.Ahead.Reconnect {
-		v.Reconnect = append(v.Reconnect, d.pairName(p))
+	for _, p := range m.Ahead.Reconnect {
+		v.Reconnect = append(v.Reconnect, d.names(p, " – "))
 	}
-	for _, c := range space.Ahead.CutOff {
+	for _, c := range m.Ahead.CutOff {
 		v.CutOff = append(v.CutOff, d.name(c.ID))
 	}
-	for _, m := range space.Maps {
-		v.Maps = append(v.Maps, MapSummary{Version: m.Version, At: time.Unix(int64(m.First), 0).UnixMilli(), Title: m.Title}) //nolint:gosec // a Unix time
+	for i, m := range m.Maps {
+		says := "the first kept"
+		if i+1 < len(d.Maps) {
+			says = title(d.Maps[i+1].Network, m.Network)
+		}
+		v.Maps = append(v.Maps, MapSummary{Version: m.Version, At: time.Unix(int64(m.First), 0).UnixMilli(), Title: says}) //nolint:gosec // a Unix time
 	}
 	return v
 }
 
-// gone are the old ones that aren't there now.
-func gone[T any, K comparable](old, now []T, key func(T) K) []T {
-	return slices.DeleteFunc(slices.Clone(old), func(o T) bool {
-		return slices.ContainsFunc(now, func(n T) bool { return key(n) == key(o) })
-	})
-}
-
-func (d drawing) name(id domain.NodeID) string { return d.all.Node(id).Name }
-
-func (d drawing) pairName(p domain.Pair) string {
-	a, b := d.all.Ends(p)
-	return d.name(a) + " – " + d.name(b)
+// number is the map that a machine with a builder's version runs, 0 for one the app
+// doesn't have.
+func (d drawing) number(build uint64) int {
+	for _, m := range d.Maps {
+		if m.First <= build && build <= m.Last {
+			return m.Version
+		}
+	}
+	return 0
 }
 
 func (d drawing) down(p domain.Pair) bool {
@@ -273,7 +281,7 @@ func (d drawing) alarms() []Alarm {
 		if device, _ := d.all.Ends(l.Pair); d.old.Node(device).Kind == domain.Device {
 			affects = append(affects, d.name(device)+" "+d.wayAround(device))
 		}
-		alarms = append(alarms, Alarm{On: l.String(), Name: d.pairName(l.Pair), Since: millis(d.health.Links[l.Pair].Since), Affects: affects})
+		alarms = append(alarms, Alarm{On: l.String(), Name: d.names(l.Pair, " – "), Since: millis(d.health.Links[l.Pair].Since), Affects: affects})
 	}
 	return alarms
 }
@@ -290,13 +298,13 @@ func (d drawing) wayAround(device domain.NodeID) string {
 func (d drawing) node(n domain.Node) NodeView {
 	was, now := d.old.Node(n.ID), d.now.Node(n.ID)
 	v := NodeView{
-		ID: n.ID, Name: n.Name, Kind: n.Kind, Icon: n.Icon, X: d.state.Positions[n.ID].X, Y: d.state.Positions[n.ID].Y,
-		State: state(was != nil, now != nil, true), Has: d.Number(d.health.Builds[n.ID]),
+		ID: n.ID, Name: n.Name, Kind: n.Kind, Icon: n.Icon, X: d.Positions[n.ID].X, Y: d.Positions[n.ID].Y,
+		State: state(was != nil, now != nil, true), Has: d.number(d.health.Builds[n.ID]),
 		Hostname: n.Name, Settings: []Setting{}, Exit: d.now.ExitFor(n.ID), Waiting: n.Invite != nil,
 	}
-	v.UpToDate = v.Has == d.state.Maps[0].Version
-	if d.state.Name != "" {
-		v.Hostname += "." + d.state.Name + ".tpol.internal"
+	v.UpToDate = v.Has == d.Maps[0].Version
+	if d.Name != "" {
+		v.Hostname += "." + d.Name + ".tpol.internal"
 	}
 	if n.IPv4.IsValid() {
 		v.IPv4 = n.IPv4.String()
@@ -329,8 +337,8 @@ func (d drawing) node(n domain.Node) NodeView {
 		}
 	}
 	v.Network, v.Overlay = d.says(n, v)
-	if i := slices.IndexFunc(d.state.Ahead.CutOff, func(c domain.CutOff) bool { return c.ID == n.ID }); i >= 0 && now != nil {
-		v.CutOff, v.Network, v.Overlay = true, d.state.Ahead.CutOff[i].Reason, d.state.Ahead.CutOff[i].Reason
+	if i := slices.IndexFunc(d.Ahead.CutOff, func(c domain.CutOff) bool { return c.ID == n.ID }); i >= 0 && now != nil {
+		v.CutOff, v.Network, v.Overlay = true, d.Ahead.CutOff[i].Reason, d.Ahead.CutOff[i].Reason
 	}
 	return v
 }

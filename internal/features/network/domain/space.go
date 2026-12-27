@@ -1,7 +1,6 @@
 package domain
 
 import (
-	"fmt"
 	"maps"
 	"reflect"
 	"slices"
@@ -54,7 +53,6 @@ type Map struct {
 	// First and Last are the builder's versions that say the same, as a map with
 	// only a link's place in it does.
 	First, Last uint64
-	Title       string
 	Network     Network
 }
 
@@ -87,14 +85,15 @@ func RestoreSpace(state SpaceSnapshot, now time.Time) *Space {
 		s.state.Past, s.state.Future = nil, nil
 	}
 	if state.Broken == "" || source == "" {
-		s.state.Draft = state.Shown.Clone()
-		s.state.Draft.keepWaiting(state.Draft)
+		s.state.Draft = state.Shown.WithWaiting(state.Draft)
 	}
 	s.state.Positions = maps.Clone(state.Positions)
 	if s.state.Positions == nil {
 		s.state.Positions = map[NodeID]Position{}
 	}
-	s.settle(now)
+	if s.state.Draft.Settle(state.Places, s.state.Positions, now) {
+		s.state.Past, s.state.Future = nil, nil // they don't have the device
+	}
 	return s
 }
 
@@ -136,10 +135,10 @@ type Action func(*Space) error
 
 func (s *Space) Live() Network { return s.state.Maps[0].Network }
 
-func (s *Space) Changes() []Change {
-	all := changes(s.Live(), s.state.Draft)
+func (s *Space) changes() []Change {
+	all := Changes(s.Live(), s.state.Draft)
 	if s.state.Ahead.Unseen {
-		all = append(all, Change{ID: "spec:", Sign: "·", Words: words("spec.yaml", "other settings"), takeBack: func(n *Network) error {
+		all = append(all, Change{What: SpecChange, takeBack: func(n *Network) error {
 			if s.state.Ahead.Seen == "" {
 				return Refuse("take it back in the file")
 			}
@@ -148,22 +147,6 @@ func (s *Space) Changes() []Change {
 		}})
 	}
 	return all
-}
-
-// Title says what a map changed.
-func Title(was, now Network) string {
-	changes := changes(was, now)
-	if len(changes) == 0 {
-		return "other settings"
-	}
-	title := changes[0].text()
-	if changes[0].Sign == "−" {
-		title = "− " + title
-	}
-	if len(changes) > 1 {
-		title += fmt.Sprintf(" and %d more", len(changes)-1)
-	}
-	return title
 }
 
 // Edit makes the next draft; the one before is what Undo goes back to.
@@ -213,7 +196,7 @@ func (s *Space) step(from, to *[]Network) error {
 
 // TakeBack undoes one line of the list of changes.
 func (s *Space) TakeBack(change string) error {
-	c := find(s.Changes(), func(c Change) bool { return c.ID == change })
+	c := find(s.changes(), func(c Change) bool { return c.ID() == change })
 	if c == nil {
 		return &NotFoundError{}
 	}
@@ -235,17 +218,5 @@ func (s *Space) Restore(version int) error {
 
 // goBack leaves the devices that wait to join: they are in no map.
 func (s *Space) goBack(to Network) Edit {
-	return edit(func(n *Network) {
-		*n = to.Clone()
-		n.keepWaiting(s.state.Draft)
-	})
-}
-
-// keepWaiting takes over the devices that wait to join.
-func (n *Network) keepWaiting(from Network) {
-	for _, o := range from.Nodes {
-		if o.Invite != nil && n.Node(o.ID) == nil {
-			n.copyNode(from, o.ID)
-		}
-	}
+	return edit(func(n *Network) { *n = to.WithWaiting(s.state.Draft) })
 }

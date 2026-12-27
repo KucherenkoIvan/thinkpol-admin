@@ -1,6 +1,7 @@
 package edit
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
@@ -33,21 +34,18 @@ func Add(at *domain.Position, added *domain.NodeID) domain.Action {
 	}
 }
 
-// FillPositions gives every node a position that has none yet.
-func FillPositions(s *domain.Space) {
-	state := s.Snapshot()
-	positions, before := state.Positions, len(state.Positions)
-	if before == 0 {
-		positions = arranged(state.Draft.Nodes)
+// filled gives every node a position that has none yet.
+func filled(positions map[domain.NodeID]domain.Position, draft, live domain.Network) map[domain.NodeID]domain.Position {
+	positions = maps.Clone(positions)
+	if len(positions) == 0 {
+		positions = arranged(draft.Nodes)
 	}
-	for _, n := range slices.Concat(state.Draft.Nodes, s.Live().Nodes) {
+	for _, n := range slices.Concat(draft.Nodes, live.Nodes) {
 		if _, ok := positions[n.ID]; !ok {
-			positions[n.ID] = free(positions, state.Draft.Nodes, n.Kind)
+			positions[n.ID] = free(positions, draft.Nodes, n.Kind)
 		}
 	}
-	if len(positions) > before {
-		s.Arrange(positions)
-	}
+	return positions
 }
 
 func free(positions map[domain.NodeID]domain.Position, nodes []domain.Node, kind domain.Kind) domain.Position {
