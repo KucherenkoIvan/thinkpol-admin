@@ -232,7 +232,7 @@ func (s Space) Approve(ctx context.Context, now time.Time, name, code string, a 
 	case err != nil:
 		return Approval{}, devmap.Refuse("the join request can't be read (%w): decline it", err)
 	case strings.Join(strings.Fields(code), "") != strings.ReplaceAll(codeOf(p, *pl, r), " ", ""):
-		return Approval{}, devmap.Refuse("the machine that used %s's join link shows another join code than %s: if that is what you were told, somebody else used the link, so decline it", name, code)
+		return Approval{}, devmap.Refuse("the machine that used %s's join link shows another join code than %s: if that is what you were told, somebody else used the join link, so decline it", name, code)
 	}
 	d := devmap.Device{Name: name, Server: server, LAN: r.LAN, Tunnel: r.Tunnel, Exit: a.Exit}
 	if a.Name != "" {

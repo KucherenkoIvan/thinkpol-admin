@@ -214,7 +214,7 @@ func placeOf(t *testing.T, v edit.View, id domain.NodeID) domain.Position {
 	return domain.Position{}
 }
 
-func TestOnlyTheOwnersBrowserGetsIn(t *testing.T) {
+func TestOnlyTheAdminsBrowserGetsIn(t *testing.T) {
 	h := newHome(t)
 	link, _ := start(t, h.cfg)
 	stranger := newStranger(t, link)
@@ -241,48 +241,48 @@ func TestOnlyTheOwnersBrowserGetsIn(t *testing.T) {
 		}
 	}
 
-	owner := open(t, link) // the refused ones didn't use it up
+	admin := open(t, link) // the refused ones didn't use it up
 	if code := stranger.do("GET", link.RequestURI(), "", nil).StatusCode; code != http.StatusUnauthorized {
 		t.Errorf("a used token: %d", code)
 	}
 
 	move := h.say(`{"do":"move","on":"<laptop>","place":{"x":1,"y":2}}`)
-	api := "/api/view?key=" + owner.key
-	post := "/api/actions?key=" + owner.key
+	api := "/api/view?key=" + admin.key
+	post := "/api/actions?key=" + admin.key
 	routes := []struct{ method, path string }{
 		{"GET", "/"}, {"GET", "/index.html"}, {"GET", "/nowhere"}, {"GET", api}, {"GET", "/api/view/"}, {"POST", post}, {"POST", "/open"},
-		{"GET", "/api/pulls/network/laptop?key=" + owner.key}, {"GET", "/api/samples/laptop~relay?key=" + owner.key},
+		{"GET", "/api/pulls/network/laptop?key=" + admin.key}, {"GET", "/api/samples/laptop~relay?key=" + admin.key},
 	}
 	for _, r := range routes {
 		if code := stranger.do(r.method, r.path, move, nil).StatusCode; code != http.StatusUnauthorized {
 			t.Errorf("%s %s without a cookie: %d", r.method, r.path, code)
 		}
 		for name, change := range foreign {
-			if code := owner.do(r.method, r.path, move, change).StatusCode; code != http.StatusForbidden {
+			if code := admin.do(r.method, r.path, move, change).StatusCode; code != http.StatusForbidden {
 				t.Errorf("%s %s with the session and %s: %d", r.method, r.path, name, code)
 			}
 		}
 	}
 
 	for _, r := range []struct{ method, path string }{{"GET", "/api/view"}, {"POST", "/api/actions?key=guess"}} {
-		if code := owner.do(r.method, r.path, move, nil).StatusCode; code != http.StatusUnauthorized {
+		if code := admin.do(r.method, r.path, move, nil).StatusCode; code != http.StatusUnauthorized {
 			t.Errorf("%s %s with the cookie but not the key: %d", r.method, r.path, code)
 		}
 	}
-	if v := owner.tab()(); placeOf(t, v, h.ids["laptop"]) == (domain.Position{X: 1, Y: 2}) || v.NodeCount != 5 {
+	if v := admin.tab()(); placeOf(t, v, h.ids["laptop"]) == (domain.Position{X: 1, Y: 2}) || v.NodeCount != 5 {
 		t.Error("a refused request changed something")
 	}
-	sameOrigin := func(r *http.Request) { r.Header.Set("Origin", owner.origin) }
-	if code := owner.do("POST", post, move, sameOrigin).StatusCode; code != http.StatusOK {
+	sameOrigin := func(r *http.Request) { r.Header.Set("Origin", admin.origin) }
+	if code := admin.do("POST", post, move, sameOrigin).StatusCode; code != http.StatusOK {
 		t.Errorf("the owner's own request: %d", code)
 	}
 }
 
 func TestTheSessionGetsThePage(t *testing.T) {
 	link, _ := start(t, newHome(t).cfg)
-	owner := open(t, link)
-	checkHeaders(t, owner.opened)
-	resp := owner.do("GET", "/", "", nil)
+	admin := open(t, link)
+	checkHeaders(t, admin.opened)
+	resp := admin.do("GET", "/", "", nil)
 	checkHeaders(t, resp)
 	body, _ := io.ReadAll(resp.Body)
 	page, err := ui.Dist.ReadFile("dist/index.html")

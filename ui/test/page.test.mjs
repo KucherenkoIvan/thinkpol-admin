@@ -40,7 +40,7 @@ const scenario = (name, steps) =>
     }
     try {
       await open()
-      await steps(owner(page, app), async () => {
+      await steps(admin(page, app), async () => {
         app.say('restart')
         await open()
       })
@@ -51,7 +51,7 @@ const scenario = (name, steps) =>
     }
   })
 
-function owner(page, app) {
+function admin(page, app) {
   const card = (name) => page.locator(`[data-name="${name}"]`)
   const button = (name) => page.getByRole('button', { name, exact: true })
   const panel = page.locator('.panel')
@@ -150,7 +150,7 @@ describe('the page', { concurrency: 3 }, () => {
     await o.window('tablet').getByText('works once').waitFor()
     await o.asks('tablet')
     await o.button('Decline').click()
-    await o.button('New link').click()
+    await o.button('New invite').click()
     await o.window('tablet').getByText('works once').waitFor()
     await o.asks('tablet')
 

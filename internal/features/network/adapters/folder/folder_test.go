@@ -25,14 +25,14 @@ import (
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/shared/infra/storage"
 )
 
-type owner struct {
+type admin struct {
 	t   *testing.T
 	dir string
 	db  *kernelsqlite.Client
 	*Folder
 }
 
-func newOwner(t *testing.T, spec string) *owner {
+func newAdmin(t *testing.T, spec string) *admin {
 	t.Helper()
 	dir := t.TempDir()
 	if err := example.New(dir, spec); err != nil {
@@ -47,10 +47,10 @@ func newOwner(t *testing.T, spec string) *owner {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &owner{t, dir, db, f}
+	return &admin{t, dir, db, f}
 }
 
-func (o *owner) get() *domain.Space {
+func (o *admin) get() *domain.Space {
 	o.t.Helper()
 	s, err := o.Get(context.Background(), ddd.NoTransaction)
 	if err != nil {
@@ -59,7 +59,7 @@ func (o *owner) get() *domain.Space {
 	return s
 }
 
-func (o *owner) try(act domain.Action) error {
+func (o *admin) try(act domain.Action) error {
 	o.t.Helper()
 	s := o.get()
 	if err := act(s); err != nil {
@@ -68,7 +68,7 @@ func (o *owner) try(act domain.Action) error {
 	return o.Save(context.Background(), ddd.NoTransaction, s)
 }
 
-func (o *owner) do(acts ...domain.Action) {
+func (o *admin) do(acts ...domain.Action) {
 	o.t.Helper()
 	for i, act := range acts {
 		if err := o.try(act); err != nil {
@@ -85,9 +85,9 @@ func reason(err error) string {
 	return fmt.Sprint(err)
 }
 
-func (o *owner) text() string { return o.file("spec.yaml") }
+func (o *admin) text() string { return o.file("spec.yaml") }
 
-func (o *owner) file(name string) string {
+func (o *admin) file(name string) string {
 	o.t.Helper()
 	b, err := os.ReadFile(filepath.Join(o.dir, name))
 	if err != nil {
@@ -96,14 +96,14 @@ func (o *owner) file(name string) string {
 	return string(b)
 }
 
-func (o *owner) write(text string) {
+func (o *admin) write(text string) {
 	o.t.Helper()
 	if err := os.WriteFile(filepath.Join(o.dir, "spec.yaml"), []byte(text), 0o600); err != nil {
 		o.t.Fatal(err)
 	}
 }
 
-func (o *owner) id(name string) domain.NodeID {
+func (o *admin) id(name string) domain.NodeID {
 	o.t.Helper()
 	for _, n := range o.view().Nodes {
 		if n.Name == name {
@@ -115,7 +115,7 @@ func (o *owner) id(name string) domain.NodeID {
 }
 
 // view is what the page shows.
-func (o *owner) view() edit.View {
+func (o *admin) view() edit.View {
 	o.t.Helper()
 	m, err := o.Canvas(o.t.Context(), ddd.NoTransaction)
 	if err != nil {
@@ -131,7 +131,7 @@ func (o *owner) view() edit.View {
 	return v
 }
 
-func (o *owner) node(id domain.NodeID) edit.NodeView {
+func (o *admin) node(id domain.NodeID) edit.NodeView {
 	o.t.Helper()
 	v := o.view()
 	i := slices.IndexFunc(v.Nodes, func(n edit.NodeView) bool { return n.ID == id })
@@ -142,17 +142,17 @@ func (o *owner) node(id domain.NodeID) edit.NodeView {
 }
 
 // unseen says that the draft has more than the canvas shows.
-func (o *owner) unseen() bool { return slices.Contains(o.lines(), "· spec.yaml other settings") }
+func (o *admin) unseen() bool { return slices.Contains(o.lines(), "· spec.yaml other settings") }
 
 // wantBuildable fails when no map can be made of the draft, or it has more than the canvas shows.
-func (o *owner) wantBuildable(what string) {
+func (o *admin) wantBuildable(what string) {
 	o.t.Helper()
 	if v := o.view(); v.CantBuild != "" || o.unseen() {
 		o.t.Errorf("%s: %q, %q\n%s", what, v.CantBuild, o.lines(), o.text())
 	}
 }
 
-func (o *owner) lines() []string {
+func (o *admin) lines() []string {
 	o.t.Helper()
 	all := []string{}
 	for _, c := range o.view().Changes {
@@ -165,7 +165,7 @@ func (o *owner) lines() []string {
 	return all
 }
 
-func (o *owner) wantLines(want ...string) {
+func (o *admin) wantLines(want ...string) {
 	o.t.Helper()
 	if got := o.lines(); !slices.Equal(got, want) {
 		o.t.Errorf("changes\n got %q\nwant %q\n%s", got, want, o.text())
@@ -173,7 +173,7 @@ func (o *owner) wantLines(want ...string) {
 }
 
 func TestTheFolderIsWhatTheCanvasShows(t *testing.T) {
-	o := newOwner(t, example.Spec)
+	o := newAdmin(t, example.Spec)
 	v := o.view()
 	o.wantLines()
 	if v.CantBuild != "" || len(v.CutOff)+len(v.Reconnect) > 0 || v.Name != "example" || len(v.Maps) != 1 {
@@ -189,7 +189,7 @@ func TestTheFolderIsWhatTheCanvasShows(t *testing.T) {
 
 func TestAnEditChangesItsLinesOnly(t *testing.T) {
 	type swap = [2]string
-	o := newOwner(t, example.Spec)
+	o := newAdmin(t, example.Spec)
 	laptop, nas, home, relay := o.id("laptop"), o.id("nas"), o.id("relay-home"), o.id("relay")
 	for name, test := range map[string]struct {
 		edit domain.Edit
@@ -246,7 +246,7 @@ paths:
   - [laptop, relay]
   - [nas, relay-home]
 `
-	o := newOwner(t, spec)
+	o := newAdmin(t, spec)
 	o.wantLines()
 	o.do(domain.Do(domain.SetAddress(o.id("relay"), "203.0.113.1")))
 	moved := strings.Replace(spec, "198.51.100.7", "203.0.113.1", 1)
@@ -265,7 +265,7 @@ func TestEditsKeepAP2PLink(t *testing.T) {
 	spec := strings.NewReplacer("rules:\n", fmt.Sprintf(link, "p2p, reality, udp")+"  - {between: [laptop, desktop], transports: [p2p]}\nrules:\n",
 		"  - [laptop, relay-home, desktop]\n", "  - [laptop, desktop]\n  - [laptop, relay-home, desktop]\n",
 		"{name: example}", "{name: example, stun: [\"198.51.100.9:3478\"], nostr: [\"wss://198.51.100.9\"]}").Replace(example.Spec)
-	o := newOwner(t, spec)
+	o := newAdmin(t, spec)
 	o.wantLines()
 	o.write(strings.Replace(spec, `stun: ["198.51.100.9:3478"]`, "stun: off", 1))
 	if v := o.view(); !o.unseen() || v.CantBuild != "" {
@@ -297,7 +297,7 @@ var picks = strings.NewReplacer(
 // What the canvas doesn't show of them stays through its edits, until it goes with
 // what it names.
 func TestEditsKeepWhatAMemberMayPick(t *testing.T) {
-	o := newOwner(t, picks)
+	o := newAdmin(t, picks)
 	laptop, desktop, nas, home, relay := o.id("laptop"), o.id("desktop"), o.id("nas"), o.id("relay-home"), o.id("relay")
 	kept := func(what string, want ...string) {
 		t.Helper()
@@ -346,7 +346,7 @@ func TestEditsKeepWhatAMemberMayPick(t *testing.T) {
 }
 
 func TestARuleOfAnotherKind(t *testing.T) {
-	o := newOwner(t, kinds)
+	o := newAdmin(t, kinds)
 	home, relay := o.id("relay-home"), o.id("relay")
 	sites := map[domain.NodeID][]string{}
 	for _, e := range o.view().ExitNodes {
@@ -376,7 +376,7 @@ func TestARuleOfAnotherKind(t *testing.T) {
 }
 
 func TestALinkStaysInTheMapWithoutItsExit(t *testing.T) {
-	o := newOwner(t, sparse)
+	o := newAdmin(t, sparse)
 	nas, desktop, home, relay := o.id("nas"), o.id("desktop"), o.id("relay-home"), o.id("relay")
 	o.do(domain.Do(domain.SetExit(nas, relay)))
 	moved := strings.Replace(sparse, "{name: nas, kind: device}", "{name: nas, kind: device, exit: far, chains: [home]}", 1)
@@ -419,7 +419,7 @@ func TestALinkStaysInTheMapWithoutItsExit(t *testing.T) {
 func TestADeviceWhoseExitGoesTakesTheSpaces(t *testing.T) {
 	spec := strings.Replace(example.Spec, "{name: nas, kind: device}", "{name: nas, kind: device, exit: far}", 1)
 	spec = strings.Replace(spec, "  - [nas, relay-home]\n", "", 1)
-	o := newOwner(t, spec)
+	o := newAdmin(t, spec)
 	nas, home, relay := o.id("nas"), o.id("relay-home"), o.id("relay")
 	exit := func() domain.NodeID { return o.node(nas).ExitNode }
 	o.do(domain.Do(domain.Remove(relay)))
@@ -441,7 +441,7 @@ func TestADeviceWhoseExitGoesTakesTheSpaces(t *testing.T) {
 func TestAnEarlierMapBringsItsVariables(t *testing.T) {
 	spec := strings.ReplaceAll(example.Spec, "198.51.100.7", "${RELAY}")
 	t.Setenv("RELAY", "198.51.100.7")
-	o := newOwner(t, spec)
+	o := newAdmin(t, spec)
 	if err := os.Unsetenv("RELAY"); err != nil { // the app was started without it
 		t.Fatal(err)
 	}
@@ -468,7 +468,7 @@ func TestRandomEdits(t *testing.T) {
 			t.Parallel()
 			r := rand.New(rand.NewPCG(seed, 7))
 			spec := []string{example.Spec, sparse, kinds, picks}[seed%4]
-			o := newOwner(t, spec)
+			o := newAdmin(t, spec)
 			texts, done := []string{o.text()}, 0
 			for range 40 {
 				v := o.view()
@@ -565,7 +565,7 @@ type nobody struct{}
 func (nobody) Publish(context.Context, ddd.Transaction, ...ddd.DomainEvent) error { return nil }
 
 func TestAHandEditWins(t *testing.T) {
-	o := newOwner(t, example.Spec)
+	o := newAdmin(t, example.Spec)
 	nas := o.id("nas")
 	o.do(domain.Do(domain.Rename(nas, "attic")))
 	s := o.get()
@@ -609,7 +609,7 @@ func TestAHandEditWins(t *testing.T) {
 }
 
 func TestABrokenSpec(t *testing.T) {
-	o := newOwner(t, example.Spec)
+	o := newAdmin(t, example.Spec)
 	nas := o.id("nas")
 	o.do(domain.Do(domain.Rename(nas, "attic")))
 	good := o.text()
@@ -639,7 +639,7 @@ func TestABrokenSpec(t *testing.T) {
 }
 
 func TestARenameMovesThePublicFileOnly(t *testing.T) {
-	o := newOwner(t, example.Spec)
+	o := newAdmin(t, example.Spec)
 	nas, key, public := o.id("nas"), o.file("keys/nas.key"), o.file("keys/nas.pub")
 	o.do(domain.Do(domain.Rename(nas, "attic")))
 	if _, err := os.Stat(filepath.Join(o.dir, "keys/nas.pub")); err == nil || o.file("keys/nas.key") != key || o.id("attic") != nas {

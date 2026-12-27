@@ -220,7 +220,7 @@ function Invite({ node, linked }: { node: NodeView; linked: boolean }) {
         <div className="row">
           <span>Invite expired</span>
           <button className="button main" onClick={() => act({ do: 'new-invite', on: node.id })}>
-            New link
+            New invite
           </button>
         </div>
       </Section>

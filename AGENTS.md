@@ -4,7 +4,7 @@ A single-binary web app on [go-kernel](https://github.com/KucherenkoIvan/go-kern
 
 ## Hard rules
 
-1. **Nothing but the owner's browser session gets in.** Routes go after `RequireCookie` in `cmd/tpol-admin/main.go`, API routes into the group with `RequireKey`. A new way in needs a case in `TestOnlyTheOwnersBrowserGetsIn`. GET handlers change nothing.
+1. **Nothing but the admin's browser session gets in.** Routes go after `RequireCookie` in `cmd/tpol-admin/main.go`, API routes into the group with `RequireKey`. A new way in needs a case in `TestOnlyTheAdminsBrowserGetsIn`. GET handlers change nothing.
 2. **The page loads nothing from outside.** Don't loosen the Content-Security-Policy.
 3. **Layer discipline** (lint-enforced where possible):
    - `domain/` imports only the stdlib and `go-kernel/ddd`. `Space` keeps its state to itself: `RestoreSpace` and `Snapshot` are for its repository and the commands.
