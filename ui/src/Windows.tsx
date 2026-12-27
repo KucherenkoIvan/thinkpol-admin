@@ -62,7 +62,7 @@ function Frame({ window: { key, kind, on, tab }, view, desk: { layer }, places, 
   }, [flow, key, on, places, taken])
 
   // One that grows stays in the room.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = frame.current!
     const grown = new ResizeObserver(() => {
       const lowest = Math.max(0, element.parentElement!.clientHeight - element.offsetHeight)

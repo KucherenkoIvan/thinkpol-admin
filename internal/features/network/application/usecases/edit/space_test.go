@@ -178,6 +178,8 @@ func TestEveryChangeIsListedAndCanBeTakenBack(t *testing.T) {
 		{[]Action{Do(AddSite("relay", " Example.NET "))}, []string{"· example.com, example.org, example.net through relay"}},
 		{[]Action{Do(AddSite("relay-home", "example.net"))}, []string{"· example.net through relay-home"}},
 		{[]Action{Do(RemoveSite("relay", "example.com")), Do(RemoveSite("relay", "example.org"))}, []string{"· no sites through relay"}},
+		{[]Action{Do(RemoveSite("relay", "example.com")), Do(RemoveSite("relay", "example.org")), Do(SwitchOff("relay", "egress"))},
+			[]string{"− relay egress", "· no sites through relay"}},
 		{[]Action{Do(Remove("nas"))}, []string{"− nas"}},
 		{[]Action{Do(Remove("relay"))}, []string{"− relay", "· no sites through relay"}},
 		{[]Action{Do(Remove("relay-home"))}, []string{"− relay-home", "− laptop internet through relay-home",

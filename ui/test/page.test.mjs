@@ -87,6 +87,13 @@ function admin(page, app) {
       const code = (await app.next()).replace('join code ', '')
       await card(name).getByText(code, { exact: true }).waitFor()
     },
+    addNode: async (address) => {
+      await button('Node').click()
+      const window = page.getByRole('dialog')
+      await window.getByLabel('SSH address').fill(address)
+      await window.getByRole('button', { name: 'Connect' }).click()
+      return window
+    },
     undo: () => page.keyboard.press('Meta+z'),
     redo: () => page.keyboard.press('Meta+Shift+z'),
     addDevice: async (name) => {
@@ -111,6 +118,54 @@ test('a link runs behind no other card, however far down its device is', () => {
 })
 
 describe('the page', { concurrency: 3 }, () => {
+  scenario('a machine is set up over SSH, cut off half way, and goes on', async (o) => {
+    let window = await o.addNode('root@no-key-there')
+    await window.getByText('ssh-copy-id root@no-key-there').waitFor()
+    await o.card('no-key-there').getByText('no key there').waitFor()
+    await o.button('Cancel').click()
+    await o.gone(o.card('no-key-there'))
+
+    window = await o.addNode('root@never-seen')
+    await window.getByText('SHA256:').waitFor()
+    await o.button('Accept').click()
+    await window.getByText('Debian 13').waitFor()
+    await o.button('Cancel').click()
+    await o.gone(window)
+
+    window = await o.addNode('root@with-a-site')
+    await window.getByRole('switch', { name: 'Ingress' }).click()
+    await window.getByText('nginx').waitFor()
+    const setUp = window.getByRole('button', { name: 'Set up' })
+    assert.ok(await setUp.isDisabled())
+    assert.ok(await window.getByRole('switch', { name: 'LAN' }).isDisabled())
+    await o.button('Cancel').click()
+    await o.gone(window)
+
+    window = await o.addNode('root@rented')
+    await window.getByText('memory only').waitFor()
+    await window.getByRole('switch', { name: 'Relay' }).click()
+    await window.getByRole('switch', { name: 'Ingress' }).click()
+    await window.getByLabel('Looks like').fill('www.example.net')
+    await o.page.keyboard.press('Enter')
+    await window.getByText('TLS 1.3').waitFor()
+    await o.changes(0)
+    o.say('machine rented cut config init')
+    await setUp.click()
+    await window.getByText('connection lost').waitFor()
+    await o.card('rented').getByText('cut off half way').waitFor()
+    await o.button('Go on').click()
+    await o.card('rented').getByText('ready').waitFor()
+    await o.changes(1)
+
+    await o.pull('laptop', 'rented', 'link laptop – rented')
+    await o.changes(2)
+    await o.open('rented')
+    window = o.window('rented')
+    await window.getByRole('switch', { name: 'Relay' }).click()
+    await o.list()
+    await o.panel.getByText('rented').first().waitFor()
+  })
+
   scenario('a machine joins, its exit node is set, undone, taken back; a restart keeps it all', async (o, restart) => {
     await o.addDevice('tablet')
     await o.pull('tablet', 'relay', 'link tablet – relay')

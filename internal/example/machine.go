@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -25,6 +26,7 @@ import (
 // on it. These say how it is, and are changed by whoever plays:
 //
 //	is      no-key, new-key, changed, off
+//	look    what it says of itself in place of a line about the same
 //	holder  the program at the port asked for
 //	cut     the connection breaks before a script with this in it, once
 //	cut+    the same, after it
@@ -73,7 +75,11 @@ func StandIn() {
 	case "sh":
 		// sh -c <the script that becomes root> sh <script> sh <args>
 		m := Machine{os.Getenv(machineEnv)}
-		out, err := m.run(args[3], args[5:])
+		input, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			panic(err)
+		}
+		out, err := m.Run(args[3], args[5:], input)
 		_, _ = fmt.Print(out)
 		if err != nil {
 			_, _ = fmt.Fprintln(os.Stderr, err)
@@ -118,12 +124,15 @@ func asSSH(args []string) int {
 		return fail("ssh: connect to host " + host + " port 22: Connection refused")
 	}
 	key := host + " ssh-ed25519 " + base64.StdEncoding.EncodeToString([]byte("the key of "+host))
-	files := strings.Fields(strings.ReplaceAll(options["UserKnownHostsFile"], `"`, ""))
+	files := options["UserKnownHostsFile"]
+	if quoted := strings.Split(files, `"`); len(quoted) > 1 {
+		files = quoted[1]
+	}
 	if options["StrictHostKeyChecking"] == "accept-new" {
-		_ = os.WriteFile(files[0], []byte(key+"\n"), 0o600)
+		_ = os.WriteFile(files, []byte(key+"\n"), 0o600)
 		return fail("Permission denied (publickey).")
 	}
-	known, _ := os.ReadFile(files[0])
+	known, _ := os.ReadFile(files)
 	switch {
 	case is == "changed":
 		return fail("@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\nHost key verification failed.")
@@ -191,6 +200,11 @@ func (m Machine) add(file, text string) {
 func (m Machine) Log() string     { return m.word("log") }
 func (m Machine) Changes() string { return m.word("changes") }
 
+// Allowed is what its config.json allows, and Keys what KeyFile has.
+func (m Machine) Allowed() string { return m.read(service) }
+func (m Machine) Keys() string    { return m.read(nodeKey) }
+func (m Machine) KeyFile() string { return m.path(nodeKey) }
+
 func (m Machine) path(name string) string { return filepath.Join(m.Dir, "root", name) }
 
 func (m Machine) has(name string) bool {
@@ -220,13 +234,9 @@ const (
 	journald = "journald"
 )
 
-// run does what the app's scripts do, as far as the app sees it.
-func (m Machine) run(script string, args []string) (string, error) {
-	input, err := io.ReadAll(os.Stdin)
-	if err != nil {
-		return "", err
-	}
-	m.log(string(input))
+// Run does what the app's scripts do, as far as the app sees it.
+func (m Machine) Run(script string, args []string, input []byte) (string, error) {
+	m.log(strings.Join(append([]string{script}, args...), " ") + "\n" + string(input))
 	if out, err := exec.Command("/bin/sh", "-n", "-c", script).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("no script: %s", out)
 	}
@@ -243,7 +253,10 @@ func (m Machine) run(script string, args []string) (string, error) {
 	switch {
 	case is("say systemd yes"):
 		says := "system Linux\narch x86_64\nname Debian GNU/Linux 13\nsystemd yes\naddress 10.0.0.7\naddress 2001:db8::7\naddress 203.0.113.5\nspace \n"
-		return says + m.word("look"), nil
+		if key, _, other := strings.Cut(m.word("look"), " "); other {
+			says = regexp.MustCompile("(?m)^"+key+" .*\n").ReplaceAllString(says, "") + m.word("look")
+		}
+		return says, nil
 	case is("ss -Hltnp"):
 		return m.word("holder"), nil
 	case is("camouflage check"):

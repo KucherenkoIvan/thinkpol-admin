@@ -252,6 +252,7 @@ func TestOnlyTheAdminsBrowserGetsIn(t *testing.T) {
 	routes := []struct{ method, path string }{
 		{"GET", "/"}, {"GET", "/index.html"}, {"GET", "/nowhere"}, {"GET", api}, {"GET", "/api/view/"}, {"POST", post}, {"POST", "/open"},
 		{"GET", "/api/pulls/network/laptop?key=" + admin.key}, {"GET", "/api/samples/laptop~relay?key=" + admin.key},
+		{"GET", "/api/addresses?key=" + admin.key},
 	}
 	for _, r := range routes {
 		if code := stranger.do(r.method, r.path, move, nil).StatusCode; code != http.StatusUnauthorized {

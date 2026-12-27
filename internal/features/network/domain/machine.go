@@ -236,6 +236,9 @@ func SwitchOff(id NodeID, name Switch) Edit {
 		if node.Egress && !off.Egress && (n.Default == id || len(n.SitesThrough(id)) > 0 || slices.ContainsFunc(n.Nodes, func(o Node) bool { return o.ExitNode == id })) {
 			return Refuse("traffic still goes out through " + node.Name)
 		}
+		if node.Relay && !off.Relay && slices.ContainsFunc(n.Talks, func(p Pair) bool { return n.Link(Between(p.A, id)) != nil && n.Link(Between(p.B, id)) != nil }) {
+			return Refuse("devices still talk through " + node.Name)
+		}
 		if node.Ingress && !off.Ingress {
 			if slices.ContainsFunc(n.Links, func(l Link) bool { return l.Has(id) && !n.Node(l.Other(id)).ClosedOff }) {
 				return Refuse("devices are still linked to " + node.Name)

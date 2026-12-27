@@ -167,7 +167,7 @@ func (s *Shell) meaning(ctx context.Context, address, said string, err error) er
 		return &ports.ShellError{Kind: ports.NoKeyThere}
 	}
 	said = lastLine(said)
-	return &ports.ShellError{Kind: ports.NotReached, Says: strings.ToLower(said[strings.LastIndex(said, ": ")+1:])}
+	return &ports.ShellError{Kind: ports.NotReached, Says: strings.ToLower(strings.TrimSpace(said[strings.LastIndex(said, ": ")+1:]))}
 }
 
 func lastLine(text string) string {

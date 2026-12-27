@@ -93,13 +93,14 @@ func (all *jobs) job(id domain.NodeID) *job {
 }
 
 // now is a copy.
-func (all *jobs) now(id domain.NodeID) job {
+func (all *jobs) now() map[domain.NodeID]job {
 	all.mu.Lock()
 	defer all.mu.Unlock()
-	if j := all.of[id]; j != nil {
-		return *j
+	now := map[domain.NodeID]job{}
+	for id, j := range all.of {
+		now[id] = *j
 	}
-	return job{}
+	return now
 }
 
 // start does work instead of what is being done with the machine.
@@ -140,7 +141,7 @@ func (c *Commands) update(ctx context.Context, id domain.NodeID, change func(*jo
 	c.tell()
 }
 
-func (c *Commands) stage(id domain.NodeID) Stage { return c.now(id).stage }
+func (c *Commands) stage(id domain.NodeID) Stage { return c.now()[id].stage }
 
 func (c *Commands) machine(ctx context.Context, id domain.NodeID) (*domain.Space, domain.Machine, domain.Node, error) {
 	space, err := c.spaces.Get(ctx, ddd.NoTransaction)
