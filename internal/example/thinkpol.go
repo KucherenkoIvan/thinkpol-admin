@@ -364,11 +364,14 @@ func (t *Thinkpol) status() *localapiv1.Status {
 	for i, l := range t.own.Links {
 		n := &localapiv1.Neighbor{NodeId: l.Peer.String()}
 		if l.Suspend != nil && *l.Suspend { // nobody uses this computer
-			n.Suspended = true
+			n.State = localapiv1.NeighborState_NEIGHBOR_STATE_SUSPENDED
+			if i > 0 {
+				n.State = localapiv1.NeighborState_NEIGHBOR_STATE_NEVER_USED
+			}
 		} else if at := t.down[n.NodeId]; !at.IsZero() {
-			n.DownSince = timestamppb.New(at)
+			n.State, n.DownSince = localapiv1.NeighborState_NEIGHBOR_STATE_DOWN, timestamppb.New(at)
 		} else {
-			n.Up, n.UpSince, n.Rtt = true, timestamppb.New(t.began), durationpb.New(time.Duration(20*(i+1))*time.Millisecond)
+			n.State, n.UpSince, n.Rtt = localapiv1.NeighborState_NEIGHBOR_STATE_UP, timestamppb.New(t.began), durationpb.New(time.Duration(20*(i+1))*time.Millisecond)
 			sent := uint64(time.Since(t.began).Seconds() * 400_000) //nolint:gosec // never negative
 			n.Links = []*localapiv1.Link{{Transport: l.Endpoints[0].Transport, Active: true, Up: true, BytesOut: sent}}
 		}
