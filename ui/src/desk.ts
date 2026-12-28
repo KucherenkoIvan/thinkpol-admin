@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 import type { Action } from './api'
-import type { LinkView, View } from './api.gen'
+import type { ActionResponse, LinkView, View } from './api.gen'
 
 export type Layer = 'network' | 'overlay'
 export type Tab = 'settings' | 'defaults' | 'health'
@@ -11,14 +11,14 @@ export type Desk = {
   layer: Layer
   selected: string // a node or a pair, or empty
   windows: OpenWindow[]
-  panel: '' | 'publish' | 'maps' | 'defaults'
+  panel: '' | 'publish' | 'maps' | 'defaults' | 'backups'
   renaming: string
 }
 
 // Hands never change, so that taking them renders nothing.
 export type Hands = {
   // act tells the admin a refusal; its answer is false then, or what was added.
-  act: (action: Action) => Promise<string | false>
+  act: (action: Action) => Promise<ActionResponse | false>
   change: (next: (desk: Desk) => Partial<Desk>) => void
   open: (kind: OpenWindow['kind'], on: string, tab?: Tab) => void
   publish: (action: Action) => void

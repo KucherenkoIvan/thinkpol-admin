@@ -118,7 +118,7 @@ func (c *Commands) Publish(ctx context.Context, anyway bool) error {
 func (c *Commands) health(ctx context.Context, space *domain.Space) (domain.Health, error) {
 	h, err := c.machines.Health(ctx)
 	state := space.Snapshot()
-	return h.WithComputer(state.Computer, state.Last()), err
+	return h.WithComputer(state.Computer, state.Last(), state.Restored), err
 }
 
 // SendFirst gives this computer its first map once every machine set up over SSH has it.
@@ -184,7 +184,7 @@ func (c *Commands) Approve(ctx context.Context, id domain.NodeID, code string) e
 		if err != nil {
 			return err
 		}
-		return errors.Join(c.sent(c.builder.Approve(ctx, device, exit, code)), c.refresh(ctx))
+		return errors.Join(c.sent(c.builder.Approve(ctx, device, exit, code)), c.change(ctx, domain.Approved))
 	})
 }
 

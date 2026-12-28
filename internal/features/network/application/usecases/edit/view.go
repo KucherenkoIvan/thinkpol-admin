@@ -16,8 +16,9 @@ import (
 type View struct {
 	Lacks      domain.Part   `json:"lacks"` // what a new space gets next, empty once it has all
 	Name       string        `json:"name"`
-	Problem    string        `json:"problem"` // why nothing is known of the nodes
-	Version    int           `json:"version"` // of the last map
+	Problem    string        `json:"problem"`    // why nothing is known of the nodes
+	Version    int           `json:"version"`    // of the last map
+	RestoredOf int64         `json:"restoredOf"` // when the map in the backup was made, until the next is
 	Publishing bool          `json:"publishing"`
 	NodeCount  int           `json:"nodeCount"`
 	Online     int           `json:"online"` // of those that are known
@@ -218,20 +219,20 @@ func current(m domain.CanvasReadModel, now time.Time) domain.CanvasReadModel {
 func NewView(m domain.CanvasReadModel, health domain.Health, now time.Time) View {
 	m = current(m, now)
 	last := m.Last()
-	health = health.WithComputer(m.Computer, last)
+	health = health.WithComputer(m.Computer, last, m.Restored)
 	d := drawing{CanvasReadModel: m, comparison: compare(last.Network, m.Draft), health: health}
 	v := View{
 		Lacks: m.Lacks, Name: m.Name, Problem: health.Problem, Version: last.Version, Publishing: last.OnItsWay(health, now), NodeCount: len(d.old.Nodes),
 		Alarms: d.alarms(), Nodes: []NodeView{}, Links: []LinkView{}, Talks: []TalkView{}, Routes: d.routes(),
 		Changes: d.changes(), Reconnect: []string{}, CutOff: []string{}, MovedAway: len(m.Ahead.CutOff) > 0 && len(d.now.MovedFrom(d.old)) > 0,
-		CantBuild: cmp.Or(m.Broken, m.Ahead.Problem),
-		Maps:      []MapSummary{}, CanUndo: m.CanUndo, CanRedo: m.CanRedo,
+		CantBuild:  cmp.Or(m.Broken, m.Ahead.Problem),
+		RestoredOf: millis(m.Restored.Of), Maps: []MapSummary{}, CanUndo: m.CanUndo, CanRedo: m.CanRedo,
 	}
 	v.ExitNodes, v.Defaults = d.exitNodes(v.Routes), defaults(d.old.Defaults, d.now.Defaults, last.Version > 0)
 	if m.Ahead.Unseen {
 		v.Changes = append(v.Changes, d.line(domain.Change{What: domain.SpecChange}))
 	}
-	v.Unsent = last.Unsent(health, now) && (!health.NoSpace || len(v.Changes) == 0)
+	v.Unsent = last.Unsent(health, now) && !m.Restored.Is() && (!health.NoSpace || len(v.Changes) == 0)
 	if joins := health.NoSpace || last.Version == 0 && health.Self == ""; v.Lacks == "" && joins && m.Draft.Node(m.Computer) == nil {
 		v.Lacks = domain.ThisComputer
 	}

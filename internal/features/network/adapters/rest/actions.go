@@ -23,6 +23,9 @@ type ActionRequest struct {
 	Tunnel bool `json:"tunnel"`
 	// Option is the key of a default. On is a node, or empty for the space.
 	Option string `json:"option"`
+	// Backup is a file, and RecoveryKey is to open one: it is kept nowhere.
+	Backup      []byte `json:"backup"`
+	RecoveryKey string `json:"recoveryKey"`
 }
 
 type PlaceRequest struct {
@@ -37,9 +40,11 @@ type RecoveryKeyResponse struct {
 	Text  string `json:"text"`
 }
 
-// ActionResponse has the id of a node that was added.
+// ActionResponse has the id of a node that was added, or when the map in the backup was
+// made that the key opened.
 type ActionResponse struct {
 	Added string `json:"added"`
+	Of    int64  `json:"of"`
 }
 
 func (h *Handlers) do(ctx context.Context, r ActionRequest) (added domain.NodeID, err error) {
@@ -49,6 +54,8 @@ func (h *Handlers) do(ctx context.Context, r ActionRequest) (added domain.NodeID
 		return "", h.begin.Name(ctx, r.To)
 	case "have-recovery-key":
 		return "", h.begin.HaveRecoveryKey(r.On)
+	case "restore-space":
+		return "", h.begin.Restore(ctx, r.Backup, r.RecoveryKey)
 	case "add-computer":
 		return "", h.begin.AddComputer(ctx, domain.Switches{LAN: r.LAN, Tunnel: r.Tunnel})
 	case "pull":
@@ -81,14 +88,14 @@ func (h *Handlers) do(ctx context.Context, r ActionRequest) (added domain.NodeID
 	case "decline":
 		return "", h.act.Decline(ctx, node)
 	}
-	action, known := r.action(&added, h.machines.CanRun)
+	action, known := r.action(&added, h.machines.CanRun, h.backups.Folder)
 	if !known {
 		return "", httpapi.BadRequest("unknown_action", nil)
 	}
 	return added, h.act.Act(ctx, action)
 }
 
-func (r ActionRequest) action(added *domain.NodeID, canRun func(domain.Switches) error) (domain.Action, bool) {
+func (r ActionRequest) action(added *domain.NodeID, canRun func(domain.Switches) error, folder func(string) (string, error)) (domain.Action, bool) {
 	node, pair := domain.NodeID(r.On), domain.ParsePair(r.On)
 	var at *domain.Position
 	if r.Place != nil {
@@ -121,8 +128,9 @@ func (r ActionRequest) action(added *domain.NodeID, canRun func(domain.Switches)
 			version, _ := strconv.Atoi(r.On)
 			return s.Restore(version)
 		},
-		"add":         edit.Add(at, added),
-		"add-machine": edit.AddMachine(at, added, canRun),
+		"add":          edit.Add(at, added),
+		"keep-backups": domain.KeepBackups(r.To, folder),
+		"add-machine":  edit.AddMachine(at, added, canRun),
 	}
 	if at != nil {
 		actions["move"] = func(s *domain.Space) error { return s.Move(node, *at) }

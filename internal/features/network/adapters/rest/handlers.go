@@ -5,10 +5,12 @@ package rest
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/KucherenkoIvan/go-kernel/httpapi"
 	"github.com/gin-gonic/gin"
 
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/backup"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/begin"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/edit"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/setup"
@@ -21,17 +23,19 @@ type Handlers struct {
 	queries  *edit.Queries
 	setups   *setup.Commands
 	machines *setup.Queries
+	backups  *backup.Queries
 	changes  *Changes
 }
 
-func NewHandlers(begin *begin.Commands, act *edit.Commands, queries *edit.Queries, setups *setup.Commands, machines *setup.Queries, changes *Changes) *Handlers {
-	return &Handlers{begin: begin, act: act, queries: queries, setups: setups, machines: machines, changes: changes}
+func NewHandlers(begin *begin.Commands, act *edit.Commands, queries *edit.Queries, setups *setup.Commands, machines *setup.Queries, backups *backup.Queries, changes *Changes) *Handlers {
+	return &Handlers{begin: begin, act: act, queries: queries, setups: setups, machines: machines, backups: backups, changes: changes}
 }
 
 // View is what the page draws.
 type View struct {
 	edit.View
 	Machines []setup.MachineView `json:"machines"`
+	Backup   backup.BackupView   `json:"backup"`
 }
 
 func (h *Handlers) RegisterRoutes(r gin.IRouter) {
@@ -71,7 +75,11 @@ func (h *Handlers) view(ctx context.Context) (View, error) {
 		return View{}, err
 	}
 	machines, err := h.machines.Machines(ctx)
-	return View{view, machines}, err
+	if err != nil {
+		return View{}, err
+	}
+	backups, err := h.backups.View(ctx)
+	return View{view, machines, backups}, err
 }
 
 func (h *Handlers) Act(c *gin.Context) {
@@ -80,12 +88,22 @@ func (h *Handlers) Act(c *gin.Context) {
 		httpapi.Fail(c, httpapi.BadRequest("invalid_request", err))
 		return
 	}
-	added, err := h.do(c.Request.Context(), req)
+	var answer ActionResponse
+	var err error
+	if req.Do == "check-backup" {
+		var of time.Time
+		of, err = h.backups.Check(c.Request.Context(), req.RecoveryKey)
+		answer.Of = of.UnixMilli()
+	} else {
+		var added domain.NodeID
+		added, err = h.do(c.Request.Context(), req)
+		answer.Added = string(added)
+	}
 	if err != nil {
 		httpapi.Fail(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, ActionResponse{Added: string(added)})
+	c.JSON(http.StatusOK, answer)
 }
 
 // Pulls is asked as the admin begins to pull a line.

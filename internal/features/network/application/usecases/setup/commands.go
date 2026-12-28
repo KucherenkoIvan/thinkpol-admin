@@ -292,7 +292,7 @@ func (c *Commands) SetUp(ctx context.Context, id domain.NodeID) error {
 	if err := canRun(c.files, wanted); err != nil {
 		return err
 	}
-	c.start(id, SettingUp, func(ctx context.Context) { c.setUp(ctx, id) })
+	c.start(id, SettingUp, func(ctx context.Context) { c.setUp(ctx, id); c.sendFirst(ctx) })
 	return nil
 }
 
@@ -343,7 +343,7 @@ func (c *Commands) Published(ctx context.Context, event ddd.DomainEvent) error {
 		case has:
 			c.narrow(id, m.SSH, m.Allows.Without(much))
 		default:
-			c.start(id, SettingUp, func(ctx context.Context) { c.bringMap(ctx, id) })
+			c.start(id, SettingUp, func(ctx context.Context) { c.bringMap(ctx, id); c.sendFirst(ctx) })
 		}
 	}
 	return nil

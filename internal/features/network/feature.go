@@ -20,6 +20,7 @@ import (
 	sqliteadapter "github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/adapters/sqlite"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/adapters/ssh"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/adapters/thinkpol"
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/backup"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/begin"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/edit"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/setup"
@@ -33,6 +34,7 @@ type Feature struct {
 	machines *thinkpol.Machines
 	commands *edit.Commands
 	setups   *setup.Commands
+	backups  *backup.Commands
 	shell    *ssh.Shell
 }
 
@@ -51,12 +53,14 @@ func New(dir, sshConfig string, db *kernelsqlite.Client, pub *events.ChannelPubl
 	pub.Subscribe(events.Handler{Name: "changes", Events: []string{domain.SpaceChangedEventName}, Handle: changes.Handle})
 	machines := thinkpol.New(api, spaces, changes.Tell)
 	commands := edit.NewCommands(db, spaces, spaces, machines, pub)
-	shell := ssh.New(sshConfig, filepath.Join(dir, "known_hosts"))
+	shell := ssh.New(sshConfig, filepath.Join(dir, folder.KnownHosts))
 	setups := setup.NewCommands(spaces, commands, shell, spaces, builds.Builds{}, outside.Outside{}, changes.Tell)
 	pub.Subscribe(events.Handler{Name: "setup", Events: []string{domain.MapPublishedEventName}, Handle: setups.Published})
+	backups := backup.NewCommands(spaces, spaces, machines, changes.Tell)
+	pub.Subscribe(events.Handler{Name: "backup", Events: []string{domain.BackupOutdatedEventName}, Handle: backups.Outdated})
 	return &Feature{
-		handlers: rest.NewHandlers(begin.NewCommands(spaces, spaces, spaces, machines, commands, changes.Tell), commands, edit.NewQueries(spaces, machines), setups, setup.NewQueries(spaces, setups), changes),
-		changes:  changes, folder: spaces, machines: machines, commands: commands, setups: setups, shell: shell,
+		handlers: rest.NewHandlers(begin.NewCommands(spaces, spaces, spaces, machines, commands, changes.Tell), commands, edit.NewQueries(spaces, machines), setups, setup.NewQueries(spaces, setups), backup.NewQueries(spaces, spaces, backups), changes),
+		changes:  changes, folder: spaces, machines: machines, commands: commands, setups: setups, backups: backups, shell: shell,
 	}, nil
 }
 
@@ -69,6 +73,7 @@ func (f *Feature) Run(ctx context.Context) error {
 	all.Go(func() error { return f.changes.Run(ctx) })
 	all.Go(func() error { return f.folder.Watch(ctx, f.commands.Refresh) })
 	all.Go(func() error { return f.machines.Run(ctx) })
+	all.Go(func() error { return f.backups.Run(ctx) })
 	all.Go(func() error {
 		defer f.shell.Close()
 		return f.setups.Run(ctx)

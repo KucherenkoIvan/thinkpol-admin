@@ -142,7 +142,7 @@ func (c *Commands) bringMap(ctx context.Context, id domain.NodeID) {
 			c.notReached(ctx, id, err)
 			return
 		}
-		if live := space.Live().Node(id); live != nil {
+		if live := space.Live().Node(id); live != nil && !space.Snapshot().Restored.Is() {
 			steps := []step{c.firstMap(id, m, live.ClosedOff)}
 			if len(live.Endpoints) > 0 && live.Camouflage != "" {
 				steps = append(steps, c.answers(*live))
@@ -158,10 +158,21 @@ func (c *Commands) bringMap(ctx context.Context, id domain.NodeID) {
 			}
 		})
 		if !again {
-			_ = c.editor.SendFirst(ctx) // the page says that it isn't sent, and Send says why
 			return
 		}
 	}
+}
+
+// sendFirst is after the work on each machine, whatever came of it. This computer waits
+// for all of them: once it is in the space, ssh may not reach one.
+func (c *Commands) sendFirst(ctx context.Context) {
+	all, _ := c.now()
+	for _, j := range all {
+		if j.stage == SettingUp {
+			return
+		}
+	}
+	_ = c.editor.SendFirst(ctx) // the page says that it isn't sent, and Send says why
 }
 
 // uploaded is thinkpol before it is installed.
@@ -392,10 +403,12 @@ func (c *Commands) narrow(id domain.NodeID, address string, allows domain.Switch
 
 const (
 	mapFile = "/var/lib/thinkpol/space/map.bin"
-	// $1 is the oldest version that will do. The worker of a closed-off node has to be
+	// $1 is the oldest version that will do, $3 the key that has to have signed it: a stolen
+	// one may have signed any version. The worker of a closed-off node has to be
 	// ready too. A member is connected once it connects on boot by its own choice, not by
 	// the space's: that is turned on last. An older thinkpol doesn't say whose word it is.
-	runsMapScript = `status=$(/usr/local/bin/thinkpol status 2>/dev/null)
+	runsMapScript = `od -An -v -tx1 ` + mapFile + ` 2>/dev/null | tr -d ' \n' | grep -q "$3" || exit 0
+status=$(/usr/local/bin/thinkpol status 2>/dev/null)
 case $2 in
 closed-off) printf '%s\n' "$status" | grep -q '^worker: *ready' || exit 0 ;;
 member) case $(/usr/local/bin/thinkpol connect-on-boot 2>/dev/null) in "connect-on-boot: on" | "connect-on-boot: on; chosen here") ;; *) exit 0 ;; esac ;;
@@ -405,8 +418,8 @@ if [ "${v:-0}" -ge "$1" ]; then echo done; fi`
 	readMapScript = `systemctl reload-or-restart thinkpol.service
 runs() { ` + runsMapScript + `; }
 wait=${2#member}
-for _ in $(seq 60); do if [ "$(runs "$1" "$wait")" = done ]; then break; fi; sleep 1; done
-if [ "$(runs "$1" "$wait")" != done ]; then
+for _ in $(seq 60); do if [ "$(runs "$1" "$wait" "$3")" = done ]; then break; fi; sleep 1; done
+if [ "$(runs "$1" "$wait" "$3")" != done ]; then
 	/usr/local/bin/thinkpol status 2>&1 | sed -n 's/^worker: */its worker is /p; s/^thinkpol status: //p' >&2; exit 1
 fi
 if [ "$2" = member ]; then
@@ -428,17 +441,25 @@ func (c *Commands) firstMap(id domain.NodeID, m domain.Machine, closedOff bool) 
 				return false, err
 			}
 			has = v
-			return c.isDone(ctx, m, runsMapScript, number(v), is)
+			key, err := c.files.SigningKey()
+			if err != nil {
+				return false, err
+			}
+			return c.isDone(ctx, m, runsMapScript, number(v), is, key)
 		},
 		do: func(ctx context.Context) error {
 			sealed, v, err := c.files.LastMap()
 			if err != nil {
 				return err
 			}
+			key, err := c.files.SigningKey()
+			if err != nil {
+				return err
+			}
 			if err := c.put(ctx, m, mapFile, "600", sealed); err != nil {
 				return err
 			}
-			_, err = c.run(ctx, m, slow, nil, readMapScript, number(v), is)
+			_, err = c.run(ctx, m, slow, nil, readMapScript, number(v), is, key)
 			return err
 		},
 	}

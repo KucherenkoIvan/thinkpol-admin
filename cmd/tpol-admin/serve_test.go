@@ -169,14 +169,17 @@ func (b *browser) do(method, path, body string, change func(*http.Request)) *htt
 }
 
 // tab opens the live stream; next waits for the next view on it.
-func (b *browser) tab() (next func() edit.View) {
+func (b *browser) tab() (next func() edit.View) { return stream[edit.View](b) }
+
+// stream has of each view what a T has.
+func stream[T any](b *browser) (next func() T) {
 	b.t.Helper()
 	resp := b.do("GET", "/api/view?key="+b.key, "", nil)
 	if resp.StatusCode != http.StatusOK {
 		b.t.Fatalf("the stream answers %d", resp.StatusCode)
 	}
 	lines := bufio.NewScanner(resp.Body)
-	return func() (v edit.View) {
+	return func() (v T) {
 		b.t.Helper()
 		for lines.Scan() {
 			if data, ok := strings.CutPrefix(lines.Text(), "data:"); ok {
@@ -312,9 +315,9 @@ func (b *browser) ok(action string) string {
 }
 
 // until reads views until one is as wanted.
-func until(t *testing.T, next func() edit.View, is func(edit.View) bool) edit.View {
+func until[T any](t *testing.T, next func() T, is func(T) bool) T {
 	t.Helper()
-	var last edit.View
+	var last T
 	_, _, line, _ := runtime.Caller(1)
 	timeout := time.AfterFunc(10*time.Second, func() { panic(fmt.Sprintf("line %d: the view never came, the last is %+v", line, last)) })
 	defer timeout.Stop()
@@ -338,7 +341,7 @@ func TestAChangeReachesOtherTabsAndOutlivesTheApp(t *testing.T) {
 	for _, next := range []func() edit.View{first, second} {
 		until(t, next, func(v edit.View) bool { return placeOf(t, v, h.ids["nas"]) == want })
 	}
-	if body := b.ok(`{"do":"add","place":{"x":7,"y":8}}`); body != `{"added":"n1"}` {
+	if body := b.ok(`{"do":"add","place":{"x":7,"y":8}}`); !strings.Contains(body, `"added":"n1"`) {
 		t.Errorf("adding: %s", body)
 	}
 	b.ok(h.say(`{"do":"rename","on":"<nas>","to":"attic"}`))

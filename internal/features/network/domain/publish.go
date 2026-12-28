@@ -72,15 +72,31 @@ func (m Map) OnItsWay(h Health, now time.Time) bool {
 	return false
 }
 
-// Unsent is not so for a first map that is out of date: the next one takes its place.
+// Unsent is not so for a first map that is out of date, nor for one that the old signing
+// key signed: the next one takes its place.
 func (s *Space) Unsent(h Health, now time.Time) bool {
-	return s.state.Last().Unsent(h, now) && (!h.NoSpace || len(s.changes()) == 0)
+	return s.state.Last().Unsent(h, now) && !s.state.Restored.Is() && (!h.NoSpace || len(s.changes()) == 0)
 }
 
-// CanSendFirst says that this computer may have the first map: every machine that was to
-// get it over SSH has it. After that ssh may not reach one.
+// CanSendFirst says that this computer may have its first map: every machine that never
+// had one has it, for ssh may not reach them after that, and a server that this computer
+// is linked to. The others hear of it from there as well.
 func (s *Space) CanSendFirst(h Health, now time.Time) bool {
-	return h.NoSpace && s.Unsent(h, now) && len(s.state.Last().ToBring(s.state.Machines)) == 0
+	return h.NoSpace && s.Unsent(h, now) && s.state.broughtTo(h.Self, s.state.Last().ToBring(s.state.Machines))
+}
+
+func (s Saved) broughtTo(computer NodeID, left []NodeID) bool {
+	return !slices.ContainsFunc(left, func(id NodeID) bool { return s.Machines[id].HasMap == 0 }) &&
+		(len(left) == 0 || s.reaches(computer, left))
+}
+
+// reaches says that the computer is linked to a machine that isn't one of those left.
+func (s Saved) reaches(computer NodeID, left []NodeID) bool {
+	return slices.ContainsFunc(s.Draft.Links, func(l Link) bool {
+		other := l.Other(computer)
+		_, known := s.Machines[other]
+		return l.Has(computer) && known && !slices.Contains(left, other)
+	})
 }
 
 // CheckPublish refuses a map that the admin wouldn't want. Anyway is their answer
@@ -101,7 +117,7 @@ func (s *Space) CheckPublish(h Health, now time.Time, anyway bool) error {
 		return Refuse(s.state.Broken)
 	case s.state.Ahead.Problem != "":
 		return Refuse(s.state.Ahead.Problem)
-	case len(s.changes()) == 0:
+	case len(s.changes()) == 0 && !s.state.Restored.Is():
 		return Refuse("nothing to publish")
 	case s.state.Draft.Node(h.Self) == nil:
 		return Refuse("this computer would leave the space")
@@ -125,10 +141,14 @@ func (s *Space) CheckPublish(h Health, now time.Time, anyway bool) error {
 }
 
 // checkFirst refuses a first map that would leave this computer alone: a server needs it
-// first, and gets it only from here.
+// first, and gets it only from here. In a restored space one is enough, that this computer
+// is linked to: the others have a map, and hear of the next.
 func (s Saved) checkFirst(computer NodeID) error {
 	if !s.Draft.Linked(computer) {
 		return Refuse("link this computer to a node first")
+	}
+	if s.Restored.Is() && s.reaches(computer, nil) {
+		return nil
 	}
 	for _, n := range s.Draft.Nodes {
 		if _, known := s.Machines[n.ID]; n.ClosedOff && n.InSpace() && !known {
@@ -141,10 +161,30 @@ func (s Saved) checkFirst(computer NodeID) error {
 // Published forgets the drafts before.
 func Published(p MapPublished) Action {
 	return func(s *Space) error {
-		s.state.Past, s.state.Future = nil, nil
+		s.state.Past, s.state.Future, s.state.Restored = nil, nil, Restored{}
 		s.state.Machines = s.Live().machinesOf(s.state.Machines)
 		s.changed()
 		s.PushEvent(NewMapPublishedEvent(p))
+		s.PushEvent(NewBackupOutdatedEvent())
+		return nil
+	}
+}
+
+// Approved is for the map that a machine was let in with.
+func Approved(s *Space) error {
+	s.changed()
+	s.PushEvent(NewBackupOutdatedEvent())
+	return nil
+}
+
+// KeepBackups in the folder that find has for the path, from now on.
+func KeepBackups(path string, find func(path string) (string, error)) Action {
+	return func(s *Space) (err error) {
+		if s.state.Backups, err = find(path); err != nil {
+			return err
+		}
+		s.changed()
+		s.PushEvent(NewBackupOutdatedEvent())
 		return nil
 	}
 }

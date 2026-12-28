@@ -242,6 +242,21 @@ func (n *Network) remove(id NodeID) {
 	}
 }
 
+// giveTies gives a node the links and the talks that another has in another network, as
+// far as the other ends are here.
+func (n *Network) giveTies(from Network, was, to NodeID) {
+	for _, l := range from.Links {
+		if p := Between(to, l.Other(was)); l.Has(was) && n.both(p) && n.Link(p) == nil {
+			n.Links = append(n.Links, Link{p, slices.Clone(l.Transports)})
+		}
+	}
+	for _, talk := range from.Talks {
+		if p := Between(to, talk.Other(was)); talk.Has(was) && n.both(p) && !slices.Contains(n.Talks, p) {
+			n.Talks = append(n.Talks, p)
+		}
+	}
+}
+
 // copyNode brings a node over from another network with what it had there, as
 // far as the other ends are here.
 func (n *Network) copyNode(from Network, id NodeID) {
@@ -249,16 +264,7 @@ func (n *Network) copyNode(from Network, id NodeID) {
 	node := *from.Node(id)
 	node.ExitNode = ""
 	n.Nodes = append(n.Nodes, node)
-	for _, l := range from.Links {
-		if l.Has(id) && n.both(l.Pair) && n.Link(l.Pair) == nil {
-			n.Links = append(n.Links, l)
-		}
-	}
-	for _, p := range from.Talks {
-		if p.Has(id) && n.both(p) && !slices.Contains(n.Talks, p) {
-			n.Talks = append(n.Talks, p)
-		}
-	}
+	n.giveTies(from, id, id)
 	for _, o := range from.Nodes {
 		// what remove gave the others instead is taken back
 		if now := n.ExitNodeFor(o.ID); (o.ID == id || o.ExitNode == id) && n.Node(o.ExitNode) != nil && n.Node(o.ID) != nil && (now == "" || now == n.Default) {

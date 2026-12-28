@@ -395,7 +395,7 @@ func (f *Folder) Get(ctx context.Context, tx ddd.Transaction) (*domain.Space, er
 func (f *Folder) Canvas(ctx context.Context, tx ddd.Transaction) (domain.CanvasReadModel, error) {
 	says, saved, err := f.both(ctx, tx)
 	return domain.CanvasReadModel{
-		Folder: says, Draft: saved.Draft, Positions: saved.Positions, Machines: saved.Machines, Computer: saved.Computer, CanUndo: len(saved.Past) > 0, CanRedo: len(saved.Future) > 0,
+		Folder: says, Draft: saved.Draft, Positions: saved.Positions, Machines: saved.Machines, Computer: saved.Computer, Restored: saved.Restored, Backups: saved.Backups, CanUndo: len(saved.Past) > 0, CanRedo: len(saved.Future) > 0,
 	}, err
 }
 
