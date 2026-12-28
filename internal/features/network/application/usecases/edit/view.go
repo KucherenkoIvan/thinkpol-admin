@@ -78,6 +78,7 @@ type NodeView struct {
 	ID        domain.NodeID `json:"id"`
 	Name      string        `json:"name"`
 	ClosedOff bool          `json:"closedOff"` // shown as a server, not a device
+	LetsOut   bool          `json:"letsOut"`   // others' traffic
 	Switches  []HereSwitch  `json:"switches"`  // of this computer
 	Icon      string        `json:"icon"`
 	X         float64       `json:"x"`
@@ -387,7 +388,7 @@ func (d drawing) wayAround(device domain.NodeID) string {
 func (d drawing) node(n domain.Node) NodeView {
 	was, now := d.old.Node(n.ID), d.now.Node(n.ID)
 	v := NodeView{
-		ID: n.ID, Name: n.Name, ClosedOff: n.ClosedOff, Icon: n.Icon, X: d.Positions[n.ID].X, Y: d.Positions[n.ID].Y,
+		ID: n.ID, Name: n.Name, ClosedOff: n.ClosedOff, LetsOut: n.Egress, Icon: n.Icon, X: d.Positions[n.ID].X, Y: d.Positions[n.ID].Y,
 		State: state(was != nil, now != nil, true), Has: d.number(d.health.Builds[n.ID]),
 		Hostname: n.Name, Switches: []HereSwitch{}, Settings: []Setting{}, Defaults: []DefaultView{}, ExitNode: d.now.ExitNodeFor(n.ID), Waiting: n.Invite != nil,
 	}

@@ -942,6 +942,9 @@ func TestAMembersMachineIsAnExitNode(t *testing.T) {
 	if d := draft(); d.Node(laptop).ExitNode != nas || !slices.Contains(d.Talks, domain.Between(laptop, nas)) || slices.Contains(d.Talks, domain.Between(desktop, nas)) {
 		t.Errorf("laptop leaves by %s, %v talk", d.Node(laptop).ExitNode, d.Talks)
 	}
+	if err := o.try(domain.Do(domain.AddSite(nas, "example.net"))); err == nil || reason(err) != "a site goes through a server: not every device talks to nas" {
+		t.Errorf("a site through it: %v", reason(err))
+	}
 	if err := o.try(domain.Do(domain.SwitchTalk(domain.Between(laptop, nas)))); err == nil || reason(err) != "laptop's traffic goes out through nas" {
 		t.Errorf("its way to its exit node: %v", reason(err))
 	}
