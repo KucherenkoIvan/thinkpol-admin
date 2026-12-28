@@ -888,16 +888,6 @@ func (c *checker) nodeIPv6(s *Spec, label string, v scalar, ipv6s map[netip.Addr
 // nodeAddresses derives listeners not given from the endpoints; given ones must
 // cover every endpoint's transport and address family.
 func (c *checker) nodeAddresses(n *Node, label string, rn rawNode) {
-	if n.LANOrTunnel() && (rn.Endpoints != nil || rn.Listen != nil) {
-		at := rn.pos
-		if len(rn.Endpoints) > 0 {
-			at = rn.Endpoints[0].pos
-		} else if len(rn.Listen) > 0 {
-			at = rn.Listen[0].pos
-		}
-		c.errorf(at, "%s: ingress by udp, reality or a plugin needs a node that runs closed off, so without endpoints and listen, or with lan: false and tunnel: false (p2p in links works beside those)", label)
-		return
-	}
 	n.Endpoints = c.addresses(label, "endpoint", rn.Endpoints, true)
 	if rn.Listen == nil {
 		n.Listeners = listenersFor(n.Endpoints)
