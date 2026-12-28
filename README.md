@@ -21,7 +21,7 @@ An empty folder gets a new space; a space made with the commands below opens as 
 
 1. Name it.
 2. Save or print its **recovery key**: it is what replaces the signing key if that is lost or stolen. It is shown until you say OK, is in no file of the folder, and is a new one if the app is closed before that. Keep it on another computer or on paper; a browser puts a saved one into its downloads. Say here which folder gets the **backups**, too.
-3. **This computer** makes it a node: its thinkpol makes the keys, and only the public ones leave it. LAN and Tunnel are the switches a machine that joins by a link has, and are as **Defaults** has them for new nodes. A computer that is in a space already is refused.
+3. **This computer** makes it a node: its thinkpol makes the keys, and only the public ones leave it. LAN and Tunnel are the switches a machine that joins by a link has, and are as **Defaults** has them for new nodes. A computer that runs another space leaves it for this one when the first map is published, and stays its member: switch back in thinkpol.
 4. **Node** sets up a machine of yours, and a line links this computer to it.
 5. **Publish** brings the first map to the machines over SSH, and to this computer last. Cut off half way, it says "Not sent", and Send goes on.
 

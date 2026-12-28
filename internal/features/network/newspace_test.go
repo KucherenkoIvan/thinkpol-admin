@@ -37,14 +37,21 @@ type beginner struct {
 func newBeginner(t *testing.T) *beginner {
 	t.Helper()
 	b := newNobody(t)
+	b.begun()
+	return b
+}
+
+// begun names the space and has its keys made.
+func (b *beginner) begun() {
+	b.t.Helper()
+	t := b.t
 	b.ok(b.there.Set("", ""))
 	b.ok(b.begins.Name(t.Context(), "home"))
 	var err error
 	b.key, err = b.begins.RecoveryKey()
 	b.ok(err)
 	b.ok(b.begins.HaveRecoveryKey(b.key.Space))
-	b.healthy(func(h domain.Health) bool { return h.NoSpace })
-	return b
+	b.healthy(func(h domain.Health) bool { return h.Joins })
 }
 
 // newNobody has an empty folder, and a thinkpol that is in no space.
@@ -94,7 +101,7 @@ func (b *beginner) healthy(is func(domain.Health) bool) {
 	}
 }
 
-func inSpace(h domain.Health) bool { return !h.NoSpace && h.Self != "" }
+func inSpace(h domain.Health) bool { return !h.Joins && h.Self != "" }
 
 // drawn is all but Publish: one machine, and this computer with its traffic through it.
 func (b *beginner) drawn() (server domain.NodeID) {
@@ -113,7 +120,7 @@ func TestTheFirstMapComesHereLast(t *testing.T) {
 	server := b.drawn()
 	var early atomic.Bool
 	b.out.asked = func() { // the last step there
-		if h, _ := b.Health(t.Context()); !h.NoSpace || b.here.Handed > 0 {
+		if h, _ := b.Health(t.Context()); !h.Joins || b.here.Handed > 0 {
 			early.Store(true)
 		}
 	}
@@ -220,7 +227,7 @@ func TestAFirstPublishThatIsCutOff(t *testing.T) {
 	b.there.fails = &ports.ShellError{Kind: ports.NotReached}
 	b.publish()
 	b.stage(setup.Stopped)
-	if h, _ := b.Health(t.Context()); !h.NoSpace {
+	if h, _ := b.Health(t.Context()); !h.Joins {
 		t.Fatal("this computer has the map, and the machine doesn't")
 	}
 	maps := len(b.space().Maps)
@@ -375,11 +382,22 @@ func TestASpaceWithoutAServer(t *testing.T) {
 	}
 }
 
+// It is in another space as this one begins, and leaves it for this one with the first map.
 func TestThisComputerRunsAnotherSpace(t *testing.T) {
-	b := newBeginner(t)
-	b.drawn()
+	b := newNobody(t)
+	b.here.Elsewhere(true)
+	b.begun()
+	b.ok(b.begins.AddComputer(t.Context(), domain.Switches{LAN: true}))
 	b.publish()
 	b.healthy(inSpace)
-	b.here.Elsewhere()
+
+	b.here.Elsewhere(true)
 	b.healthy(func(h domain.Health) bool { return strings.HasSuffix(h.Problem, "switch to home") })
+	b.ok(b.edits.Act(t.Context(), domain.Do(domain.Rename(b.node("laptop"), "desk"))))
+	if err := b.edits.Publish(t.Context(), false); !strings.Contains(reason(err), "switch to home") {
+		t.Errorf("published: %v", err)
+	}
+	b.here.Elsewhere(false)
+	b.healthy(inSpace)
+	b.publish()
 }

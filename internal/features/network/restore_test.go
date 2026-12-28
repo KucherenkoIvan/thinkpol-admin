@@ -59,7 +59,7 @@ func restored(t *testing.T, from *beginner, backup []byte) *beginner {
 	b := newNobody(t)
 	b.there.Machine, b.there.others = from.there.Machine, from.there.others
 	b.ok(b.begins.Restore(t.Context(), backup, string(from.key.Text)))
-	b.healthy(func(h domain.Health) bool { return h.NoSpace })
+	b.healthy(func(h domain.Health) bool { return h.Joins })
 	return b
 }
 

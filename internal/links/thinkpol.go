@@ -134,12 +134,14 @@ func Explain(err error) error {
 	var refused *grpckit.RemoteDomainError
 	if errors.As(err, &refused) {
 		why := map[string]string{
-			"map_refused":   "it is in another space, or the map is damaged",
+			"map_refused":   "it isn't in this space, or the map is damaged",
 			"map_not_newer": "it has a newer map",
 			"closed_off":    "it runs closed off, and this needs a node that doesn't",
 			"unknown_node":  "its map has no path to that server",
 
-			"already_in_space": "it is in a space",
+			"already_in_space": "it is in this space already",
+			"space_not_active": "it runs another space now: switch it to this one",
+			"files_elsewhere":  "it was started with -map or -no-config, and has its files elsewhere",
 			"config_differs":   "its config.json has none of the map's transports",
 		}[refused.Code]
 		return fmt.Errorf("thinkpol on this computer refused: %s", cmp.Or(why, strconv.Quote(refused.Code)))

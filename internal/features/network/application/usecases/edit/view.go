@@ -247,13 +247,13 @@ func NewView(m domain.CanvasReadModel, health domain.Health, now time.Time) View
 	if m.Ahead.Unseen {
 		v.Changes = append(v.Changes, d.line(domain.Change{What: domain.SpecChange}))
 	}
-	v.Unsent = last.Unsent(health, now) && !m.Restored.Is() && (!health.NoSpace || len(v.Changes) == 0)
-	if joins := health.NoSpace || last.Version == 0 && health.Self == ""; v.Lacks == "" && joins && m.Draft.Node(m.Computer) == nil {
+	v.Unsent = last.Unsent(health, now) && !m.Restored.Is() && (!health.Joins || len(v.Changes) == 0)
+	if joins := health.Joins || last.Version == 0 && health.Self == ""; v.Lacks == "" && joins && m.Draft.Node(m.Computer) == nil {
 		v.Lacks = domain.ThisComputer
 	}
 	for _, n := range d.old.Nodes {
 		build, known := health.Builds[n.ID]
-		if !known || health.NoSpace { // the space isn't there yet
+		if !known || health.Joins { // the space isn't there yet
 			continue
 		}
 		v.Known++

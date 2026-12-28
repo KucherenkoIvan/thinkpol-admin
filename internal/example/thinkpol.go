@@ -44,6 +44,7 @@ type Thinkpol struct {
 	waiting map[string]map[string][]byte
 	off     bool
 	refuses bool
+	other   bool // it runs another space
 	closed  bool // its config.json allows no ingress and no relay
 	Handed  int  // maps
 }
@@ -169,9 +170,6 @@ func (t *Thinkpol) inSpace() bool { return t.trust.SigningKey != nil }
 func (t *Thinkpol) MakeKeys(context.Context, *localapiv1.MakeKeysRequest) (*localapiv1.MakeKeysResponse, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.inSpace() {
-		return nil, &refusal{code: "already_in_space"}
-	}
 	if t.me.ID.IsZero() {
 		t.me = keyfile.NewNodeKeys()
 	}
@@ -192,8 +190,8 @@ func (t *Thinkpol) Forget() {
 	t.change(func() { t.trust, t.me, t.header, t.own = netmap.Trust{}, keyfile.NodeKeys{}, 0, netmap.Section{} })
 }
 
-// Elsewhere has it run another space.
-func (t *Thinkpol) Elsewhere() { t.change(func() { t.trust.SpaceID[0]++ }) }
+// Elsewhere has it run another space, and its member can go back.
+func (t *Thinkpol) Elsewhere(runs bool) { t.change(func() { t.other = runs }) }
 
 func (t *Thinkpol) HandInFirstMap(ctx context.Context, req *localapiv1.HandInFirstMapRequest) (*localapiv1.HandInFirstMapResponse, error) {
 	dir, err := os.MkdirTemp("", "tp")
@@ -208,14 +206,14 @@ func (t *Thinkpol) HandInFirstMap(ctx context.Context, req *localapiv1.HandInFir
 	trust, err := devmap.ReadTrust(file)
 	t.mu.Lock()
 	switch in := t.inSpace(); {
-	case in:
+	case in && trust.SpaceID == t.trust.SpaceID:
 		t.mu.Unlock()
 		return nil, &refusal{code: "already_in_space"}
 	case err != nil, t.refuses:
 		t.mu.Unlock()
 		return nil, &refusal{code: "map_refused"}
 	}
-	t.trust = trust
+	t.trust, t.other = trust, false
 	t.mu.Unlock()
 	resp, err := t.HandInMap(ctx, &localapiv1.HandInMapRequest{Map: req.GetMap()})
 	if err != nil {
@@ -235,7 +233,10 @@ func (t *Thinkpol) HandInMap(_ context.Context, req *localapiv1.HandInMapRequest
 	if err != nil {
 		return nil, &refusal{code: "map_refused"}
 	}
-	if t.mu.Lock(); version < t.header {
+	if t.mu.Lock(); t.other {
+		t.mu.Unlock()
+		return nil, &refusal{code: "space_not_active"}
+	} else if version < t.header {
 		t.mu.Unlock()
 		return nil, &refusal{code: "map_not_newer"}
 	}
@@ -252,10 +253,18 @@ func (t *Thinkpol) HandInMap(_ context.Context, req *localapiv1.HandInMapRequest
 }
 
 func (t *Thinkpol) status() *localapiv1.Status {
-	if !t.inSpace() {
-		return &localapiv1.Status{Mode: localapiv1.Mode_MODE_TUNNEL}
+	st := &localapiv1.Status{Mode: localapiv1.Mode_MODE_TUNNEL}
+	if t.inSpace() {
+		st.Spaces = append(st.Spaces, &localapiv1.Space{Id: t.trust.SpaceID.String(), Active: !t.other})
 	}
-	st := &localapiv1.Status{Mode: localapiv1.Mode_MODE_TUNNEL, SpaceId: t.trust.SpaceID.String(), MapVersion: t.header}
+	if t.other {
+		st.SpaceId, st.MapVersion = strings.Repeat("0", 31)+"1", 7
+		st.Spaces = append(st.Spaces, &localapiv1.Space{Id: st.SpaceId, Name: "work", Active: true})
+	}
+	if t.other || !t.inSpace() {
+		return st
+	}
+	st.SpaceId, st.MapVersion = t.trust.SpaceID.String(), t.header
 	if t.off {
 		return st
 	}

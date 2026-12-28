@@ -674,13 +674,13 @@ func TestWhatMayBePublished(t *testing.T) {
 }
 
 func TestTheFirstMapInTheView(t *testing.T) {
-	outside := Health{Self: "laptop", NoSpace: true}
+	outside := Health{Self: "laptop", Joins: true}
 	folder := small().Snapshot().Folder
 	folder.Maps = nil
 	begun := func(computer NodeID) CanvasReadModel {
 		return canvas(RestoreSpace(SpaceSnapshot{Folder: folder, Saved: Saved{Computer: computer}}, now))
 	}
-	if v := edit.NewView(begun(""), Health{NoSpace: true}, now); v.Lacks != ThisComputer || v.Version != 0 || len(v.Changes) == 0 {
+	if v := edit.NewView(begun(""), Health{Joins: true}, now); v.Lacks != ThisComputer || v.Version != 0 || len(v.Changes) == 0 {
 		t.Errorf("lacks %q with %d changes, version %d", v.Lacks, len(v.Changes), v.Version)
 	}
 	if v := edit.NewView(begun("laptop"), outside, now); v.Lacks != "" || v.Unsent {
@@ -713,7 +713,7 @@ func TestWhatMayBePublishedFirst(t *testing.T) {
 			saved.Machines[id] = Machine{SSH: "root@" + string(id)}
 		}
 		s := RestoreSpace(SpaceSnapshot{Folder: folder, Saved: saved}, now)
-		if err := s.CheckPublish(Health{Self: test.self, NoSpace: true}, now, false); reason(err) != want {
+		if err := s.CheckPublish(Health{Self: test.self, Joins: true}, now, false); reason(err) != want {
 			t.Errorf("%q, want %q", reason(err), want)
 		}
 	}

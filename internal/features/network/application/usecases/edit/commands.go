@@ -109,7 +109,7 @@ func (c *Commands) Publish(ctx context.Context, anyway bool) error {
 			return ports.Meant(err)
 		}
 	}
-	if health.NoSpace {
+	if health.Joins {
 		return errors.Join(c.change(ctx, domain.Published(domain.MapPublished{First: true})), c.sendFirst(ctx))
 	}
 	return errors.Join(ports.Meant(c.machines.Send(ctx)), c.change(ctx, domain.Published(domain.MapPublished{})))
