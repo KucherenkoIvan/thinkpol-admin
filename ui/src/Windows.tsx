@@ -437,11 +437,15 @@ function NodeHealth({ view, node, links }: { view: View; node: NodeView; links: 
           </div>
         </Section>
       )}
-      {links.map((link) => (
-        <Section key={link.id}>
-          <Told told={link.told.find((t) => t.by === node.id) ?? link.told[0]} wrong={link.down} title={nameOf(view, link.from === node.id ? link.to : link.from)} press={() => open('link', link.id, 'health')} />
+      {links.length > 0 && (
+        <Section>
+          {links.map((link) => (
+            <div key={link.id}>
+              <Told told={link.told.find((t) => t.by === node.id) ?? link.told[0]} wrong={link.down} title={nameOf(view, link.from === node.id ? link.to : link.from)} press={() => open('link', link.id, 'health')} />
+            </div>
+          ))}
         </Section>
-      ))}
+      )}
       {problems.length > 0 && (
         <Section title="Problems">
           {problems.map((problem) => (

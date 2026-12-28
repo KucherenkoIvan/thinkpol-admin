@@ -36,19 +36,22 @@ button {
 
 button:disabled {
   color: var(--ink-off);
-  text-shadow: 1px 1px var(--rule-lit);
   cursor: default;
 }
 
 :focus-visible {
   outline: var(--focus);
-  outline-offset: -4px;
+  outline-offset: 2px;
+}
+
+::placeholder {
+  color: var(--ink-quiet);
+  opacity: 1;
 }
 
 .mono {
   font: var(--font-figures);
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
 }
 
 .row .mono,
@@ -57,9 +60,9 @@ button:disabled {
 }
 
 .trouble,
-.row .trouble {
+.row .trouble,
+.row.trouble {
   color: var(--broken);
-  font-weight: 700;
 }
 
 .strong,
@@ -70,6 +73,10 @@ button:disabled {
 
 .row.mine {
   color: var(--new);
+}
+
+button.row.mine {
+  color: var(--chosen-line);
 }
 
 .icon {
@@ -94,11 +101,11 @@ button:disabled {
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 12px;
-  height: 44px;
+  height: 52px;
   flex: none;
-  padding: 0 6px 0 12px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
   background: var(--face);
-  box-shadow: var(--bar);
 }
 
 .top > div {
@@ -108,7 +115,11 @@ button:disabled {
 }
 
 .top > :first-child {
-  gap: 14px;
+  display: grid;
+  grid-template: auto auto / auto auto 1fr;
+  column-gap: 10px;
+  justify-items: start;
+  line-height: 1.25;
 }
 
 .top > :last-child {
@@ -116,22 +127,59 @@ button:disabled {
   gap: 4px;
 }
 
-.top h1 {
-  margin: 0;
-  font: inherit;
-  font-weight: 700;
+.eye {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  grid-row: 1 / 3;
+  border-radius: 8px;
+  background: var(--chosen);
+  color: var(--on-chosen);
+  place-items: center;
 }
 
-.top button {
-  height: 26px;
-  padding: 0 14px;
-  background: var(--face);
-  box-shadow: var(--raised);
+.eye .icon {
+  width: 24px;
+  height: 24px;
+}
+
+.eye:has(~ .trouble:not(:empty)) {
+  background: var(--broken-fill);
+}
+
+.top h1 {
+  grid-column: 2;
+  margin: 0;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.top h1:has(+ :empty) {
+  grid-row: 1 / 3;
+}
+
+.top h1 + span {
+  grid-area: 2 / 2;
+  font: var(--font-figures);
+  line-height: 1.25;
   white-space: nowrap;
 }
 
-.top button[aria-pressed='true'] {
-  box-shadow: var(--pressed);
+.top h1 + span:not(.trouble) {
+  color: var(--ink-quiet);
+}
+
+.top h1 ~ button {
+  grid-area: 1 / 3 / 3;
+}
+
+.top button {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--radius);
+  background: var(--control);
+  white-space: nowrap;
 }
 
 .top button:has(.icon) {
@@ -141,34 +189,54 @@ button:disabled {
   padding: 0 8px;
 }
 
-.layers button[aria-pressed='true'] {
-  background: var(--face-pressed);
-  font-weight: 700;
+.top .flat {
+  background: none;
 }
 
-.top .flat:not([aria-pressed='true']) {
-  box-shadow: none;
-}
-
-.top .flat:not([aria-pressed='true']):hover {
-  box-shadow: var(--raised-thin);
+.top button:not(:disabled):hover,
+.top .flat[aria-pressed='true'] {
+  background: var(--control);
 }
 
 .top .publish {
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .top .publish:not(:disabled) {
-  border: 1px solid var(--ink);
+  margin-left: 6px;
+  background: var(--new-tint);
   color: var(--new);
 }
 
 .publish i {
-  margin-left: 7px;
-  padding: 1px 6px;
+  margin: 0 -5px 0 7px;
+  padding: 2px 7px;
+  border-radius: 9px;
   background: var(--new);
-  color: var(--on-ink);
+  color: var(--on-new);
   font: var(--font-figures);
+  font-weight: 600;
+}
+
+/* one of a few: the layer, a window's tab */
+
+.layers,
+.tabs {
+  border-radius: var(--radius);
+  background: var(--control);
+}
+
+.layers button,
+.tabs button {
+  height: 26px;
+  padding: 0 14px;
+  border-radius: var(--radius);
+}
+
+.layers button[aria-pressed='true'],
+.tabs button[aria-selected='true'] {
+  background: var(--chosen) !important; /* also under the hand */
+  color: var(--on-chosen);
 }
 
 .alarm {
@@ -176,18 +244,26 @@ button:disabled {
   align-items: center;
   gap: 14px;
   flex: none;
-  padding: 7px 14px;
-  background: var(--broken);
-  box-shadow: var(--bar-alarm);
-  color: var(--on-ink);
-  font-weight: 700;
+  min-height: 34px;
+  padding: 0 16px;
+  border-radius: 0;
+  background: var(--broken-fill);
+  color: var(--on-broken);
   text-align: left;
+}
+
+.alarm:focus-visible {
+  outline-color: var(--on-broken);
+  outline-offset: -4px;
+}
+
+.alarm span:first-child {
+  font-weight: 600;
 }
 
 .alarm span:last-child {
   margin-left: auto;
   overflow: hidden;
-  font-weight: 400;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -206,14 +282,6 @@ main {
   inset: 0;
 }
 
-.canvas::after {
-  position: absolute;
-  inset: 0;
-  box-shadow: var(--sunk);
-  content: '';
-  pointer-events: none;
-}
-
 .react-flow {
   --xy-background-pattern-color: var(--dot);
 }
@@ -223,12 +291,13 @@ main {
 }
 
 .react-flow__attribution a {
-  color: var(--ink-off);
+  color: var(--ink-quiet);
 }
 
 .react-flow__node:focus-visible {
+  border-radius: var(--radius-group);
   outline: var(--focus);
-  outline-offset: 5px;
+  outline-offset: 6px;
 }
 
 .react-flow__node:has(.asks),
@@ -237,45 +306,43 @@ main {
 }
 
 .card {
-  --around: var(--raised);
-  --edge: transparent;
-  --ring-width: 0;
+  --around: var(--edge);
+  --ring-width: 1px;
   position: relative;
   display: grid;
-  grid-template: 48px 1fr / 44px minmax(0, 1fr) 24px;
+  grid-template: 54px 1fr / 52px minmax(0, 1fr) 28px;
   align-items: center;
   width: 212px;
   height: 54px;
-  padding: 3px;
-  border-radius: var(--radius);
-  background: var(--face);
-  box-shadow:
-    var(--around),
-    0 0 0 var(--ring-width) var(--edge);
+  border-radius: var(--radius-group);
+  background: var(--card);
+  box-shadow: 0 0 0 var(--ring-width) var(--around);
   cursor: grab;
 }
 
 .card .picture {
   display: grid;
-  height: 100%;
+  width: 36px;
+  height: 36px;
+  margin-left: 9px;
+  border-radius: 8px;
+  background: var(--control);
   place-items: center;
-  background: var(--paper);
-  box-shadow: var(--sunk-thin);
 }
 
 .card .picture .icon {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
 }
 
 .card.closed-off .picture {
-  background: var(--ink);
+  background: var(--tile);
   color: var(--on-ink);
 }
 
 .card .text {
   min-width: 0;
-  padding: 0 4px 0 10px;
+  padding: 0 4px 0 3px;
 }
 
 .card b,
@@ -286,8 +353,13 @@ main {
   white-space: nowrap;
 }
 
+.card b {
+  font-weight: 600;
+}
+
 .card .says {
   color: var(--ink-quiet);
+  font: var(--font-figures);
 }
 
 .card .says:empty {
@@ -298,22 +370,24 @@ main {
   width: 100%;
   height: auto;
   padding: 0;
-  border-bottom: var(--line) solid var(--new);
+  border-radius: 0;
   background: none;
-  box-shadow: none;
-  font-weight: 700;
+  box-shadow: 0 var(--stroke) var(--chosen-line);
+  font-weight: 600;
 }
 
 .card .code {
   color: var(--new);
-  font: var(--font-code);
-  letter-spacing: 0.06em;
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
 }
 
 .card .plug {
   position: static;
   display: grid;
-  width: 24px;
+  width: 28px;
   height: 100%;
   border: 0;
   background: none;
@@ -323,16 +397,16 @@ main {
 }
 
 .card .plug::before {
-  width: 8px;
-  height: 8px;
-  border: 2px solid var(--paper);
-  outline: 1px solid var(--ink);
-  background: var(--ink);
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--wire);
+  border-radius: 50%;
   content: '';
 }
 
 .card .plug:hover::before {
-  background: var(--new);
+  border-color: var(--chosen-line);
+  background: var(--chosen-line);
 }
 
 /* takes the end of a pulled line anywhere on the card */
@@ -347,62 +421,66 @@ main {
 }
 
 .card.new {
-  --edge: var(--new);
-  background: var(--new-tint);
+  --around: var(--new-line);
   --ring-width: var(--ring);
+  background: var(--new-tint);
 }
 
 .card.new .says {
   color: var(--new);
 }
 
-.card.new.closed-off .picture {
-  background: var(--new);
+.card.new .picture {
+  background: var(--new-line);
+  color: var(--on-new);
 }
 
 .card.changed::after {
   position: absolute;
   top: -5px;
   left: -5px;
-  width: 9px;
-  height: 9px;
-  border-radius: var(--radius-dot);
-  outline: 1px solid var(--paper);
-  background: var(--new);
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--ground);
+  border-radius: 50%;
+  background: var(--new-line);
   content: '';
 }
 
 .card.broken {
-  --edge: var(--broken);
-  background: var(--broken-tint);
+  --around: var(--broken);
   --ring-width: var(--ring);
+  background: var(--broken-tint);
 }
 
 .card.broken .says {
   color: var(--broken);
-  font-weight: 700;
 }
 
-.card.broken.closed-off .picture {
-  background: var(--broken);
+.card.broken .picture {
+  background: var(--broken-fill);
+  color: var(--on-broken);
 }
 
 .card.gone {
-  --around: 0 0 transparent;
-  outline: 1px dashed var(--new);
-  background: var(--paper);
-  color: var(--ink-off);
+  --ring-width: 0;
+  outline: 1.5px dashed var(--new-line);
+  background: none;
+  color: var(--ink-quiet);
+}
+
+.card.gone .picture {
+  background: none;
+  color: inherit;
 }
 
 .card.gone b {
   text-decoration: line-through;
 }
 
-.card.selected:not(.new) {
-  box-shadow:
-    var(--around),
-    0 0 0 1px var(--paper),
-    0 0 0 3px var(--chosen);
+.card.selected {
+  outline: 2.5px solid var(--chosen-line);
+  outline-offset: 2px;
 }
 
 .card.dim {
@@ -410,33 +488,31 @@ main {
 }
 
 .card.can {
-  --edge: var(--ink);
-  --ring-width: 1px;
+  --around: var(--ink);
 }
 
 .card:has(> .connectingto.valid) {
-  --edge: var(--new);
+  --around: var(--new-line);
   --ring-width: 3px;
 }
 
 .card.asks {
+  --around: var(--new-line);
+  --ring-width: var(--ring);
   height: 92px;
-  box-shadow:
-    var(--around),
-    0 0 0 var(--ring) var(--new),
-    var(--shade-high);
 }
 
 .dragging .card {
-  box-shadow: var(--around), var(--shade-high);
+  --around: var(--ink-quiet);
   cursor: grabbing;
 }
 
 .card .answer {
   display: flex;
   grid-column: 1 / -1;
-  gap: 4px;
-  padding: 0 4px 2px;
+  align-self: start;
+  gap: 6px;
+  padding: 0 9px;
 }
 
 .card .answer button {
@@ -446,38 +522,42 @@ main {
 .chip,
 .version {
   position: absolute;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 9px;
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--edge);
+  color: var(--ink-quiet);
   font: var(--font-figures);
+  font-size: 11px;
+  line-height: 18px;
   white-space: nowrap;
 }
 
 .chip {
   top: -10px;
-  right: 8px;
-  padding: 1px 6px;
-  background: var(--ink);
-  color: var(--on-ink);
+  right: 10px;
 }
 
 .chip.new {
   background: var(--new);
+  box-shadow: none;
+  color: var(--on-new);
 }
 
 .chip.broken {
-  background: var(--broken);
+  background: var(--broken-fill);
+  box-shadow: none;
+  color: var(--on-broken);
 }
 
 .version {
-  right: 28px;
+  right: 10px;
   bottom: -9px;
-  padding: 0 6px;
-  border: 1px solid var(--ink);
-  background: var(--paper);
-  color: var(--ink-quiet);
 }
 
 .version.ok {
-  background: var(--ink);
-  color: var(--on-ink);
+  color: var(--good);
 }
 
 /* lines */
@@ -489,8 +569,8 @@ main {
 }
 
 .wire .line {
-  stroke: var(--ink-off);
-  stroke-width: calc(var(--line) + var(--busy));
+  stroke: var(--wire);
+  stroke-width: calc(var(--stroke) + var(--busy));
 }
 
 .wire .press {
@@ -501,7 +581,7 @@ main {
 
 .wire .flow {
   stroke: var(--ground);
-  stroke-width: calc(var(--line) + var(--busy));
+  stroke-width: calc(var(--stroke) + var(--busy));
   stroke-dasharray: 3 19;
   animation: flow var(--pace) linear infinite;
 }
@@ -512,25 +592,32 @@ main {
   }
 }
 
-.wire:hover .line,
+.wire:hover .line {
+  stroke: var(--ink);
+}
+
 .wire.on .line,
 .react-flow__edge:focus-visible .line {
-  stroke: var(--ink);
+  stroke: var(--chosen-line);
+}
+
+.react-flow__edge:focus-visible {
+  outline: 0; /* its line shows it, a box around a slanting one is no help */
 }
 
 .wire.on .line,
 .wire.new .line,
 .wire.broken .line,
 .react-flow__edge:focus-visible .line {
-  stroke-width: calc(var(--line-strong) + var(--busy));
+  stroke-width: calc(var(--stroke-strong) + var(--busy));
 }
 
 .wire.new .line {
-  stroke: var(--new);
+  stroke: var(--new-line);
 }
 
 .wire.gone .line {
-  stroke: var(--new);
+  stroke: var(--new-line);
   stroke-dasharray: 4 5;
 }
 
@@ -553,8 +640,8 @@ main {
 }
 
 [data-layer='overlay'] .wire .line {
-  stroke: var(--rule);
-  stroke-width: var(--line-faint);
+  stroke: var(--wire);
+  stroke-width: var(--stroke-faint);
 }
 
 [data-layer='overlay'] .wire .press {
@@ -566,8 +653,8 @@ main {
 }
 
 .pulled path {
-  stroke: var(--new);
-  stroke-width: var(--line-strong);
+  stroke: var(--new-line);
+  stroke-width: var(--stroke-strong);
   stroke-dasharray: 5 5;
 }
 
@@ -576,7 +663,7 @@ main {
 }
 
 .pulled circle {
-  fill: var(--new);
+  fill: var(--new-line);
 }
 
 .routes {
@@ -596,69 +683,73 @@ main {
 }
 
 .route.new {
-  stroke: var(--new);
+  stroke: var(--new-line);
 }
 
 .route.gone {
   opacity: 0.6;
-  stroke: var(--new);
+  stroke: var(--new-line);
   stroke-dasharray: 5 6;
 }
 
 .talk {
-  stroke: var(--ink-off);
-  stroke-width: var(--line);
+  stroke: var(--wire);
+  stroke-width: var(--stroke);
 }
 
 .talk.on {
-  stroke: var(--ink);
-  stroke-width: var(--line-strong);
+  stroke: var(--chosen-line);
+  stroke-width: var(--stroke-strong);
 }
 
 .talk.new {
-  stroke: var(--new);
-  stroke-width: var(--line-strong);
+  stroke: var(--new-line);
+  stroke-width: var(--stroke-strong);
 }
 
 .talk.gone {
-  stroke: var(--new);
+  stroke: var(--new-line);
   stroke-dasharray: 4 5;
 }
 
 .internet {
   position: absolute;
-  border-left: 2px solid var(--ink);
+  border-radius: var(--radius-window);
+  background: var(--area);
 }
 
 .internet svg {
-  width: 100%;
-  height: 100%;
-}
-
-.internet pattern path {
-  stroke: var(--hatch);
+  display: none;
 }
 
 .internet > b {
   position: absolute;
   top: -24px;
-  left: 12px;
+  left: 4px;
+  color: var(--ink-quiet);
+  font-weight: 600;
 }
 
 .door {
   position: absolute;
-  left: 12px;
+  left: 8px;
   max-width: 134px;
   padding: 6px 10px;
-  background: var(--face);
-  box-shadow: var(--raised);
+  border-radius: 8px;
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--edge);
   pointer-events: all;
   text-align: left;
   transform: translateY(-50%);
 }
 
+.door:hover {
+  background: var(--group);
+}
+
 .door.new {
-  box-shadow: var(--raised), 0 0 0 var(--ring) var(--new);
+  background: var(--new-tint);
+  box-shadow: 0 0 0 var(--ring) var(--new-line);
 }
 
 .door span {
@@ -670,86 +761,97 @@ main {
 /* buttons and fields */
 
 .button {
-  height: 26px;
-  padding: 0 11px;
-  background: var(--face);
-  box-shadow: var(--raised);
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--radius);
+  background: var(--control);
   white-space: nowrap;
 }
 
-.button:not(:disabled):active,
-.small:active,
-.top button:not(:disabled):active {
-  box-shadow: var(--pressed);
+.button:not(:disabled):hover,
+.small:hover {
+  background: var(--control-lit);
 }
 
-.button.main {
-  border: 1px solid var(--ink);
-  font-weight: 700;
+.button.main:not(:disabled) {
+  background: var(--chosen);
+  color: var(--on-chosen);
 }
 
-.button.main:hover {
-  background: var(--face-lit);
+.button.main:not(:disabled):hover {
+  background: color-mix(in srgb, var(--chosen), #000 12%);
 }
 
-.button.main.danger {
-  color: var(--broken);
+.button.main.danger:not(:disabled) {
+  background: var(--broken-fill);
+  color: var(--on-broken);
 }
 
 .button.remove {
-  color: var(--danger);
+  color: var(--broken);
 }
 
 .button.square {
   display: grid;
-  width: 30px;
-  height: 30px;
+  width: 32px;
   padding: 0;
   place-items: center;
 }
 
 .small {
   display: grid;
-  width: 17px;
-  height: 15px;
+  width: 20px;
+  height: 20px;
   flex: none;
   padding: 0;
-  background: var(--face);
-  box-shadow: var(--raised);
+  border-radius: 50%;
+  background: var(--control);
   color: var(--ink);
   font: var(--font-small);
-  font-weight: 700;
+  line-height: 1;
   place-items: center;
 }
 
-.small:focus-visible {
-  outline-offset: 1px;
-}
-
 .field {
-  width: 150px;
-  height: 24px;
-  padding: 0 6px;
+  width: 140px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius);
   background: var(--paper);
-  box-shadow: var(--sunk);
+  box-shadow: inset 0 0 0 1px var(--edge);
   user-select: text;
 }
 
 .field:focus {
-  outline: 0;
+  outline: var(--focus);
+  outline-offset: -1px;
+}
+
+select.field {
+  width: auto;
+  min-width: 96px;
+  max-width: 160px;
+  padding: 0 22px 0 9px;
+  appearance: none;
+  background: var(--control) url('./select.svg') right 8px center / 8px 12px no-repeat;
+  box-shadow: none;
+  text-overflow: ellipsis;
+}
+
+select.field:hover {
+  background-color: var(--control-lit);
 }
 
 .row .field {
   color: var(--ink);
 }
 
-.row .field.changed {
-  color: var(--new);
+.row select.inherited {
+  color: var(--ink-quiet);
 }
 
-.row select.inherited,
-.defaults ::placeholder {
-  color: var(--ink-off);
+.row .field.changed {
+  color: var(--new);
 }
 
 .defaults {
@@ -758,7 +860,7 @@ main {
 }
 
 .defaults .field {
-  width: 112px;
+  width: 124px;
 }
 
 .defaults .below {
@@ -779,22 +881,38 @@ main {
 }
 
 .switch {
-  width: 15px;
-  height: 15px;
+  position: relative;
+  width: 36px;
+  height: 21px;
   flex: none;
   padding: 0;
-  background: var(--paper);
-  box-shadow: var(--sunk);
-  font: var(--font-small);
-  font-weight: 700;
+  border-radius: 11px;
+  background: var(--track);
+  transition: background 0.12s;
+}
+
+.switch::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 19px;
+  height: 17px;
+  border-radius: 9px;
+  background: var(--knob);
+  content: '';
+  transition: left 0.12s;
+}
+
+.switch[aria-checked='true'] {
+  background: var(--chosen);
 }
 
 .switch[aria-checked='true']::after {
-  content: '✔';
+  left: 15px;
 }
 
 .switch:disabled {
-  background: none;
+  opacity: 0.45;
 }
 
 .row.cant {
@@ -802,15 +920,15 @@ main {
 }
 
 .switch.changed {
-  box-shadow: var(--sunk), 0 0 0 var(--ring) var(--new);
+  box-shadow: 0 0 0 2px var(--group), 0 0 0 4px var(--new-line);
 }
 
-.switch:focus-visible {
-  outline-offset: 3px;
+.switch.changed:focus-visible {
+  outline-offset: 5px;
 }
 
 .button.file {
-  line-height: 26px;
+  line-height: 28px;
   cursor: pointer;
 }
 
@@ -822,7 +940,7 @@ main {
 
 .button.file:focus-within {
   outline: var(--focus);
-  outline-offset: -4px;
+  outline-offset: 2px;
 }
 
 .row > .folder {
@@ -835,20 +953,17 @@ main {
   position: absolute;
   z-index: 20;
   width: 284px;
-  padding: 3px;
-  border-radius: var(--radius);
+  border-radius: var(--radius-window);
   background: var(--face);
-  box-shadow: var(--frame), var(--shade);
+  box-shadow: var(--shade);
 }
 
 .window > header {
   display: flex;
   align-items: center;
-  gap: 6px;
-  height: 22px;
-  padding: 0 3px 0 5px;
-  background: var(--title);
-  color: var(--on-ink);
+  gap: 8px;
+  height: 42px;
+  padding: 0 12px 0 16px;
 }
 
 .window > header .small {
@@ -856,8 +971,8 @@ main {
 }
 
 .window > header .icon {
-  width: 15px;
-  height: 15px;
+  width: 18px;
+  height: 18px;
 }
 
 .window > header b,
@@ -865,7 +980,7 @@ main {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-weight: 700;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -874,42 +989,29 @@ main {
   flex: 0 1 auto; /* the rest of the bar is for dragging */
   field-sizing: content;
   width: auto;
-  height: 18px;
-  margin-left: -4px;
-  padding: 1px 4px;
+  height: 24px;
+  margin-left: -6px;
+  padding: 0 6px;
   background: none;
   box-shadow: none;
 }
 
 .window > header .title:hover {
-  background: var(--title-lit);
+  background: var(--group);
 }
 
 .window > header .title:focus {
   background: var(--paper);
-  color: var(--ink);
 }
 
 .tabs {
-  position: relative;
-  z-index: 1;
   display: flex;
-  padding: 7px 5px 0;
+  margin: 0 12px 12px;
 }
 
 .tabs button {
-  height: 22px;
-  margin-top: 2px;
-  padding: 0 11px;
-  box-shadow: var(--tab);
-}
-
-.tabs button[aria-selected='true'] {
-  z-index: 1;
-  height: 25px;
-  margin: 0 -2px -1px;
-  padding: 0 13px;
-  background: var(--face);
+  flex: 1;
+  padding: 0 6px;
 }
 
 .tabs i {
@@ -917,42 +1019,55 @@ main {
   width: 7px;
   height: 7px;
   margin-left: 6px;
-  border-radius: var(--radius-dot);
+  border-radius: 50%;
   background: var(--broken);
   vertical-align: 1px;
 }
 
-.page {
-  margin: 0 5px 5px;
-  padding: 2px;
-  box-shadow: var(--page);
+.tabs [aria-selected='true'] i {
+  background: var(--broken-fill);
+  box-shadow: 0 0 0 1.5px var(--on-chosen);
 }
+
+/* a group of rows, its title above it */
 
 .section {
-  padding: 9px 11px;
-}
-
-.section:not(:last-child) {
-  border-bottom: 1px solid var(--rule);
-  box-shadow: 0 1px var(--rule-lit);
+  margin: 0 12px 12px;
 }
 
 .section > h4 {
-  display: flex;
-  justify-content: space-between;
-  margin: 0 0 5px;
+  margin: 0 4px 6px;
+  color: var(--ink-quiet);
   font: var(--font-small);
 }
 
-.section > .chart + h4 {
-  margin: 3px 0 0;
+.group,
+.list {
+  border-radius: var(--radius-group);
+  background: var(--group);
+  overflow: hidden;
+}
+
+/* a line between two rows, and none before what belongs to the row above it */
+:is(.group, .group > .scroll, .list) > * + :not(.below, .mono) {
+  border-top: 1px solid var(--line);
+}
+
+.group > h4 {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  padding: 8px 12px;
+  border: 0 !important;
+  font: var(--font-figures);
 }
 
 .row {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 26px;
+  min-height: 36px;
+  padding: 4px 12px;
 }
 
 .row > span:first-child {
@@ -963,17 +1078,31 @@ main {
   white-space: nowrap;
 }
 
+.row + .row.mono,
+.group > div:not(.scroll) > .row + .row:not(.old) {
+  min-height: 0;
+  margin-top: -7px;
+  padding: 0 12px 8px;
+  color: var(--ink-quiet);
+  font: var(--font-figures);
+}
+
 button.row {
-  width: calc(100% + 12px);
-  margin: 0 -6px;
-  padding: 0 6px;
+  width: 100%;
+  border-radius: 0;
   text-align: left;
 }
 
-button.row:hover,
-button.row:hover .mono {
-  background: var(--chosen);
-  color: var(--on-ink);
+button.row:disabled {
+  color: inherit;
+}
+
+button.row:not(:disabled):hover {
+  background: var(--control);
+}
+
+button.row:focus-visible {
+  outline-offset: -2px;
 }
 
 .row.old,
@@ -983,6 +1112,8 @@ button.row:hover .mono {
 
 .was {
   display: block;
+  margin-top: -4px;
+  padding: 0 21px 7px 12px;
   color: var(--ink-quiet);
   font: var(--font-figures);
   text-align: right;
@@ -994,7 +1125,7 @@ button.row:hover .mono {
 }
 
 .scroll.health {
-  max-height: min(420px, calc(100vh - 200px));
+  max-height: min(420px, calc(100vh - 220px));
 }
 
 .health .row,
@@ -1014,29 +1145,36 @@ button.row:hover .mono {
 
 .copy {
   display: flex;
-  gap: 5px;
+  gap: 6px;
+  padding: 8px;
 }
 
-.copy output {
+.copy output,
+.copy input {
   flex: 1;
   min-width: 0;
 }
 
 .copy output,
+.whole,
+.key {
+  font: var(--font-exact);
+}
+
+.copy output,
 .row output {
   overflow: hidden;
-  line-height: 24px;
+  line-height: 26px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .window footer {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
-  gap: 6px;
-  padding: 8px 9px;
-  border-top: 1px solid var(--rule);
-  box-shadow: inset 0 1px var(--rule-lit);
+  gap: 8px;
+  padding: 0 12px 12px;
 }
 
 .window footer :first-child {
@@ -1047,12 +1185,10 @@ button.row:hover .mono {
   margin: 0 0 0 auto;
 }
 
-.section > p {
+.group > p,
+.whole {
   margin: 0;
-}
-
-.section > p + p {
-  margin-top: 6px;
+  padding: 8px 12px;
 }
 
 .whole {
@@ -1061,27 +1197,33 @@ button.row:hover .mono {
 }
 
 .below {
-  margin: -3px 23px 5px 0;
+  margin-top: -4px;
+  padding: 0 12px 8px;
+  color: var(--ink-quiet);
   text-align: right;
+}
+
+.below.trouble {
+  color: var(--broken);
 }
 
 .row.below {
   justify-content: flex-end;
-  min-height: 18px;
+  min-height: 0;
 }
 
 .meter {
-  display: flex;
-  gap: 2px;
-  height: 20px;
-  margin: 9px 11px;
-  padding: 3px;
-  background: var(--paper);
-  box-shadow: var(--sunk);
+  height: 6px;
+  margin: 4px 16px 16px;
+  border-radius: 3px;
+  background: var(--control);
+  overflow: hidden;
 }
 
 .meter i {
-  width: 9px;
+  float: left;
+  width: calc(100% / 23);
+  height: 100%;
   background: var(--chosen);
 }
 
@@ -1089,28 +1231,25 @@ button.row:hover .mono {
   display: block;
   width: 100%;
   height: 74px;
-  padding: 3px;
-  background: var(--paper);
-  box-shadow: var(--sunk);
 }
 
 .chart path {
   fill: none;
-  stroke-width: var(--line);
+  stroke-width: var(--stroke);
   vector-effect: non-scaling-stroke;
 }
 
 .chart .area {
-  fill: var(--area);
+  fill: var(--control);
 }
 
 .chart .delay {
-  stroke: var(--ink);
+  stroke: var(--ink-quiet);
 }
 
 .chart .silence {
   stroke: var(--broken);
-  stroke-width: var(--line-strong);
+  stroke-width: var(--stroke-strong);
 }
 
 /* before there is a canvas */
@@ -1118,53 +1257,49 @@ button.row:hover .mono {
 .middle {
   top: 44%;
   left: 50%;
-  width: 330px;
+  width: 360px;
   transform: translate(-50%, -50%);
 }
 
 .key {
-  margin: 8px 9px;
-  padding: 9px 11px;
-  background: var(--paper);
-  box-shadow: var(--sunk);
-  font: var(--font-figures);
+  margin: 0 12px 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-group);
+  background: var(--group);
   overflow-wrap: anywhere;
   user-select: text;
   white-space: pre-wrap;
 }
 
 @media print {
+  :root {
+    color-scheme: light;
+  }
+
   .top,
   .window:has(.key) :is(header .icon, .section, footer) {
     display: none;
   }
 
-  .window:has(.key),
-  .window .key {
+  .window:has(.key) {
     box-shadow: none;
-  }
-
-  .window > header {
-    color: var(--ink);
   }
 }
 
 /* what is published and what will be */
 
 .panel {
-  top: 6px;
-  right: 6px;
+  top: 10px;
+  right: 10px;
   z-index: 31;
-  width: 344px;
+  width: 360px;
 }
 
 .list {
   max-height: 330px;
-  margin: 6px;
-  padding: 4px;
+  margin: 0 12px 12px;
+  padding: 0;
   overflow: auto;
-  background: var(--paper);
-  box-shadow: var(--sunk);
   list-style: none;
 }
 
@@ -1172,8 +1307,8 @@ button.row:hover .mono {
   display: flex;
   align-items: center;
   gap: 9px;
-  min-height: 26px;
-  padding: 0 4px 0 7px;
+  min-height: 36px;
+  padding: 4px 12px;
 }
 
 .list li > span:not(.mono) {
@@ -1187,13 +1322,12 @@ button.row:hover .mono {
 .list i {
   width: 10px;
   color: var(--new);
-  font: var(--font-figures);
-  font-weight: 700;
+  font-style: normal;
+  font-weight: 600;
   text-align: center;
 }
 
 .list:not(.maps) li > span:not(.mono) {
-  padding: 4px 0;
   overflow-wrap: anywhere;
   white-space: normal; /* a default may reach many nodes */
 }
@@ -1204,15 +1338,11 @@ button.row:hover .mono {
 }
 
 .list li:hover:has(.small) {
-  background: var(--chosen);
-  color: var(--on-ink);
-}
-
-.list li:hover:has(.small) :is(em, i) {
-  color: inherit;
+  background: var(--control);
 }
 
 .list .small {
+  background: var(--card);
   opacity: 0;
 }
 
@@ -1222,23 +1352,26 @@ button.row:hover .mono {
 }
 
 .maps li {
-  min-height: 40px;
+  min-height: 48px;
 }
 
 .maps em {
   display: block;
+  font: var(--font-figures);
 }
 
 .maps b {
-  font-weight: 700;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
 }
 
 .panel dl {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 3px 14px;
+  gap: 4px 14px;
   margin: 0;
-  padding: 9px 13px;
+  padding: 0 16px 14px;
 }
 
 .panel dt {
@@ -1251,15 +1384,15 @@ button.row:hover .mono {
 }
 
 .mark {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   flex: none;
   fill: none;
   stroke-width: 1.6;
 }
 
 .mark circle {
-  stroke: var(--ink-off);
+  stroke: var(--wire);
 }
 
 .mark path {
@@ -1267,13 +1400,17 @@ button.row:hover .mono {
 }
 
 .mark.ok circle {
-  fill: var(--ink);
-  stroke: var(--ink);
+  fill: var(--good);
+  stroke: var(--good);
 }
 
 .mark.broken circle {
-  fill: var(--broken);
-  stroke: var(--broken);
+  fill: var(--broken-fill);
+  stroke: var(--broken-fill);
+}
+
+.mark.broken path {
+  stroke: var(--on-broken);
 }
 
 .mark.doubtful path {
@@ -1289,7 +1426,7 @@ button.row:hover .mono {
 }
 
 .mark.coming circle {
-  stroke: var(--area);
+  stroke: var(--control);
 }
 
 .mark.coming path {
@@ -1320,71 +1457,81 @@ button.row:hover .mono {
   pointer-events: auto;
 }
 
-.tools > .button {
-  height: 30px;
+.tools > .button,
+.palette {
+  height: 32px;
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--edge);
+}
+
+.tools > .button:not(:disabled):hover,
+.palette button:hover {
+  background: var(--control);
 }
 
 .palette {
   display: flex;
   margin-right: auto;
-  padding: 4px;
-  background: var(--face);
-  box-shadow: var(--frame);
+  border-radius: var(--radius);
 }
 
 .palette button {
   display: flex;
   align-items: center;
   gap: 7px;
-  height: 30px;
+  height: 32px;
   padding: 0 13px 0 9px;
   cursor: grab;
   touch-action: none;
 }
 
-.palette button:hover {
-  box-shadow: var(--raised-thin);
-}
-
 .tag {
   position: fixed;
   z-index: 40;
-  padding: 2px 6px;
-  border: 1px solid var(--ink);
-  background: var(--note);
+  padding: 4px 9px;
+  border-radius: var(--radius);
+  background: var(--face);
+  box-shadow: 0 0 0 1px var(--edge);
   pointer-events: none;
   white-space: nowrap;
 }
 
 .tag.no {
-  color: var(--ink-off);
+  color: var(--ink-quiet);
 }
 
 .menu {
   position: fixed;
   z-index: 35;
   min-width: 150px;
-  padding: 3px;
+  padding: 5px;
+  border-radius: var(--radius-group);
   background: var(--face);
-  box-shadow: var(--frame), var(--shade);
+  box-shadow: var(--shade);
 }
 
 .menu button {
   display: block;
   width: 100%;
-  padding: 4px 18px;
+  padding: 5px 10px;
   text-align: left;
 }
 
 .menu button:hover,
 .menu button:focus-visible {
+  outline: 0;
   background: var(--chosen);
-  color: var(--on-ink);
+  color: var(--on-chosen);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .wire .flow,
   .mark.coming {
     animation: none;
+  }
+
+  .switch,
+  .switch::after {
+    transition: none;
   }
 }
