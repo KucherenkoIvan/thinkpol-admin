@@ -5,8 +5,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
-	"maps"
-	"slices"
 	"strings"
 
 	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
@@ -183,30 +181,9 @@ func (p *printer) list(indent int, name string, n int, item func(int)) {
 
 // defaults prints those there are, by their keys in config.json.
 func (p *printer) defaults(d netmap.Defaults) {
-	for _, o := range []struct {
-		key string
-		on  *bool
-	}{{"kill_switch", d.KillSwitch}, {"allow_local_network", d.AllowLocalNetwork}, {"connect_on_boot", d.ConnectOnBoot}} {
-		if o.on != nil {
-			p.line(0, "default %s: %s", o.key, onOff(*o.on))
-		}
-	}
-	if d.SplitTunnel != "" {
-		p.line(0, "default split_tunnel: %s", d.SplitTunnel)
-	}
-	if len(d.DNSUpstreams) > 0 {
-		p.line(0, "default dns.upstream: %v", d.DNSUpstreams)
-	}
-	if d.RedialInterval != nil {
-		p.line(0, "default link_redial_interval_ms: %d", d.RedialInterval.Milliseconds())
-	}
-	for _, name := range slices.Sorted(maps.Keys(d.Links)) {
-		l := d.Links[name]
-		if l.WakeupLimit != nil {
-			p.line(0, "default transports.%s.wakeup_limit_seconds: %d", name, int(l.WakeupLimit.Seconds()))
-		}
-		if l.IdleCheck != nil {
-			p.line(0, "default transports.%s.idle_check: %v to %v", name, l.IdleCheck.Min, l.IdleCheck.Max)
+	for _, o := range optionsOf(d, nil) {
+		if o.Value != "" {
+			p.line(0, "default %s: %s", o.Key, o.Value)
 		}
 	}
 }

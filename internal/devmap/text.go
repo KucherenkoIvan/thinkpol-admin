@@ -168,9 +168,9 @@ func (t *specText) splice(from, to int, with string) {
 	}
 }
 
-// inFlow quotes a value that a flow list or mapping would misread.
+// inFlow quotes a value that a flow list or mapping would misread, unless it is one.
 func inFlow(text string) string {
-	if !strings.HasPrefix(text, "[") && strings.ContainsAny(text, "[]{},") {
+	if !strings.HasPrefix(text, "[") && !strings.HasPrefix(text, "{") && strings.ContainsAny(text, "[]{},") {
 		return `"` + text + `"`
 	}
 	return text
@@ -243,6 +243,40 @@ func (t *specText) put(field, text string, place ...any) {
 	} else {
 		t.addLines(t.lineOf(t.end(last))+1, strings.Repeat(" ", all[0].(*ast.MappingValueNode).Key.GetToken().Position.Column-1)+field+": "+text)
 	}
+}
+
+// putIn is put for a field inside of others, which are added too if they are missing.
+func (t *specText) putIn(fields []string, text string, place ...any) {
+	_, n, _ := t.find(place...)
+	switch {
+	case n == nil:
+		return
+	case len(inside(n)) == 0: // nothing that a field could go behind
+		t.fail(n.GetToken().Position.Line)
+		return
+	case len(fields) > 1 && indexOf(n, fields[0]) >= 0:
+		t.putIn(fields[1:], text, append(slices.Clone(place), fields[0])...)
+		return
+	}
+	for _, field := range slices.Backward(fields[1:]) {
+		text = "{" + field + ": " + text + "}"
+	}
+	if all := inside(n); len(place) == 0 && len(fields) > 1 && !isFlow(n) { // as the other parts of a file
+		t.addLines(t.lineOf(t.end(all[len(all)-1]))+1, fields[0]+":", "  "+text[1:len(text)-1])
+		return
+	}
+	t.put(fields[0], text, place...)
+}
+
+// removeOut takes a field out with those around it that have no other.
+func (t *specText) removeOut(place ...any) {
+	for len(place) > 1 {
+		if parent, _, _ := t.find(place...); len(inside(parent)) != 1 {
+			break
+		}
+		place = place[:len(place)-1]
+	}
+	t.remove(place...)
 }
 
 func (t *specText) addLines(line int, lines ...string) {

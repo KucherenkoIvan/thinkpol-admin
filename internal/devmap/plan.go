@@ -336,10 +336,11 @@ func (p *planner) assignAddresses() error {
 func (p *planner) writeSections() error {
 	s := p.s
 	p.sections = make([]netmap.Section, len(s.Nodes))
+	defaults := s.NodeDefaults()
 	for i, n := range s.Nodes {
 		node := netmap.NodeSettings{
 			ID: p.ids[i], Switches: n.Switches, IPv4: p.ipv4[i], IPv6: p.ipv6[i], IPv4Network: p.v4, IPv6Network: p.v6,
-			Defaults: n.Defaults,
+			Defaults: defaults[i],
 		}
 		for _, l := range n.Listeners {
 			nl := netmap.Listener{Transport: l.Transport, Address: l.AddrPort, Settings: []byte(l.Settings)}
