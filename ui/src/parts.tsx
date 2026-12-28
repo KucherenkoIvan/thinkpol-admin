@@ -89,6 +89,30 @@ export const left = (until: number) => {
   return `${Math.floor(hours / 24)} d ${hours % 24} h left`
 }
 
+// KeyField takes the recovery key off paper or out of its file. What has it holds it in the
+// page's memory only, no longer than it needs it.
+export const KeyField = ({ value, type }: { value: string; type: (key: string) => void }) => (
+  <div className="row">
+    <span>Recovery key</span>
+    <input className="field mono" aria-label="Recovery key" value={value} autoComplete="off" spellCheck={false} onChange={(event) => type(event.target.value)} />
+    <FileButton label="Recovery key file" pick={(file) => void file.text().then(type)} />
+  </div>
+)
+
+export const FileButton = ({ label, pick }: { label: string; pick: (file: File) => void }) => (
+  <label className="button file">
+    File…
+    <input
+      type="file"
+      aria-label={label}
+      onChange={({ target }) => {
+        if (target.files?.[0]) pick(target.files[0])
+        target.value = '' // the same file may be picked again
+      }}
+    />
+  </label>
+)
+
 type FieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange'> & {
   value: string
   save: (value: string) => Action

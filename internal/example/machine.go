@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -207,6 +208,9 @@ func (m Machine) Allowed() string { return m.read(service) }
 func (m Machine) Keys() string    { return m.read(nodeKey) }
 func (m Machine) KeyFile() string { return m.path(nodeKey) }
 
+// RunsMap has it run the map there as if that were of this version.
+func (m Machine) RunsMap(version string) error { return m.write(runs, []byte(version)) }
+
 func (m Machine) path(name string) string { return filepath.Join(m.Dir, "root", name) }
 
 func (m Machine) has(name string) bool {
@@ -309,7 +313,9 @@ func (m Machine) Run(script string, args []string, input []byte) (string, error)
 		}
 		return "", m.write(runs, []byte(args[0]))
 	case is("map version"):
-		return done(m.read(runs) == args[0])
+		has, _ := strconv.Atoi(m.read(runs))
+		least, _ := strconv.Atoi(args[0])
+		return done(has >= least && has < least+3600 && strings.Contains(hex.EncodeToString([]byte(m.read(mapFile))), args[2]))
 	case is("systemctl restart thinkpol.service"):
 		return "", m.write(service, []byte(args[0]))
 	case is("rm -rf /var/lib/thinkpol-setup"):

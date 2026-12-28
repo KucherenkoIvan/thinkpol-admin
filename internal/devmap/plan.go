@@ -210,7 +210,7 @@ func Plan(s *Spec, k Keys, version uint64, secrets *Secrets) (netmap.Contents, N
 		return netmap.Contents{}, nil, err
 	}
 
-	c := netmap.Contents{SpaceID: k.Space, Version: version, RecoveryKey: k.RecoveryKey, Blobs: p.header}
+	c := netmap.Contents{SpaceID: k.Space, Version: version, RecoveryKey: k.RecoveryKey, Recovery: k.Recovery, Blobs: p.header}
 	for i, n := range s.Nodes {
 		if err := checkWithTransports(p.sections[i]); err != nil {
 			return netmap.Contents{}, nil, p.fail(n, "%v", err)

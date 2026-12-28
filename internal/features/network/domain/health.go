@@ -9,6 +9,8 @@ type Health struct {
 	Problem string
 	// NoSpace: the thinkpol here is in none, so it takes a first map.
 	NoSpace bool
+	// Newer: this computer runs a map that isn't of this folder.
+	Newer bool
 	// Self is this computer: new maps go out from it. Empty while that is unknown.
 	Self NodeID
 	// Builds are of the maps that this computer and the servers it asks run.
@@ -22,13 +24,16 @@ type Health struct {
 }
 
 // WithComputer is the health of a space that this computer is to join with its first map:
-// it is that node already, and has no map.
-func (h Health) WithComputer(id NodeID, last Map) Health {
+// it is that node already, and has no map. The folder of a restored space is behind the
+// nodes, which is no problem: its next map is newer than theirs.
+func (h Health) WithComputer(id NodeID, last Map, restored Restored) Health {
 	switch {
+	case h.Newer && !restored.Is():
+		h.Problem = "there is a newer map than this folder's"
 	case !h.NoSpace:
 	case id != "":
 		h.Self, h.Builds = id, map[NodeID]uint64{id: 0}
-	case last.Version > 0:
+	case last.Version > 0 && !restored.Is():
 		h.Problem = "this computer is in no space"
 	}
 	return h

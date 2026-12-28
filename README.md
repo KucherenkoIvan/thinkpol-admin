@@ -20,12 +20,22 @@ An empty folder gets a new space; a space made with the commands below opens as 
 ## A new space
 
 1. Name it.
-2. Save or print its **recovery key**: it is what replaces the signing key if that is lost or stolen. It is shown until you say OK, is in no file of the folder, and is a new one if the app is closed before that. Keep it on another computer or on paper; a browser puts a saved one into its downloads.
+2. Save or print its **recovery key**: it is what replaces the signing key if that is lost or stolen. It is shown until you say OK, is in no file of the folder, and is a new one if the app is closed before that. Keep it on another computer or on paper; a browser puts a saved one into its downloads. Say here which folder gets the **backups**, too.
 3. **This computer** makes it a node: its thinkpol makes the keys, and only the public ones leave it. LAN and Tunnel are the switches a machine that joins by a link has, and are as **Defaults** has them for new nodes. A computer that is in a space already is refused.
 4. **Node** sets up a machine of yours, and a line links this computer to it.
 5. **Publish** brings the first map to the machines over SSH, and to this computer last. Cut off half way, it says "Not sent", and Send goes on.
 
 The app may be closed in any step, and opens where it was. A folder that has only a part of a space is refused, and nothing in it is changed.
+
+## Backups, and a space on another computer
+
+After every map the app puts a backup into the folder you picked, and keeps the last ten. A backup has what the next map is made of, and only the recovery key opens it. The signing key isn't in it, nor what you changed and didn't publish. The app sends it nowhere: pick a folder that is copied elsewhere, such as one in iCloud Drive, or a stick.
+
+The key beside the space's name opens **Backups**: the folder, and Check, which tries your recovery key on the newest backup. "No backup" stands there while no folder is picked or the last map isn't in it.
+
+First update thinkpol on every machine: a server with an older one refuses the map of a restored space, and doesn't start again after that. To go on from another computer, start the app in an empty folder with thinkpol running, press **Restore…**, and pick the backup and the recovery key. The space gets a new signing key, and the computer that was the admin's is marked for removal; take that back if you still have it. Add this computer and publish. The map goes to your machines over SSH, so this computer needs its own way into them, and to one that it is linked to at least. From then on no node takes a map signed with the old key. A node that was off follows once it reaches another.
+
+A backup is as old as its map. What was let in after it has to join again.
 
 ## On the canvas
 
@@ -104,7 +114,7 @@ cmd/tpol-admin/              composition root, and the tests of the whole app
 internal/
   shared/infra/storage/      embedded database and migrations
   shared/infra/web/          session, headers, the page
-  devmap/                    the map builder: spec, keys, link secrets
+  devmap/                    the map builder: spec, keys, link secrets, backups
   links/                     join links: make, list, approve, decline
   example/                   a space to try the app on, for `make play` and the tests
   features/network/          domain, ports, use-cases, adapters (folder, thinkpol, sqlite, rest, ssh, builds, outside)

@@ -44,6 +44,10 @@ func run(program string, flags []string) error {
 		return err
 	}
 	defer srv.Stop()
+	home := filepath.Join(root, "home") // the owner's own is none of the example's business
+	if err := os.MkdirAll(filepath.Join(home, "Library", "Mobile Documents", "com~apple~CloudDocs"), 0o700); err != nil {
+		return err
+	}
 	ssh, err := example.Machines(root)
 	if err != nil {
 		return err
@@ -60,7 +64,7 @@ func run(program string, flags []string) error {
 	for {
 		app := exec.Command(program, append([]string{"serve", "-socket", socket, "-ssh-config", ssh.Config}, append(flags, dir)...)...)
 		app.Stdout, app.Stderr = os.Stdout, os.Stderr
-		app.Env = append(os.Environ(), "PATH="+ssh.Path)
+		app.Env = append(os.Environ(), "PATH="+ssh.Path, "HOME="+home)
 		if err := app.Start(); err != nil {
 			return err
 		}

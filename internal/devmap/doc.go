@@ -189,6 +189,27 @@
 // has as the current ones and the nodes' own as the previous ones, and the next
 // build makes a map of them.
 //
+// # Backups
+//
+// A backup ([Backup]) is one file of what the next map is made of on another computer:
+// the space's id and network, the link secrets, the last map's spec with the nodes'
+// public keys, the lists in the space's folder, and what the admin app adds. The signing
+// key isn't in it: a restore makes another. Nor is a private key of a node, which no map
+// is built from. A line that names the format is followed by JSON in an anonymous NaCl box
+// to the X25519 form of the recovery key's public half, so the builder can make one
+// without the recovery key, and only that opens it. Nothing in it says who made it.
+//
+// Its name has the time of its map and the start of the public signing key, so that
+// apps may share a folder: each looks at its own only ([Backups]). It is written
+// under a hidden name and renamed when it is whole.
+//
+// A restore ([Backup.RestoreKeys]) has the recovery key sign a record of the new signing
+// key (netmap's "Recovery"), kept in recovery-record.bin, which every map has from then
+// on. Its key epoch is the time, so the nodes take the next map whatever versions the old
+// key signed; with a clock behind the backup there is no restore. The next map replaces
+// all link secrets, as whoever has the old computer has them, unless previous ones still
+// work: then a node may have only those.
+//
 // # Links
 //
 // The file also holds what the last map was built from ([Published]): the spec

@@ -3,7 +3,9 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import { readFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { after, describe, test } from 'node:test'
 import { chromium } from 'playwright-core'
 import { linkEnds } from '../src/drawing.ts'
@@ -35,6 +37,7 @@ const scenario = (name, steps, flags = []) =>
     const page = await context.newPage()
     page.setDefaultTimeout(10_000)
     const errors = []
+    let there
     page.on('pageerror', (error) => errors.push(error.message))
     const open = async () => {
       await page.goto(await app.next())
@@ -42,13 +45,26 @@ const scenario = (name, steps, flags = []) =>
     }
     try {
       await open()
-      await steps(admin(page, app), async () => {
-        app.say('restart')
-        await open()
-      })
+      await steps(
+        admin(page, app),
+        async () => {
+          app.say('restart')
+          await open()
+        },
+        // another computer, with nothing on it
+        async () => {
+          there = play(['-new'])
+          const other = await context.newPage()
+          other.setDefaultTimeout(10_000)
+          other.on('pageerror', (error) => errors.push(error.message))
+          await other.goto(await there.next())
+          return admin(other, there)
+        },
+      )
       assert.deepEqual(errors, [])
     } finally {
       await context.close()
+      await there?.stop()
       await app.stop()
     }
   })
@@ -120,7 +136,7 @@ test('a link runs behind no other card, however far down its device is', () => {
 })
 
 describe('the page', { concurrency: 3 }, () => {
-  scenario('a space begins in an empty folder, in two tabs, and every step is left and come back to', async (o, restart) => {
+  scenario('a space begins in an empty folder, in two tabs, and every step is left and come back to; it is restored on another computer', async (o, restart, another) => {
     const { page } = o
     const text = (of) => of.locator('.key').textContent()
     const ok = (of) => of.getByRole('button', { name: 'OK', exact: true })
@@ -152,6 +168,13 @@ describe('the page', { concurrency: 3 }, () => {
     other = await page.context().newPage()
     await other.goto(page.url())
     await o.button('Print…').click()
+    const folder = page.getByLabel('Backups in')
+    assert.equal(await folder.inputValue(), 'iCloud Drive/thinkpol')
+    const backups = await mkdtemp(join(tmpdir(), 'tp'))
+    await folder.fill(join(backups, 'no', 'such'))
+    await ok(page).click()
+    await page.getByRole('alert').getByText('no such folder').waitFor()
+    await folder.fill(backups)
     await ok(page).click()
     await o.button('Add').waitFor()
     await other.getByRole('button', { name: 'Add', exact: true }).waitFor()
@@ -194,6 +217,47 @@ describe('the page', { concurrency: 3 }, () => {
     await o.panel.getByRole('button', { name: 'Send' }).click()
     await o.panel.getByText('rented').waitFor() // it gets the map first, and nobody answers at its address
     await o.button('Publishing').waitFor()
+
+    await page.keyboard.press('Escape')
+    await o.button('Backups').click()
+    await o.panel.getByText('Last map').waitFor()
+    await o.panel.getByLabel('Recovery key', { exact: true }).fill('0'.repeat(64))
+    await o.button('Check').click()
+    await page.getByRole('alert').getByText("doesn't open").waitFor()
+    await o.panel.getByLabel('Recovery key', { exact: true }).fill(key.match(/[0-9a-f]{64}(?="\s*$)/)[0])
+    await o.button('Check').click()
+    await o.panel.getByText('Opens the backup · now').waitFor()
+    assert.equal(await o.panel.getByLabel('Recovery key', { exact: true }).inputValue(), '')
+    await o.panel.getByLabel('Folder').fill(join(backups, 'other'))
+    await page.keyboard.press('Enter')
+    await o.panel.getByLabel('Folder').and(page.locator(`[value$="other"]`)).waitFor()
+
+    const file = (await readdir(backups)).find((name) => name.endsWith('.backup'))
+    const r = await another()
+    const restore = r.window('Restore a space')
+    const done = restore.getByRole('button', { name: 'Restore', exact: true })
+    await r.button('Restore…').click()
+    assert.ok(await done.isDisabled())
+    await restore.getByLabel('Backup file').setInputFiles(join(backups, file))
+    await restore.getByText(file).waitFor()
+    await restore.getByLabel('Recovery key', { exact: true }).fill('0'.repeat(64))
+    await done.click()
+    await r.page.getByRole('alert').getByText("doesn't open").waitFor()
+    await restore.getByLabel('Recovery key file').setInputFiles({ name: 'recovery.key', mimeType: 'text/plain', buffer: Buffer.from(key) })
+    await done.click()
+    await r.page.getByText(/^backup · /).waitFor()
+    await r.card('laptop').getByText('removed').waitFor()
+    await r.page.getByText('No backup').waitFor()
+    await r.window('This computer').getByRole('button', { name: 'Add' }).click()
+    await r.page.locator('.card').getByText('this computer').waitFor()
+    const there = await r.page.evaluate(() => JSON.stringify([localStorage, sessionStorage, document.cookie, location.href, performance.getEntries()]))
+    assert.ok(!there.includes(key.match(/[0-9a-f]{64}(?="\s*$)/)[0]), there)
+    await r.list()
+    await r.publish()
+    await r.map(2)
+    await r.gone(r.card('laptop').getByText('removed'))
+    await r.gone(r.page.getByText(/^backup · /))
+    await rm(backups, { recursive: true })
   }, ['-new'])
 
   scenario('a machine is set up over SSH, cut off half way, and goes on', async (o) => {

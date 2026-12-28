@@ -81,7 +81,7 @@ func (f *Folder) Begin(ctx context.Context, name string) error {
 	if saved.Draft.Source != "" {
 		return &ports.RefusedError{Reason: "tpol-admin.db is of a space that was here before"}
 	}
-	return f.outcome(devmap.WriteNewSpec(f.links.Spec, name))
+	return f.outcome(devmap.WriteNew(f.links.Spec, []byte(devmap.NewSpecText(name))))
 }
 
 // RecoveryKey is that of the space's new keys, which are only in memory until KeepKeys.

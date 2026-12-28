@@ -9,4 +9,6 @@ type CanvasReadModel struct {
 	Positions        map[NodeID]Position
 	Machines         map[NodeID]Machine
 	Computer         NodeID
+	Restored         Restored
+	Backups          string
 }

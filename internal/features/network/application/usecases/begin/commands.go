@@ -52,6 +52,16 @@ func (c *Commands) HaveRecoveryKey(space string) error {
 	return ports.Meant(c.space.KeepKeys(space))
 }
 
+// Restore makes the space of a backup in the empty folder. The computer that was the
+// admin's may be lost, so it is to go.
+func (c *Commands) Restore(ctx context.Context, backup []byte, recoveryKey string) error {
+	defer c.tell()
+	if err := c.space.Restore(ctx, backup, recoveryKey); err != nil {
+		return ports.Meant(err)
+	}
+	return c.editor.Act(ctx, domain.LoseComputer)
+}
+
 // AddComputer has thinkpol here make its keys, and puts this computer into the draft. It
 // becomes a node with the first map.
 func (c *Commands) AddComputer(ctx context.Context, on domain.Switches) error {

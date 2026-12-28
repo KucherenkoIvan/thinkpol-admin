@@ -284,7 +284,7 @@ func (m *Machines) took(st *localapiv1.Status) {
 
 // show makes what Health says from all that is known, and unlocks.
 func (m *Machines) show(live ports.Live) {
-	h := domain.Health{Self: m.self, Problem: problem(m.status, live), Codes: m.codes, Sent: m.sent}
+	h := domain.Health{Newer: m.status.GetSpaceId() == live.Space && m.status.GetMapVersion() > live.Version, Self: m.self, Problem: problem(m.status, live), Codes: m.codes, Sent: m.sent}
 	if h.NoSpace = h.Problem == "" && m.status.GetSpaceId() == ""; !h.NoSpace && m.status.GetSpaceId() == live.Space {
 		h.Builds, h.Links = map[domain.NodeID]uint64{}, map[domain.Pair]domain.LinkHealth{}
 		for id, r := range m.servers {
@@ -312,8 +312,6 @@ func problem(st *localapiv1.Status, live ports.Live) string {
 		return ""
 	case st.GetSpaceId() != live.Space:
 		return "this computer is in another space"
-	case st.GetMapVersion() > live.Version:
-		return "there is a newer map than this folder's"
 	case st.GetRemoved():
 		return "this computer isn't in the space"
 	case st.GetDataPlane() == nil:

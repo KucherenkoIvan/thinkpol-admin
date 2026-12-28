@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useState } from 'react'
 import { getRecoveryKey } from './api'
 import type { RecoveryKeyResponse, View } from './api.gen'
 import { useHands } from './desk'
-import { Icon, Section, Switch } from './parts'
+import { FileButton, Icon, KeyField, Section, Switch } from './parts'
 import { Close } from './Windows'
 
 // What a space gets before it is on the canvas: its name, its keys, this computer.
@@ -23,6 +23,8 @@ const Frame = ({ title, icon, close, children }: FrameProps) => (
 export function SpaceName() {
   const { act } = useHands()
   const [name, setName] = useState('home')
+  const [restores, setRestores] = useState(false)
+  if (restores) return <Restore close={() => setRestores(false)} />
   return (
     <Frame title="New space" icon="key">
       <form
@@ -38,7 +40,45 @@ export function SpaceName() {
           </label>
         </Section>
         <footer>
+          <button type="button" className="button" onClick={() => setRestores(true)}>
+            Restore…
+          </button>
           <button className="button main">Create</button>
+        </footer>
+      </form>
+    </Frame>
+  )
+}
+
+function Restore({ close }: { close: () => void }) {
+  const { act } = useHands()
+  const [file, setFile] = useState<File>()
+  const [key, setKey] = useState('')
+  const restore = () => {
+    const reader = new FileReader()
+    reader.onload = () => void act({ do: 'restore-space', backup: String(reader.result).split(',')[1], recoveryKey: key })
+    reader.readAsDataURL(file!)
+  }
+  return (
+    <Frame title="Restore a space" icon="key" close={close}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          restore()
+        }}
+      >
+        <Section>
+          <div className="row">
+            <span>Backup</span>
+            <output className="field mono">{file?.name}</output>
+            <FileButton label="Backup file" pick={setFile} />
+          </div>
+          <KeyField value={key} type={setKey} />
+        </Section>
+        <footer>
+          <button className="button main" disabled={!file || !key}>
+            Restore
+          </button>
         </footer>
       </form>
     </Frame>
@@ -47,10 +87,11 @@ export function SpaceName() {
 
 // RecoveryKey is the only place that has the key besides the program's memory: it goes
 // into a file or onto paper from here, and never into the browser's storage or a URL.
-export function RecoveryKey() {
+export function RecoveryKey({ view: { backup } }: { view: View }) {
   const { act } = useHands()
   const [key, setKey] = useState<RecoveryKeyResponse>()
   const [kept, setKept] = useState(false)
+  const [folder, setFolder] = useState(backup.folder || backup.suggested)
   const load = () => {
     setKept(false)
     void getRecoveryKey().then(setKey)
@@ -76,11 +117,18 @@ export function RecoveryKey() {
     setKept(true)
   }
   const go = async () => {
+    if (folder !== backup.folder && !(await act({ do: 'keep-backups', to: folder }))) return
     if ((await act({ do: 'have-recovery-key', on: key.space })) === false) load() // the program may have made another since
   }
   return (
     <Frame title="Recovery key · not for this computer" icon="key">
       <pre className="key">{key.text}</pre>
+      <Section>
+        <label className="row">
+          <span>Backups in</span>
+          <input className="field mono folder" value={folder} spellCheck={false} onChange={(event) => setFolder(event.target.value)} />
+        </label>
+      </Section>
       <footer>
         <button className="button" onClick={save}>
           Save…

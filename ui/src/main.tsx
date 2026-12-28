@@ -32,7 +32,7 @@ function App() {
     const change: Hands['change'] = (next) => setDesk((now) => ({ ...now, ...next(now) }))
     const act: Hands['act'] = async (action) => {
       const answer = await send(action)
-      if (answer.refused === undefined) return answer.added
+      if (answer.refused === undefined) return answer
       setRefusal((before) => ({ ...lastTouched.current, text: answer.refused, count: (before?.count ?? 0) + 1 }))
       return false
     }
@@ -113,7 +113,8 @@ function App() {
   const add = async (kind: Kind, at?: Point) => {
     const spot = at && screenToFlowPosition(at)
     const place = spot && { x: spot.x - CARD.width / 2, y: spot.y - CARD.height / 2 }
-    const id = await act({ do: kind === 'node' ? 'add-machine' : 'add', place })
+    const answer = await act({ do: kind === 'node' ? 'add-machine' : 'add', place })
+    const id = answer && answer.added
     if (id) change(() => ({ selected: id, renaming: kind === 'device' ? id : '', windows: [], panel: '' }))
     if (id && kind === 'node') {
       change((desk) => showLayer(desk, 'network'))
@@ -129,13 +130,13 @@ function App() {
       <TopBar view={view} desk={desk} connected={connected} />
       <Alarm view={view} />
       {begins ? (
-        <main>{view.lacks === 'name' ? <SpaceName /> : <RecoveryKey />}</main>
+        <main>{view.lacks === 'name' ? <SpaceName /> : <RecoveryKey view={view} />}</main>
       ) : (
         <main>
           <Canvas view={view} desk={desk} places={places} refused={refusal?.count ?? 0} showMenu={(id, at) => setMenu({ id, ...at })} />
           <Tools view={view} add={add} addComputer={() => setAddsComputer(true)} />
           <Windows view={view} desk={desk} places={places} />
-          {view.lacks === 'computer' && (addsComputer ?? !view.nodes.length) && <ThisComputer view={view} close={() => setAddsComputer(false)} />}
+          {view.lacks === 'computer' && (addsComputer ?? (!view.nodes.length || view.restoredOf > 0)) && <ThisComputer view={view} close={() => setAddsComputer(false)} />}
           <Panel view={view} desk={desk} />
         </main>
       )}

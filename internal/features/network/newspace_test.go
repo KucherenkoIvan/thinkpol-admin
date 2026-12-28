@@ -29,9 +29,24 @@ type beginner struct {
 	here  *example.Thinkpol
 	*thinkpol.Machines
 	begins *begin.Commands
+	key    ports.RecoveryKey
 }
 
 func newBeginner(t *testing.T) *beginner {
+	t.Helper()
+	b := newNobody(t)
+	b.ok(b.there.Set("", ""))
+	b.ok(b.begins.Name(t.Context(), "home"))
+	var err error
+	b.key, err = b.begins.RecoveryKey()
+	b.ok(err)
+	b.ok(b.begins.HaveRecoveryKey(b.key.Space))
+	b.healthy(func(h domain.Health) bool { return h.NoSpace })
+	return b
+}
+
+// newNobody has an empty folder, and a thinkpol that is in no space.
+func newNobody(t *testing.T) *beginner {
 	t.Helper()
 	root, err := os.MkdirTemp("", "tp") // short: a socket's path has a limit
 	if err != nil {
@@ -62,13 +77,6 @@ func newBeginner(t *testing.T) *beginner {
 	ended := make(chan struct{})
 	go func() { _ = b.Run(ctx); close(ended) }()
 	t.Cleanup(func() { stop(); <-ended })
-
-	b.ok(b.there.Set("", ""))
-	b.ok(b.begins.Name(t.Context(), "home"))
-	key, err := b.begins.RecoveryKey()
-	b.ok(err)
-	b.ok(b.begins.HaveRecoveryKey(key.Space))
-	b.healthy(func(h domain.Health) bool { return h.NoSpace })
 	return b
 }
 
