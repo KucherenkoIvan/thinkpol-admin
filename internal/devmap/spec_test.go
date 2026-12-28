@@ -100,8 +100,7 @@ func TestSpecErrorsNameTheirLocation(t *testing.T) {
 		{"path through a member's node", nodes + "  - name: e\npaths:\n  - [s, d, e]\n", []string{"spec.yaml:10:9: d has relay off, so no path goes through it"}},
 		{"path through a server without relay", nodes + "  - name: e\npaths:\n  - [d, s, e]\n", []string{"spec.yaml:10:9: s has relay off, so no path goes through it"}},
 		{"relay not a boolean", "nodes:\n  - name: s\n    lan: false\n    tunnel: false\n    relay: on\n", []string{`spec.yaml:5:12: s: relay "on" is neither true nor false`}},
-		{"relay with lan and tunnel on", "nodes:\n  - name: d\n    relay: true\n", []string{"spec.yaml:3:12: d: relay needs a node that runs closed off, so with lan: false and tunnel: false"}},
-		{"relay with lan on", "nodes:\n  - name: d\n    relay: true\n    tunnel: false\n", []string{"spec.yaml:3:12: d: relay needs a node that runs closed off"}},
+		{"path through a relay at home that lets nobody in", nodes + "  - {name: h, relay: true}\n  - {name: e}\npaths:\n  - [d, h, e]\n", []string{"spec.yaml:11:9: h has ingress off, so d can't connect to it"}},
 		{"same path twice", nodes + "paths:\n  - [d, s]\n  - [d, s]\n", []string{"spec.yaml:10:5: same path as line 9"}},
 		{"same path reversed", nodes + "paths:\n  - [d, s]\n  - [s, d]\n", []string{"spec.yaml:10:5: same path as line 9, reversed"}},
 		{"list without a name", "lists:\n  - file: ru.geoip\n" + nodes, []string{"spec.yaml:2:5: list without a name"}},
@@ -159,7 +158,7 @@ func TestSpecErrorsNameTheirLocation(t *testing.T) {
 		{"stun neither on nor off", nodes + "space:\n  stun: maybe\n", []string{`spec.yaml:9:9: space stun is "maybe"`}},
 		{"stun servers without a port", nodes + "space:\n  stun: [stun.example.net, 'stun.example.net:0', ':3478', 'wss://example.net', '[2001:db8::1]:3478']\n", []string{"spec.yaml:9:10: space stun:", "spec.yaml:9:28: space stun:", "spec.yaml:9:50: space stun:", "spec.yaml:9:59: space stun:", "spec.yaml:9:80: space stun:"}},
 		{"nostr relays that are none", nodes + "space:\n  nostr:\n    - ws://relay.example.net\n    - relay.example.net\n    - wss://[2001:db8::1]\n    - wss://example.net\n    - wss://example.net\n", []string{"spec.yaml:10:7: space nostr:", "spec.yaml:11:7: space nostr:", "spec.yaml:12:7: space nostr:", "spec.yaml:14:7: space nostr: wss://example.net is listed twice"}},
-		{"several errors at once", "nodes:\n  - name: a\n    lan: maybe\n  - name: b\n    relay: true\n", []string{"spec.yaml:3:10: a: lan", "spec.yaml:5:12: b: relay needs"}},
+		{"several errors at once", "nodes:\n  - name: a\n    lan: maybe\n  - name: b\n    egress: true\n", []string{"spec.yaml:3:10: a: lan", "spec.yaml:5:13: b: egress needs"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

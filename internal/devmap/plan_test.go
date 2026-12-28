@@ -481,7 +481,7 @@ func TestMembersNodesNeverSeeOneWithIngressOff(t *testing.T) {
 
 func TestDevicesCantBeLinked(t *testing.T) {
 	f := newFixture(t, "spec.yaml", []byte(fourServers+"paths:\n  - [a, b]\n"), nil)
-	if _, _, err := Plan(f.spec, f.keys, 1, nil); err == nil || err.Error() != "spec.yaml:18:9: neither a nor b has endpoints, so neither can dial the other" {
+	if _, _, err := Plan(f.spec, f.keys, 1, nil); err == nil || err.Error() != "spec.yaml:18:9: neither a nor b has endpoints, so only a p2p link can link them: list it in links" {
 		t.Fatalf("err %v", err)
 	}
 }
@@ -837,6 +837,73 @@ func TestAP2PLinkBetweenDevices(t *testing.T) {
 		if _, _, err := Plan(f.spec, f.keys, 1, nil); err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// No server: b and a reach each other through two members' machines, which let them in.
+const homesOnly = `space: {stun: ["192.0.2.9:3478"], nostr: ["wss://192.0.2.9"]}
+nodes:
+  - {name: h1, ingress: true, relay: true}
+  - {name: h2, tunnel: false, ingress: true, relay: true, link_mtu: 1400}
+  - {name: a}
+  - {name: b}
+paths:
+  - [a, h1]
+  - [b, h2]
+  - [h1, h2]
+  - [a, h1, h2]
+  - [b, h2, h1]
+  - [a, h1, h2, b]
+links:
+  - {between: [a, h1], transports: [p2p]}
+  - {between: [b, h2], transports: [p2p]}
+  - {between: [h1, h2], transports: [p2p]}
+`
+
+func TestASpaceOfMembersMachinesAlone(t *testing.T) {
+	_, secs, _ := newFixture(t, "spec.yaml", []byte(homesOnly), nil).sections(t, 1)
+	id := func(name string) netmap.NodeID { return secs[name].Node.ID }
+	for from, to := range map[string]string{"a": "h1", "b": "h2", "h1": "h2"} { // who lets others in is dialed
+		if l := secs[from].Links; len(l) != 1 || l[0].Peer != id(to) {
+			t.Errorf("%s dials %+v, want %s", from, l, to)
+		}
+	}
+	if len(secs["h2"].Links) > 0 {
+		t.Errorf("h2 dials %+v", secs["h2"].Links)
+	}
+	for name, s := range secs {
+		if !slices.Equal(s.Outside.STUN, []netip.AddrPort{netip.MustParseAddrPort("192.0.2.9:3478")}) || len(s.Outside.NostrRelays) != 1 {
+			t.Errorf("%s turns to %+v", name, s.Outside)
+		}
+		for _, p := range s.Peers {
+			if letsIn := p.ID == id("h1") || p.ID == id("h2"); p.Sleeps == letsIn {
+				t.Errorf("%s: peer %+v", name, p)
+			}
+		}
+	}
+	h2 := secs["h2"]
+	if i := slices.IndexFunc(h2.Routes, func(r netmap.Route) bool { return r.Destination == id("a") }); i < 0 || !slices.Equal(h2.Routes[i].NextHops, []netmap.NodeID{id("h1")}) {
+		t.Errorf("h2 relays by %+v", h2.Routes)
+	}
+	if got, want := secs["a"].Node.MaxOverlayMTU, uint32(linksettings.OverlayMTU(linksettings.P2P, 1400)); got != want { //nolint:gosec // an MTU
+		t.Errorf("a's packets are up to %d, want %d, for the link between the relays", got, want)
+	}
+
+	for name, test := range map[string]struct{ from, to, want string }{
+		"no STUN":                {`stun: ["192.0.2.9:3478"], `, "", "a and h1 find a p2p link"},
+		"no Nostr relay":         {`, nostr: ["wss://192.0.2.9"]`, "", "a and h1 find a p2p link"},
+		"a link's ends no peers": {"  - [h1, h2]\n", "", "h1 and h2 find a p2p link"},
+		"nobody lets in":         {"  - [a, h1]\n", "  - [a, h1]\n  - [a, b]\n", "neither a nor b has endpoints"},
+	} {
+		f := newFixture(t, "spec.yaml", []byte(strings.Replace(homesOnly, test.from, test.to, 1)), nil)
+		if _, _, err := Plan(f.spec, f.keys, 1, nil); err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	both := strings.NewReplacer("  - [a, h1]\n", "  - [a, h1]\n  - [a, b]\n", "links:\n", "links:\n  - {between: [a, b], transports: [p2p]}\n")
+	f := newFixture(t, "spec.yaml", []byte(both.Replace(homesOnly)), nil)
+	if _, _, err := Plan(f.spec, f.keys, 1, nil); err != nil { // through h1 and h2 they ask each other
+		t.Error(err)
 	}
 }
 

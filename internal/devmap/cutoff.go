@@ -25,7 +25,8 @@ type mapShape struct {
 
 type nodeShape struct {
 	Name string `json:"name"`
-	// Answers: the node runs closed off, so others ask it for the map.
+	// Answers: the node runs closed off, so others ask it for the map. One at home that
+	// they ask too is linked by p2p, which doesn't count here.
 	Answers     bool       `json:"server"`
 	IPv4        netip.Addr `json:"ipv4"`
 	IPv6        netip.Addr `json:"ipv6"`

@@ -82,7 +82,7 @@ func Links(s *Spec) ([]Link, error) {
 					continue
 				}
 				errs = append(errs, &Error{File: s.File, Pos: p.Hops[k], Msg: fmt.Sprintf(
-					"neither %s nor %s has endpoints, so neither can dial the other", s.Nodes[x].Name, s.Nodes[y].Name)})
+					"neither %s nor %s has endpoints, so only a p2p link can link them: list it in links", s.Nodes[x].Name, s.Nodes[y].Name)})
 			}
 		}
 	}
@@ -95,6 +95,12 @@ func (s *Spec) onlyP2P(a, b int) bool {
 	return len(names) == 1 && names[0] == linksettings.P2P
 }
 
+// meet: a and b, two neighbours, find a p2p link without the space: where each is seen by
+// STUN, and each other at the Nostr relays, where only one that others have to find listens.
+func (s *Spec) meet(a, b int) bool {
+	return len(s.STUN) > 0 && len(s.Nostr) > 0 && s.pathTo(a, b) && (!s.Nodes[a].sleeps() || !s.Nodes[b].sleeps())
+}
+
 func (s *Spec) needsP2P(p Path) bool {
 	for k := 1; k < len(p.Nodes); k++ {
 		if s.onlyP2P(p.Nodes[k-1], p.Nodes[k]) {
@@ -104,19 +110,30 @@ func (s *Spec) needsP2P(p Path) bool {
 	return false
 }
 
+// opens: no link of p waits for another path to open.
+func (s *Spec) opens(p Path) bool {
+	for k := 1; k < len(p.Nodes); k++ {
+		if a, b := p.Nodes[k-1], p.Nodes[k]; s.onlyP2P(a, b) && !s.meet(a, b) {
+			return false
+		}
+	}
+	return true
+}
+
 // checkP2P: a p2p link may never open, so there must be a path without one between
 // the ends of each path that needs it, and between its own, which find it by asking each
-// other through the space.
+// other through the space. Where they meet outside it, how sure a link is is the admin's
+// to judge: a space may have no server.
 func (s *Spec) checkP2P(links []Link) error {
 	var errs []error
 	without := func(a, b int) bool {
-		return slices.ContainsFunc(s.Paths, func(p Path) bool { return p.otherEnd(a) == b && !s.needsP2P(p) })
+		return slices.ContainsFunc(s.Paths, func(p Path) bool { return p.otherEnd(a) == b && s.opens(p) })
 	}
 	for _, p := range s.Paths {
 		a, b := p.Nodes[0], p.Nodes[len(p.Nodes)-1]
-		if len(p.Nodes) > 2 && s.needsP2P(p) && !without(a, b) {
+		if len(p.Nodes) > 2 && !s.opens(p) && !without(a, b) {
 			errs = append(errs, &Error{File: s.File, Pos: p.Pos, Msg: fmt.Sprintf(
-				"paths: %s and %s need another path to each other: this one has a link whose only transport is p2p, which may never open",
+				"paths: %s and %s need another path to each other: this one has a link whose only transport is p2p, which may never open (or stun and nostr on, and ingress at one end of that link)",
 				s.Nodes[a].Name, s.Nodes[b].Name)})
 		}
 	}
@@ -124,7 +141,7 @@ func (s *Spec) checkP2P(links []Link) error {
 		a, b, o := l.From, l.To, s.orderOf(l)
 		if slices.Contains(o.all(), linksettings.P2P) && !without(a, b) {
 			errs = append(errs, &Error{File: s.File, Pos: o.Pos, Msg: fmt.Sprintf(
-				"links: %s and %s find a p2p link by asking each other: they need a path to each other that works without it, through another transport here or through other nodes",
+				"links: %s and %s find a p2p link by asking each other: they need a path to each other that works without it, through another transport here or through other nodes, or any path, with stun and nostr on in the space and ingress at one of them",
 				s.Nodes[a].Name, s.Nodes[b].Name)})
 		}
 	}
@@ -436,7 +453,7 @@ func (p *planner) addPeersAndRoutes() error {
 				ID:           p.ids[peer],
 				WireGuardKey: p.k.Nodes[s.Nodes[peer].Name].WireGuard,
 				Addresses:    []netip.Addr{p.ipv4[peer], p.ipv6[peer]},
-				Sleeps:       !s.Nodes[peer].RunsClosedOff(),
+				Sleeps:       s.Nodes[peer].sleeps(),
 			})
 			j = len(sec.Peers) - 1
 		}
@@ -523,10 +540,10 @@ func (p *planner) addLinkSecrets() error {
 	return nil
 }
 
-// limitOverlayMTUs gives both ends of a path what the links between nodes
-// that run closed off carry beyond their own: a relay drops what is too long for its
-// next link without a word back. The link of a member's node further on is left out:
-// TCP fits both ends' own MTUs.
+// limitOverlayMTUs gives both ends of a path what the links between relays, or to a node
+// that runs closed off, carry beyond their own: a relay drops what is too long for its
+// next link without a word back. The link of a member's node at the other end is left
+// out: TCP fits both ends' own MTUs.
 func (p *planner) limitOverlayMTUs() {
 	for _, path := range p.s.Paths {
 		back := slices.Clone(path.Nodes)
@@ -534,7 +551,7 @@ func (p *planner) limitOverlayMTUs() {
 		for _, hops := range [][]int{path.Nodes, back} {
 			node := &p.sections[hops[0]].Node
 			for h := 1; h < len(hops)-1; h++ {
-				if !p.s.Nodes[hops[h+1]].RunsClosedOff() {
+				if h+1 == len(hops)-1 && !p.s.Nodes[hops[h+1]].RunsClosedOff() {
 					continue
 				}
 				budget := uint32(p.budgets[[2]int{hops[h], hops[h+1]}]) //nolint:gosec // a link's MTU, checked above linksettings.MinLinkMTU
