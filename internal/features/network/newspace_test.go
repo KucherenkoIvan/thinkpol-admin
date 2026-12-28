@@ -320,6 +320,11 @@ func TestABuildThatWasCutOff(t *testing.T) {
 func TestASpaceWithoutAServer(t *testing.T) {
 	b := newBeginner(t)
 	b.here.Allow(false)
+	b.twoHomes()
+}
+
+func (b *beginner) twoHomes() {
+	t := b.t
 	act := func(says string, a domain.Action) {
 		t.Helper()
 		if err := b.edits.Act(t.Context(), a); err != nil && reason(err) != says || err == nil && says != "" {
@@ -356,7 +361,12 @@ func TestASpaceWithoutAServer(t *testing.T) {
 	b.here.Allow(true)
 	b.healthy(func(h domain.Health) bool { return h.Allow == "" })
 	pull("", device)
-	act("laptop-2 is still to join by it", domain.Do(domain.SetDefault("", "stun", "")))
+	b.healthy(func(h domain.Health) bool { return h.Builds[me] == b.space().Last().Last })
+	act("", domain.Do(domain.SetDefault("", "stun", "")))
+	if err := b.edits.Publish(t.Context(), true); reason(err) != "laptop-2 is still to join at laptop" {
+		t.Errorf("a map that ends a link in use: %q", reason(err))
+	}
+	act("", (*domain.Space).Undo)
 	act("devices are still linked to laptop", press("ingress"))
 	canvas, err := b.Canvas(t.Context(), ddd.NoTransaction)
 	b.ok(err)

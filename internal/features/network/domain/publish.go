@@ -122,6 +122,13 @@ func (s *Space) CheckPublish(h Health, now time.Time, anyway bool) error {
 	case s.state.Draft.Node(h.Self) == nil:
 		return Refuse("this computer would leave the space")
 	}
+	for _, l := range s.state.Draft.Links {
+		first, second := s.state.Draft.Ends(l.Pair)
+		device, server := s.state.Draft.Node(first), s.state.Draft.Node(second)
+		if device.Invite != nil && !device.Invite.Over && s.state.Draft.LetsIn(server) != nil {
+			return Refuse(device.Name + " is still to join at " + server.Name)
+		}
+	}
 	if h.Joins {
 		if err := s.state.checkFirst(h.Self); err != nil {
 			return err
@@ -144,8 +151,11 @@ func (s *Space) CheckPublish(h Health, now time.Time, anyway bool) error {
 // needs it first, and gets it only from here. In a restored space one is enough, that this computer
 // is linked to: the others have a map, and hear of the next.
 func (s Saved) checkFirst(computer NodeID) error {
-	alone := !slices.ContainsFunc(s.Draft.Nodes, func(n Node) bool { return n.ID != computer && n.InSpace() })
-	if !alone && !s.Draft.Linked(computer) {
+	other := find(s.Draft.Nodes, func(n Node) bool { return n.ID != computer && n.InSpace() })
+	if server := find(s.Draft.Nodes, func(n Node) bool { return n.ClosedOff && n.InSpace() }); other != nil && server == nil {
+		return Refuse("remove " + other.Name + ": it has to join again")
+	}
+	if other != nil && !s.Draft.Linked(computer) {
 		return Refuse("link this computer to a node first")
 	}
 	if s.Restored.Is() && s.reaches(computer, nil) {

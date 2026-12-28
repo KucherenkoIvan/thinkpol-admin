@@ -77,6 +77,9 @@ func MakePrivate(dir string) error {
 	if checkPrivate(dir) == nil {
 		return nil
 	}
+	if _, _, err := rightsOf(dir); err != nil {
+		return err
+	}
 	sd, err := windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;" + user + ")")
 	if err != nil {
 		return err
@@ -97,21 +100,9 @@ func checkPrivateDir(dir string) error { return checkPrivate(dir) }
 // checkPrivate refuses what somebody else owns, or has any right to but SYSTEM and the
 // administrators.
 func checkPrivate(path string) error {
-	user, err := me()
+	sd, trusted, err := rightsOf(path)
 	if err != nil {
 		return err
-	}
-	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
-	if err != nil {
-		return &os.PathError{Op: "read the rights of", Path: path, Err: err}
-	}
-	trusted := []string{user, system, administrators, creatorOwner, ownerRights}
-	owner, _, err := sd.Owner()
-	if err != nil {
-		return err
-	}
-	if !slices.Contains(trusted, owner.String()) {
-		return fmt.Errorf("%s: it is %s's, who can read a private key there", path, owner)
 	}
 	acl, _, err := sd.DACL()
 	if err != nil || acl == nil { // without one everybody may do anything
@@ -134,4 +125,25 @@ func checkPrivate(path string) error {
 		}
 	}
 	return nil
+}
+
+// rightsOf refuses what somebody else owns: they may change the rights at any time.
+func rightsOf(path string) (sd *windows.SECURITY_DESCRIPTOR, trusted []string, err error) {
+	user, err := me()
+	if err != nil {
+		return nil, nil, err
+	}
+	sd, err = windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return nil, nil, &os.PathError{Op: "read the rights of", Path: path, Err: err}
+	}
+	trusted = []string{user, system, administrators, creatorOwner, ownerRights}
+	owner, _, err := sd.Owner()
+	if err != nil {
+		return nil, nil, err
+	}
+	if !slices.Contains(trusted, owner.String()) {
+		return nil, nil, fmt.Errorf("%s: it is %s's, who can read a private key there", path, owner)
+	}
+	return sd, trusted, nil
 }

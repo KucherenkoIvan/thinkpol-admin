@@ -170,7 +170,7 @@ func (c *Commands) invite(ctx context.Context, space *domain.Space, device, serv
 	if err != nil {
 		return err
 	}
-	if err := space.Live().CheckInvite(server.ID, health); err != nil {
+	if err := space.Snapshot().Last().CheckInvite(server.ID, health); err != nil {
 		return err
 	}
 	invite, err := c.builder.Invite(ctx, device.Name, via)

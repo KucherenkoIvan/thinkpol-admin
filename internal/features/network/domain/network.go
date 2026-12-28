@@ -269,6 +269,16 @@ func (n *Network) giveTies(from Network, was, to NodeID) {
 	}
 }
 
+// throughServers leaves out the links between devices, and the talks over them: only a server
+// has a restored space's map from this computer.
+func (n Network) throughServers() Network {
+	n = n.Clone()
+	home := func(p Pair) bool { return !n.Node(p.A).ClosedOff && !n.Node(p.B).ClosedOff }
+	n.Talks = slices.DeleteFunc(n.Talks, func(p Pair) bool { return n.Link(p) != nil })
+	n.Links = slices.DeleteFunc(n.Links, func(l Link) bool { return home(l.Pair) })
+	return n
+}
+
 // copyNode brings a node over from another network with what it had there, as
 // far as the other ends are here.
 func (n *Network) copyNode(from Network, id NodeID) {

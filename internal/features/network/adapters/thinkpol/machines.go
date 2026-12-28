@@ -301,8 +301,8 @@ func (m *Machines) show(live ports.Live) {
 			h.Refuses = h.Refuses.With(domain.Switch(r.GetItem()), true)
 		}
 	}
-	if runs && h.Refuses != (domain.Switches{}) && live.Asks[m.self] != (domain.Switches{}) {
-		h.Allow = allow(runtime.GOOS, live.Asks[m.self].Names())
+	if runs && h.Refuses != (domain.Switches{}) && m.self != "" {
+		h.Allow = allow(runtime.GOOS, h.Refuses.Names())
 	}
 	if runs && h.Problem == "" {
 		h.Builds, h.Links = map[domain.NodeID]uint64{}, map[domain.Pair]domain.LinkHealth{}
@@ -332,8 +332,8 @@ func allow(goos string, switches []domain.Switch) string {
 	}
 	command := "tpol config allow +" + strings.Join(names, ",")
 	switch goos {
-	case "windows": // in a PowerShell that runs as administrator
-		return command + "; Restart-Service thinkpol"
+	case "windows": // in either of its terminals
+		return `powershell -Command "` + command + `; Restart-Service thinkpol"`
 	case "darwin":
 		return "sudo " + command + " && sudo launchctl kickstart -k system/org.thinkpol.agent"
 	}

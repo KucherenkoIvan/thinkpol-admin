@@ -22,7 +22,7 @@ type mapShape struct {
 	// that runs closed off, which answers.
 	Paths [][]string `json:"paths"`
 	// Meet are the p2p links that open without the space, over which a map travels to
-	// nodes that have no path: "<dialer> <dialed>". Nostr are the relays they meet at.
+	// a device that has no path: "<device> <dialed>". Nostr are the relays they meet at.
 	Meet  []string `json:"meet,omitempty"`
 	Nostr []string `json:"nostr,omitempty"`
 }
@@ -51,7 +51,7 @@ func (p *planner) shape() *mapShape {
 	for _, l := range p.links {
 		dial := p.ids[l.From].String() + " " + p.ids[l.To].String()
 		m.Dials = append(m.Dials, dial)
-		if p.s.onlyP2P(l.From, l.To) && p.s.meet(l.From, l.To) {
+		if p.s.Nodes[l.From].sleeps() && slices.Contains(p.s.TransportsOf(l), linksettings.P2P) && p.s.meet(l.From, l.To) {
 			m.Meet = append(m.Meet, dial)
 		}
 		// P2P links don't always open.

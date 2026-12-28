@@ -69,10 +69,15 @@ func (n Network) LetsIn(to *Node) error {
 	return nil
 }
 
-// CheckInvite refuses a link that no machine could join by while n is the last map.
-func (n Network) CheckInvite(server NodeID, h Health) error {
-	if live := n.Node(server); live != nil && n.LetsIn(live) != nil {
+// CheckInvite refuses a link that no machine could join by while m is the last map. Whether a
+// home computer allows its ingress is known once it runs that.
+func (m Map) CheckInvite(server NodeID, h Health) error {
+	live := m.Network.Node(server)
+	if m.Network.LetsIn(live) != nil {
 		return publishFirst(live.Name)
+	}
+	if !live.ClosedOff && h.Builds[server] < m.Last {
+		return Refuse("a map is on its way")
 	}
 	if server == h.Self && h.Refuses.Ingress {
 		return Refuse("thinkpol on this computer doesn't allow ingress yet")

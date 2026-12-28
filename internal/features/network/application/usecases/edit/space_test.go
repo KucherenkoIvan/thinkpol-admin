@@ -350,6 +350,25 @@ func TestTalksNeedLAN(t *testing.T) {
 	}
 }
 
+// What config.json refuses comes with the status of the map that asks for it.
+func TestNoInviteBeforeTheMapIsHere(t *testing.T) {
+	home := Network{Nodes: []Node{{ID: "home", Name: "home", Switches: Switches{LAN: true, Ingress: true}}}, Defaults: []Default{{Key: "stun", Value: "on", Own: true}, {Key: "nostr", Value: "on", Own: true}}}
+	m := Map{Last: 2, Network: home}
+	for _, tt := range []struct {
+		health Health
+		want   string
+	}{
+		{Health{Self: "home", Builds: map[NodeID]uint64{"home": 1}}, "a map is on its way"},
+		{Health{}, "a map is on its way"}, // thinkpol has just started
+		{Health{Self: "home", Builds: map[NodeID]uint64{"home": 2}, Refuses: Switches{Ingress: true}}, "thinkpol on this computer doesn't allow ingress yet"},
+		{Health{Self: "home", Builds: map[NodeID]uint64{"home": 2}}, ""},
+	} {
+		if err := m.CheckInvite("home", tt.health); tt.want == "" && err != nil || tt.want != "" && reason(err) != tt.want {
+			t.Errorf("%+v: %v, want %q", tt.health, err, tt.want)
+		}
+	}
+}
+
 // TestUndo runs edits at random, and checks what must hold after each.
 func TestUndo(t *testing.T) {
 	for seed := range uint64(60) {

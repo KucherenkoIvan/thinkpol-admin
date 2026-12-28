@@ -211,7 +211,7 @@ func (f *Folder) readMaps(r *reading) error {
 	}
 	r.live = ports.Live{
 		Space: published.Space().String(), Name: published.Spec.SpaceName, Version: published.Version(),
-		Nodes: map[netip.Addr]domain.NodeID{}, Asks: map[domain.NodeID]domain.Switches{},
+		Nodes: map[netip.Addr]domain.NodeID{},
 	}
 	addresses := published.Addresses()
 	for i, n := range r.maps[0].Network.Nodes {
@@ -219,7 +219,6 @@ func (f *Folder) readMaps(r *reading) error {
 		for _, at := range addresses[string(n.ID)] {
 			r.live.Nodes[at] = n.ID
 		}
-		r.live.Asks[n.ID] = n.ToAllow()
 		if n.ClosedOff || n.Ingress {
 			r.live.Servers = append(r.live.Servers, n.ID)
 		}

@@ -7,7 +7,7 @@ make build
 bin/tpol-admin serve ~/my-space
 ```
 
-An empty folder gets a new space; a space made with the commands below opens as it is: `spec.yaml`, `keys/`, `map.bin`. `serve` prints a link, and on macOS and Windows opens it in the browser. The link works once; for another browser, restart the program. Run it on one of the space's devices, or on one that is to become its first, with thinkpol running: new maps go out through it. It runs on macOS, Windows and Linux; on Windows it takes the folder's rights from everybody but you, SYSTEM and the administrators. Without that everything but Publish and joining works.
+An empty folder gets a new space; a space made with the commands below opens as it is: `spec.yaml`, `keys/`, `map.bin`. `serve` prints a link, and on macOS and Windows opens it in the browser. The link works once; for another browser, restart the program. Run it on one of the space's devices, or on one that is to become its first, with thinkpol running: new maps go out through it. Without that everything but Publish and joining works. It runs on macOS, Windows and Linux; on Windows it takes the folder's rights from everybody but you, SYSTEM and the administrators.
 
 `make play` opens an example of five nodes in a temporary folder, with stand-ins for thinkpol, `ssh` and the machines it reaches. Nothing real is touched. After `make build`, `go run ./internal/example/play bin/tpol-admin -new` begins with an empty folder, and a thinkpol that allows no ingress until you type `allow`.
 
