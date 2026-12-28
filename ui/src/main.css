@@ -1085,6 +1085,10 @@ select.field:hover {
   white-space: nowrap;
 }
 
+.row > span:empty:not(:first-child) {
+  display: none;
+}
+
 .row + .row.mono,
 .group > div:not(.scroll) > .row + .row:not(.old) {
   min-height: 0;
@@ -1204,7 +1208,7 @@ button.row:focus-visible {
 }
 
 .below {
-  margin-top: -4px;
+  margin-top: -1px;
   padding: 0 12px 8px;
   color: var(--ink-quiet);
   text-align: right;
