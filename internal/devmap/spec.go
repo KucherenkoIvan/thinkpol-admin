@@ -91,6 +91,7 @@ type Order struct {
 	// ByEgressInterface are those that the dialing node sends out by its
 	// egress.interface; one that is off keeps its place here.
 	ByEgressInterface []string
+	Suspend           *bool // nil: as the nodes say
 }
 
 type Chain struct {
@@ -148,6 +149,9 @@ func (n Node) RunsClosedOff() bool {
 
 // sleeps: it may, as a phone does, so nobody looks for it or asks it for a map.
 func (n Node) sleeps() bool { return !n.RunsClosedOff() && !n.Ingress }
+
+// letsThrough: others get through it, so its links to its like stay open.
+func (n Node) letsThrough() bool { return n.RunsClosedOff() || n.Ingress || n.Relay || n.Egress }
 
 // Reality is what a node's reality listeners imitate. Target is the
 // camouflage site; dialers ask for the first server name.
@@ -279,6 +283,7 @@ type rawOrder struct {
 	Fallback   []scalar `yaml:"fallback"`
 
 	ByEgressInterface []scalar `yaml:"by_egress_interface"`
+	Suspend           scalar   `yaml:"suspend"`
 }
 
 func (o *rawOrder) UnmarshalYAML(node ast.Node) error {
@@ -1104,7 +1109,10 @@ func (c *checker) orders(s *Spec, raw []rawOrder, byName map[string]int) {
 				}
 			}
 		}
-		if len(ro.Transports) == 0 {
+		if ro.Suspend.set() {
+			o.Suspend = new(c.trueOrFalse("links", "suspend", ro.Suspend, false))
+		}
+		if len(ro.Transports) == 0 && (o.Suspend == nil || len(ro.Fallback) > 0) {
 			c.errorf(ro.pos, "links: transports is missing: the ones to use, in this order")
 		}
 		c.byEgressInterface(s, links[i], &o, ro.ByEgressInterface)
@@ -1179,6 +1187,8 @@ func (s *Spec) TransportsOf(l Link) []string {
 	}
 	return s.Nodes[l.To].transports()
 }
+
+func (s *Spec) SuspendOf(l Link) *bool { return s.orderOf(l).Suspend }
 
 // endpointsOf are what a link's dialer tries, in this order.
 func (s *Spec) endpointsOf(l Link) []Address {

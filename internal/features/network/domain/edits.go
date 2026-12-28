@@ -191,6 +191,19 @@ func SwitchTransport(p Pair, name string) Edit {
 	})
 }
 
+func SetSuspend(p Pair, to string) Edit {
+	return onLink(p, func(n *Network, link *Link) error {
+		if !slices.Contains([]string{"", "true", "false"}, to) {
+			return &NotFoundError{}
+		}
+		if to == "true" && !n.MaySuspend(p) {
+			return Refuse("others get through both")
+		}
+		link.Suspend = to
+		return nil
+	})
+}
+
 func (n Network) letsOut(server NodeID) error {
 	switch s := n.Node(server); {
 	case s == nil:

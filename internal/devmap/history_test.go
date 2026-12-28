@@ -27,6 +27,7 @@ func TestWhichLinksReconnect(t *testing.T) {
 		"a server gets an address":    {addresses, `["udp://192.0.2.1:4500", "udp://192.0.2.9:4500"]`, day, 2},
 		"a device leaves":             {"  - [b, s1]\n", "", day, 0},
 		"every secret is replaced":    {"", "", 31 * day, 5},
+		"a link stays open":           {"  - [a, s1, exit]\n", "  - [a, s1, exit]\nlinks:\n  - {between: [a, s1], suspend: false}\n", day, 0},
 		"a device gets another chain": {"  - {name: a}\n", "  - {name: a, tunnel: false}\n", day, 0},
 	} {
 		t.Run(name, func(t *testing.T) {

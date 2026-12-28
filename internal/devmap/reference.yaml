@@ -248,6 +248,12 @@ paths:
 # dialing node's link_mtu to the interface's MTU, plus 20 if the other one's
 # address is IPv4. With less than 1460 the paths through that link carry no IPv6
 # inside the space; reality has neither limit.
+#
+# suspend is of the link alone: with true it closes while nothing uses it, and comes back
+# with the first packet; with false it stays open. Without it, it is as the nodes say: a
+# phone suspends its links, a computer only with suspend_idle_links on. A link between two
+# nodes that each have ingress, relay or egress on never suspends. An entry with suspend
+# may leave out transports.
 links:
   - between: [device-b, server-1]
     transports: [reality]
@@ -257,6 +263,7 @@ links:
   - between: [server-1, server-2]
     transports: [udp]
     by_egress_interface: [udp]
+  - {between: [device-b, server-2], suspend: false}
 
 # Routing rules: optional. The space's rules, in order (the first that
 # matches decides), as `<match> -> <action>`; the last must match default.

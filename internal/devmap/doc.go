@@ -53,6 +53,7 @@
 //	links:                      # optional: the transports two neighbours try, in this order
 //	  - {between: [device-a, server-1], transports: [reality], fallback: [udp]}   # fallback: last, and never picked by the member
 //	  - {between: [server-1, server-2], transports: [udp], by_egress_interface: [udp]}   # out by server-1's egress.interface
+//	  - {between: [device-b, server-1], suspend: false}   # stays open while idle; true: suspends; without it, as the nodes say
 //	rules:                      # optional, for every node with tunnel on: first match wins
 //	  - domain-suffix:example.ru -> direct
 //	  - default -> chain:nl

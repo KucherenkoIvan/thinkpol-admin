@@ -286,6 +286,7 @@ links:
       - udp://192.0.2.1:4500, credential 32 bytes, sha256 c9fe3f0b…, fallback only
       - udp://[2001:db8::1]:4500, credential 32 bytes, sha256 c9fe3f0b…, fallback only
   - peer: f2b29856eb44337c (server-2)
+    suspends when idle: false
     endpoints:
       - udp://198.51.100.2:4500, credential 32 bytes, sha256 59cc96da…
 inbound:
