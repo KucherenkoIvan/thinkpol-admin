@@ -94,6 +94,24 @@ func TestAFolderIsMadePrivate(t *testing.T) {
 	}
 }
 
+// Other things there would get the rights too.
+func TestKeysChangeNoRightsOfAFolderInUse(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "photo"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rights(t, dir, "D:P(A;OICI;FA;;;WD)")
+	if _, err := GenerateSpace(dir, dir); err == nil {
+		t.Error("made keys that everybody can read")
+	}
+	if checkPrivate(dir) == nil {
+		t.Error("the folder's rights changed")
+	}
+	if _, err := GenerateSpace(filepath.Join(dir, "keys"), t.TempDir()); err != nil {
+		t.Errorf("a folder of its own there: %v", err)
+	}
+}
+
 func TestAFileThatIsOpenIsReplacedOnceItIsClosed(t *testing.T) {
 	dir := t.TempDir()
 	from, to := filepath.Join(dir, "new"), filepath.Join(dir, "old")

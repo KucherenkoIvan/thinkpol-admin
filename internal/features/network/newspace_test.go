@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -379,6 +380,26 @@ func TestASpaceWithoutAServer(t *testing.T) {
 	// it asked for the tunnel, and the space has no way out for it
 	if n := b.space().Draft.Node(b.node("laptop-2")); n.Tunnel || !n.LAN {
 		t.Errorf("the second computer has %+v", n.Switches)
+	}
+
+	ahead := func() edit.View {
+		t.Helper()
+		canvas, err := b.Canvas(t.Context(), ddd.NoTransaction)
+		b.ok(err)
+		return edit.NewView(canvas, domain.Health{}, time.Now())
+	}
+	for _, outside := range []string{"stun", "nostr"} { // it would never hear of the next map
+		act("", domain.Do(domain.SetDefault("", outside, "")))
+		if ahead().CantBuild == "" {
+			t.Errorf("a map without %s, which the second computer comes in by", outside)
+		}
+		act("", (*domain.Space).Undo)
+	}
+	act("devices are still linked to laptop", press("ingress"))
+	act("", domain.Do(domain.Unlink(domain.Between(me, b.node("laptop-2")))))
+	act("", press("ingress"))
+	if v := ahead(); v.CantBuild != "" || !slices.Equal(v.CutOff, []string{"laptop-2"}) {
+		t.Errorf("without its link: cut off %q, %q", v.CutOff, v.CantBuild)
 	}
 }
 

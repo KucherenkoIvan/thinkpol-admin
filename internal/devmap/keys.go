@@ -107,9 +107,15 @@ func GenerateSpace(dir, recoveryDir string) (SpaceKeys, error) {
 	return k, keyfile.Write(append(spaceFiles(dir, k), recoveryFile(recoveryDir, k))...)
 }
 
+// makePrivateDir changes no folder that has other things in it: they would get its rights.
 func makePrivateDir(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
+	}
+	if there, err := os.ReadDir(dir); err != nil {
+		return err
+	} else if len(there) > 0 {
+		return checkPrivateDir(dir)
 	}
 	return MakePrivate(dir)
 }

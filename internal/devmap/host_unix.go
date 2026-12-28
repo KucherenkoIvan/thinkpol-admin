@@ -27,6 +27,8 @@ func replace(from, to string) error { return os.Rename(from, to) }
 // mode of its own.
 func MakePrivate(string) error { return nil }
 
+func checkPrivateDir(string) error { return nil }
+
 // checkPrivate refuses a file others can read.
 func checkPrivate(path string) error {
 	fi, err := os.Stat(path)

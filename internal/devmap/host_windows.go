@@ -92,6 +92,8 @@ func MakePrivate(dir string) error {
 	return nil
 }
 
+func checkPrivateDir(dir string) error { return checkPrivate(dir) }
+
 // checkPrivate refuses what somebody else owns, or has any right to but SYSTEM and the
 // administrators.
 func checkPrivate(path string) error {
