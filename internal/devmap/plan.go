@@ -200,10 +200,10 @@ func Plan(s *Spec, k Keys, version uint64, secrets *Secrets) (netmap.Contents, N
 	if err := p.addLinkSecrets(); err != nil {
 		return netmap.Contents{}, nil, err
 	}
-	p.addOutside()
 	if err := p.addPlaces(); err != nil {
 		return netmap.Contents{}, nil, err
 	}
+	p.addOutside()
 	p.limitOverlayMTUs()
 	secrets.next = p.shape()
 	if err := p.addNamesAndRules(); err != nil {
@@ -531,8 +531,6 @@ func (p *planner) addLinkSecrets() error {
 				in := netmap.InboundLink{Peer: p.ids[l.From], WithoutIngress: netmap.WithoutIngress(from.Switches, to.Switches, e.Transport), Transport: e.Transport, Credential: sec.Secret, LinkMTU: mtu}
 				if sec.Previous != nil {
 					in.Previous = &netmap.PreviousCredential{Credential: sec.Previous, Until: p.secrets.previousUntil()}
-				} else {
-					in.Previous = p.secrets.linkSecret(in.Peer, p.ids[l.To], e.Transport)
 				}
 				p.sections[l.To].Inbound = append(p.sections[l.To].Inbound, in)
 			}

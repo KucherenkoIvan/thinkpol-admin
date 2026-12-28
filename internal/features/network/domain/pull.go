@@ -29,7 +29,7 @@ func Pull(n, live Network, layer Layer, from, to NodeID) (Edit, error) {
 	switch {
 	case a.Bare, b.Bare:
 		return nil, Refuse("set it up first")
-	case layer == Physical && !b.ClosedOff:
+	case layer == Physical && !b.ClosedOff && (a.Invite == nil || !b.Ingress):
 		return nil, Refuse("only to a server")
 	case layer == Physical && n.Link(pair) != nil:
 		return nil, Refuse("already linked")
@@ -57,7 +57,8 @@ func Pull(n, live Network, layer Layer, from, to NodeID) (Edit, error) {
 	return SwitchTalk(pair), nil
 }
 
-// newLink tries what the server dialed has, in its order.
+// newLink tries what the server dialed has, in its order. A home computer has no
+// address to dial.
 func (n Network) newLink(p Pair) Link {
 	link := Link{Pair: p}
 	for _, o := range n.Nodes {
@@ -70,6 +71,9 @@ func (n Network) newLink(p Pair) Link {
 				link.Transports = append(link.Transports, t)
 			}
 		}
+	}
+	if link.Transports == nil {
+		link.Transports = []Transport{{Name: "p2p"}}
 	}
 	return link
 }

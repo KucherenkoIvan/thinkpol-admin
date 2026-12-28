@@ -117,7 +117,7 @@
 //   - Who may sleep: a member's node, unless it has ingress on. That one is looked for, and
 //     asked for the map, as one that runs closed off is.
 //   - Help from outside the space (stun, nostr): in the sections of nodes with a
-//     p2p link, with the addresses that the names have when the map is built. A name
+//     p2p link or place, with the addresses that the names have when the map is built. A name
 //     without one is left out; if none of a kind has one, no map is built.
 //   - Links: every pair of neighbours on a path is linked once. The one
 //     without endpoints dials the one with them, and of two with endpoints the one

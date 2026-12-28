@@ -156,7 +156,9 @@ func (m *Machines) follow(ctx context.Context) error {
 			return err
 		}
 		st, live := r.GetStatus(), m.folder.Live()
-		servers := reachable(st, live)
+		m.mu.Lock()
+		servers := reachable(st, live, m.self)
+		m.mu.Unlock()
 		now := question{st.GetMapVersion(), st.GetDataPlane().GetInterface(), strings.Join(servers, " ")}
 		again := now != asked
 		select {
@@ -188,10 +190,13 @@ func (m *Machines) follow(ctx context.Context) error {
 	}
 }
 
-// reachable are the space's servers that this computer has a path to: about
-// another one thinkpol answers nothing at all.
-func reachable(st *localapiv1.Status, live ports.Live) []string {
+// reachable are the space's servers that this computer has a path to, itself among
+// them: about another one thinkpol answers nothing at all.
+func reachable(st *localapiv1.Status, live ports.Live, self domain.NodeID) []string {
 	var ids []string
+	if slices.Contains(live.Servers, self) {
+		ids = append(ids, string(self))
+	}
 	for _, p := range st.GetDataPlane().GetPeers() {
 		if slices.Contains(live.Servers, domain.NodeID(p.GetNodeId())) && !slices.Contains(ids, p.GetNodeId()) {
 			ids = append(ids, p.GetNodeId())

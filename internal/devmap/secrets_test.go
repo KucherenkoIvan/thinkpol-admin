@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/KucherenkoIvan/thinkpol-vpn/join"
 	"github.com/KucherenkoIvan/thinkpol-vpn/keyfile"
 	"github.com/KucherenkoIvan/thinkpol-vpn/linksettings"
 	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
@@ -420,7 +422,9 @@ func spaceID(t *testing.T) netmap.SpaceID {
 func (b *builder) withPlace(now time.Time) (*Published, *Place) {
 	t := b.t
 	t.Helper()
-	b.build(day0)
+	if _, err := b.at(day0, false, false); err != nil {
+		t.Fatal(err)
+	}
 	if err := WriteSpace(b.opts.KeysDir, b.f.space); err != nil {
 		t.Fatal(err)
 	}
@@ -472,14 +476,12 @@ func TestALinkNeverMovesTheNodes(t *testing.T) {
 	}
 }
 
-// Until an approved machine has connected it has only its link's secret, so
-// nothing may replace that.
-func TestAnApprovedMachinesSecretIsKept(t *testing.T) {
-	b, now := newBuilder(t), day0.Add(29*day)
-	p, pl := b.withPlace(now)
-	link := string(pl.Credential)
+// approve lets a new machine in at the place, and leaves the map to the builder.
+func (b *builder) approve(p *Published, pl *Place, server string) keyfile.NodeKeys {
+	t := b.t
+	t.Helper()
 	k := keyfile.NewNodeKeys()
-	pub, _, err := p.Approve(pl, Device{Name: "c", Server: "s", LAN: true}, k.WireGuard.Public(), k.Map.Public())
+	pub, _, err := p.Approve(pl, Device{Name: "c", Server: server, LAN: true}, k.WireGuard.Public(), k.Map.Public())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -487,29 +489,123 @@ func TestAnApprovedMachinesSecretIsKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.Close()
+	k.ID = pub.ID
+	b.f.spec, b.f.keys.Nodes["c"], b.f.nodes["c"] = p.Spec, pub, k
+	return k
+}
 
-	b.f.spec, b.f.keys.Nodes["c"] = p.Spec, pub
-	previous := func() *netmap.PreviousCredential {
-		inbound := b.server().Inbound
-		return inbound[slices.IndexFunc(inbound, func(in netmap.InboundLink) bool {
-			return in.Peer == pub.ID && in.Transport == linksettings.Reality
-		})].Previous
+// A machine that hasn't come in yet has only its link to hear that it is approved, and
+// its own secret from there, whatever that is by then.
+func TestAnApprovedMachinesPlaceStays(t *testing.T) {
+	b, now := newBuilder(t), day0.Add(29*day)
+	p, pl := b.withPlace(now)
+	link := string(pl.Credential)
+	k := b.approve(p, pl, "s")
+
+	stays := func(want bool) {
+		t.Helper()
+		places := b.server().Places
+		if len(places) == 1 != want || want && (places[0].Node != k.ID || string(places[0].Credential) != link || !places[0].Until.Equal(now.Add(LinkLife))) {
+			t.Errorf("places %+v, want c's: %t", places, want)
+		}
 	}
-	if _, err := b.at(now.Add(6*day), true, false); err == nil {
-		t.Error("a rotation cut off the waiting machine")
-	}
-	if _, err := b.at(now.Add(6*day), false, false); err != nil { // 35 days after the secrets were made
+	stays(true)
+	if _, err := b.at(now.Add(6*day), true, false); err != nil {
 		t.Fatal(err)
 	}
-	if c := previous(); c == nil || string(c.Credential) != link || !c.Until.Equal(now.Add(LinkLife)) {
-		t.Errorf("the link's secret is gone, or has another end: %v", c)
+	stays(true)
+	with := b.f.spec
+	for _, without := range []func() (*Spec, error){
+		func() (*Spec, error) { return with.Remove("c") },
+		func() (*Spec, error) { return with.Unlink("c", "s") },
+	} {
+		var err error
+		if b.f.spec, err = without(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.at(now.Add(6*day), false, true); err != nil {
+			t.Fatal(err)
+		}
+		stays(false) // or the link would open a place for anybody again
 	}
-	built, err := b.at(now.Add(8*day), false, false)
+	b.f.spec = with
+	if _, err := b.at(now.Add(8*day), false, false); err != nil {
+		t.Fatal(err)
+	}
+	stays(false)
+}
+
+// Two home computers and no server.
+const homesSpec = `space: {name: home, stun: ["192.0.2.7:3478", "192.0.2.8:3478", "192.0.2.9:3478", "192.0.2.10:3478"], nostr: ["wss://192.0.2.17"]}
+nodes:
+  - {name: s, tunnel: false, ingress: true}
+  - {name: a, tunnel: false}
+paths:
+  - [a, s]
+links:
+  - {between: [a, s], transports: [p2p]}
+`
+
+func TestALinkToAHomeComputer(t *testing.T) {
+	b := newBuilder(t)
+	b.spec(homesSpec)
+	p, pl := b.withPlace(day0)
+	home := b.server()
+	link, err := p.AddPlace("another", "s")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := previous(); built.PreviousUntil.IsZero() || c == nil || string(c.Credential) == link {
-		t.Error("the secrets aren't replaced once the link's has ended")
+	text, err := link.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if link, err = join.ParseLink(text); err != nil {
+		t.Fatal(err)
+	}
+	ask, err := linksettings.ParseP2PDial("", link.Server.Credential, link.Server.Settings)
+	if err != nil || ask != home.Node.IPv4 || link.ServerKey != b.f.keys.Nodes["s"].WireGuard {
+		t.Errorf("the link leads to %v with key %v: %v", ask, link.ServerKey, err)
+	}
+	if o := link.Outside; len(o.STUN) != 3 || len(o.NostrRelays) != 1 || o.NostrRelays[0].URL != "wss://192.0.2.17" {
+		t.Errorf("they find each other by %+v", o)
+	}
+
+	k := b.approve(p, pl, "s")
+	was := home.Outside
+	home = b.server()
+	if len(home.Places) != 2 || home.Places[1].Transport != "p2p" || string(home.Places[1].Credential) != string(link.Server.Credential) {
+		t.Errorf("places %+v", home.Places)
+	}
+	if !reflect.DeepEqual(home.Outside, was) || len(was.STUN) != 4 {
+		t.Errorf("the link's map changes the STUN servers and Nostr relays from %+v to %+v", was, home.Outside)
+	}
+	m, err := netmap.Verify(readFile(t, b.opts.Out), b.f.space.Trust())
+	if err != nil {
+		t.Fatal(err)
+	}
+	own, err := m.Open(k.Map)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(own.Links) != 1 || len(own.Links[0].Endpoints) != 1 || own.Links[0].Endpoints[0].Transport != "p2p" ||
+		!slices.ContainsFunc(home.Inbound, func(in netmap.InboundLink) bool {
+			return in.Peer == k.ID && string(in.Credential) == string(own.Links[0].Endpoints[0].Credential)
+		}) {
+		t.Errorf("c's links %+v", own.Links)
+	}
+}
+
+// The only node with a place to ask at is one that both ends can find.
+func TestALinkSaysWhatTheSpaceLacks(t *testing.T) {
+	for off, want := range map[string]string{`, nostr: ["wss://192.0.2.17"]`: "needs nostr", `stun: ["192.0.2.7:3478", "192.0.2.8:3478", "192.0.2.9:3478", "192.0.2.10:3478"], `: "needs stun"} {
+		s := parseDeviceSpec(t, strings.Replace(homesSpec, off, "", 1))
+		p := Published{Spec: s}
+		if _, err := p.ServerID("s"); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%v, want %s", err, want)
+		}
+		if _, err := p.ServerID("a"); err == nil || !strings.Contains(err.Error(), "can't connect") {
+			t.Errorf("a computer without ingress: %v", err)
+		}
 	}
 }
 

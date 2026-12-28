@@ -216,7 +216,7 @@ func (f *Folder) readMaps(r *reading) error {
 		for _, at := range addresses[string(n.ID)] {
 			r.live.Nodes[at] = n.ID
 		}
-		if n.ClosedOff {
+		if n.ClosedOff || n.Ingress {
 			r.live.Servers = append(r.live.Servers, n.ID)
 		}
 	}

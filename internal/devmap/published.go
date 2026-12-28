@@ -18,8 +18,7 @@ import (
 	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
 )
 
-// LinkLife is how long a link works, and how long its secret goes on working
-// once the machine is approved.
+// LinkLife is how long a link works, and how long an approved machine has to come in.
 const LinkLife = 7 * 24 * time.Hour
 
 // LockFolder fails at once if another process, or another call, has the lock.
@@ -87,7 +86,7 @@ type Place struct {
 	Server     string `json:"server"`
 	Transport  string `json:"transport"`
 	Credential []byte `json:"credential"`
-	// Until is the link's end; once approved, that of its secret.
+	// Until is the link's end; once approved, by when its machine has to come in.
 	Until    time.Time `json:"until"`
 	Decision Decision  `json:"decision,omitempty"`
 }
@@ -114,6 +113,10 @@ func OpenPublished(keysDir, out string, now time.Time) (*Published, error) {
 	}
 	p, err := ReadPublished(keysDir, now)
 	if err != nil {
+		unlock()
+		return nil, err
+	}
+	if _, err = p.Spec.resolveOutside(nil); err != nil {
 		unlock()
 		return nil, err
 	}
@@ -185,8 +188,13 @@ func (p *Published) ServerID(name string) (string, error) {
 	if i < 0 {
 		return "", Refuse("the space's last map has no server %s", name)
 	}
-	if n := p.Spec.Nodes[i]; !n.Ingress || !slices.ContainsFunc(n.Endpoints, Address.Known) {
+	switch n := p.Spec.Nodes[i]; {
+	case !n.Ingress || len(n.Endpoints) > 0 && !slices.ContainsFunc(n.Endpoints, Address.Known):
 		return "", Refuse("a new machine can't connect to %s: a link needs a server with ingress: true and reality or udp endpoints", name)
+	case len(n.Endpoints) == 0 && len(p.Spec.STUN) == 0:
+		return "", Refuse("a link to %s needs stun", name)
+	case len(n.Endpoints) == 0 && len(p.Spec.Nostr) == 0:
+		return "", Refuse("a link to %s needs nostr", name)
 	}
 	return p.keys.Nodes[name].ID.String(), nil
 }
@@ -198,15 +206,27 @@ func (p *Published) AddPlace(name, server string) (join.Link, error) {
 		return join.Link{}, err
 	}
 	n := p.Spec.Nodes[p.Spec.node(server)]
+	link := join.Link{Space: p.keys.Space, SigningKey: p.keys.Trust().SigningKey, Until: p.secrets.now.Add(LinkLife).Truncate(time.Second)}
 	// The disguised transport, if the server has it.
 	at := slices.IndexFunc(n.Endpoints, func(a Address) bool { return a.Transport == linksettings.Reality })
 	if at < 0 {
 		at = slices.IndexFunc(n.Endpoints, Address.Known)
 	}
-	e := netmap.Endpoint{Transport: n.Endpoints[at].Transport, Address: n.Endpoints[at].AddrPort}
+	e := netmap.Endpoint{Transport: linksettings.P2P}
+	if at >= 0 {
+		e.Transport, e.Address = n.Endpoints[at].Transport, n.Endpoints[at].AddrPort
+	}
 	e.Credential = make([]byte, transports[e.Transport].secretSize)
 	_, _ = rand.Read(e.Credential)
-	if e.Transport == linksettings.Reality {
+	switch e.Transport {
+	case linksettings.P2P:
+		key := netmap.GenerateWireGuardKey()
+		e.Credential, e.Settings = key[:], linksettings.P2PSettings(p.Addresses()[id][0])
+		link.ServerKey, link.Outside = p.keys.Nodes[server].WireGuard, p.Spec.outside
+		// As many as a link that people send each other has room for.
+		link.Outside.STUN = link.Outside.STUN[:min(len(link.Outside.STUN), 3)]
+		link.Outside.NostrRelays = link.Outside.NostrRelays[:min(len(link.Outside.NostrRelays), 5)]
+	case linksettings.Reality:
 		serverID := p.keys.Nodes[server].ID
 		listener, err := p.secrets.get(serverID, serverID, realityListenerKey, linksettings.KeySize)
 		if err != nil {
@@ -224,16 +244,14 @@ func (p *Published) AddPlace(name, server string) (join.Link, error) {
 	if p.secrets.requestKey == (netmap.NodePrivateKey{}) {
 		p.secrets.requestKey = fresh.Map
 	}
-	until := p.secrets.now.Add(LinkLife).Truncate(time.Second)
 	p.secrets.places = append(p.secrets.places, Place{
-		Name: name, Node: fresh.ID.String(), Server: id, Transport: e.Transport, Credential: e.Credential, Until: until,
+		Name: name, Node: fresh.ID.String(), Server: id, Transport: e.Transport, Credential: e.Credential, Until: link.Until,
 	})
-	return join.Link{
-		Server: e, Space: p.keys.Space, SigningKey: p.keys.Trust().SigningKey, Admin: p.secrets.requestKey.Public(), Until: until,
-	}, nil
+	link.Server, link.Admin = e, p.secrets.requestKey.Public()
+	return link, nil
 }
 
-// Approve makes the place the machine's own: the next map has it as a node.
+// Approve has the machine in the next map as a node, beside its place.
 // It returns AddDevice's unreachable nodes.
 func (p *Published) Approve(pl *Place, d Device, wireGuard netmap.WireGuardKey, mapKey netmap.NodePublicKey) (NodePublic, []string, error) {
 	pub := NodePublic{Map: mapKey, WireGuard: wireGuard}
@@ -266,23 +284,18 @@ func (p *Published) Write() (version uint64, env []byte, err error) {
 	return version, env, p.secrets.write(p.path, p.out, env)
 }
 
-// linkSecret is that of the link an approved machine came by: until it has its
-// first map it has no other, so the server goes on taking it.
-func (s *Secrets) linkSecret(machine, server netmap.NodeID, transport string) *netmap.PreviousCredential {
-	for _, pl := range s.places {
-		if pl.Decision == Approved && pl.Until.After(s.now) &&
-			pl.Node == machine.String() && pl.Server == server.String() && pl.Transport == transport {
-			return &netmap.PreviousCredential{Credential: pl.Credential, Until: pl.Until}
-		}
-	}
-	return nil
-}
-
 func (p *planner) addPlaces() error {
 	for _, pl := range p.secrets.places {
 		i := slices.IndexFunc(p.ids, func(id netmap.NodeID) bool { return id.String() == pl.Server })
 		// A server that left the spec, or lets no node in any more, ends its links.
-		if pl.Decision == Approved || !pl.Until.After(p.secrets.now) || i < 0 || !p.s.Nodes[i].Ingress {
+		if !pl.Until.After(p.secrets.now) || i < 0 || !p.s.Nodes[i].Ingress {
+			continue
+		}
+		// So does an approved machine that connects elsewhere now, or is gone: to the
+		// server its place would be one that nobody has asked at.
+		if pl.Decision == Approved && !slices.ContainsFunc(p.sections[i].Inbound, func(in netmap.InboundLink) bool {
+			return in.Peer.String() == pl.Node && in.Transport == pl.Transport
+		}) {
 			continue
 		}
 		node, err := netmap.ParseNodeID(pl.Node)

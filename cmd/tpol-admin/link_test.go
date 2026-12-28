@@ -287,6 +287,9 @@ func (s *space) machine(text, server string, lan, tunnel bool) (keyfile.NodeKeys
 func without(s netmap.Section, id netmap.NodeID) netmap.Section {
 	s.Peers = slices.DeleteFunc(slices.Clone(s.Peers), func(p netmap.Peer) bool { return p.ID == id })
 	s.Inbound = slices.DeleteFunc(slices.Clone(s.Inbound), func(in netmap.InboundLink) bool { return in.Peer == id })
+	if s.Places = slices.DeleteFunc(slices.Clone(s.Places), func(p netmap.Place) bool { return p.Node == id }); len(s.Places) == 0 {
+		s.Places = nil
+	}
 	return withoutRoute(s, id)
 }
 
@@ -376,9 +379,12 @@ func TestALinkFromMadeToApproved(t *testing.T) {
 	in := after["server-1"].Inbound[slices.IndexFunc(after["server-1"].Inbound, func(in netmap.InboundLink) bool {
 		return in.Peer == k.ID && in.Transport == linksettings.Reality
 	})]
-	if in.Previous == nil || string(in.Previous.Credential) != string(link.Server.Credential) || string(in.Credential) == string(link.Server.Credential) ||
-		in.Previous.Until.Before(time.Now().Add(devmap.LinkLife-time.Minute)) {
-		t.Errorf("the waiting machine can't get in: %+v", in)
+	if in.Previous != nil || string(in.Credential) == string(link.Server.Credential) {
+		t.Errorf("the link's secret connects a node: %+v", in)
+	}
+	if pl := after["server-1"].Places; len(pl) != 1 || pl[0].Node != k.ID || string(pl[0].Credential) != string(link.Server.Credential) ||
+		pl[0].Until.Before(time.Now().Add(devmap.LinkLife-time.Minute)) {
+		t.Errorf("the waiting machine can't hear that it is approved: %+v", pl)
 	}
 	// Nothing led from server-1 to the tablet before.
 	tablet := after["tablet"].Node.ID

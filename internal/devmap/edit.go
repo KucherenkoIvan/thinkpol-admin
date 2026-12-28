@@ -24,6 +24,7 @@ func (s *Spec) edit(change func(t *specText)) (*Spec, error) {
 	if err != nil {
 		return nil, err
 	}
+	out.outside = s.outside
 	for i, l := range out.Lists {
 		if was := slices.IndexFunc(s.Lists, func(o List) bool { return o.Name == l.Name && o.File == l.File }); was >= 0 {
 			out.Lists[i].Ref = s.Lists[was].Ref

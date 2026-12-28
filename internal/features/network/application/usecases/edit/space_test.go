@@ -301,6 +301,15 @@ func TestWhatALineWouldDo(t *testing.T) {
 			t.Errorf("%s: refused with %q", test.says, reason(err))
 		}
 	}
+	// a computer that lets devices in takes one that waits, and no other
+	home := reread(t, s)
+	home = with(t, home, func(f *Folder) { f.Shown = f.Shown.Clone(); f.Shown.Node("nas").Ingress = true })
+	if device, server, yes := home.Invites(Physical, "nas", id); !yes || device.ID != id || server.ID != "nas" {
+		t.Errorf("a line to a computer with ingress invites %v to %v: %t", device.ID, server.ID, yes)
+	}
+	if err := reread(t, home).Pull(Physical, "laptop", "nas"); reason(err) != "only to a server" {
+		t.Errorf("a line between two members' computers: %v", err)
+	}
 	// a link the live map has comes back as it was there
 	s = with(t, s, func(f *Folder) {
 		live := f.Maps[0].Network.Clone()

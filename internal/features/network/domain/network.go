@@ -291,10 +291,10 @@ func (n *Network) copyNode(from Network, id NodeID) {
 	}
 }
 
-// Ends are in the order shown: a device before its server.
+// Ends are in the order shown: a device before its server, and one that waits first.
 func (n Network) Ends(p Pair) (first, second NodeID) {
 	a, b := n.Node(p.A), n.Node(p.B)
-	if a != nil && b != nil && a.ClosedOff && !b.ClosedOff {
+	if a != nil && b != nil && (a.ClosedOff && !b.ClosedOff || a.Invite == nil && b.Invite != nil) {
 		return p.B, p.A
 	}
 	return p.A, p.B
