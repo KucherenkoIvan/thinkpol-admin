@@ -754,7 +754,7 @@ func TestAMachineInTheSpec(t *testing.T) {
 	setUp := func(name string, on domain.Switches) domain.NodeID {
 		t.Helper()
 		var bare domain.NodeID
-		o.do(edit.AddMachine(nil, &bare, o.CanRun))
+		o.do(edit.AddMachine(nil, &bare))
 		o.do(domain.Do(domain.Rename(bare, name)))
 		before := o.text()
 		o.do(domain.SetMachine(bare, func(m *domain.Machine) error {
@@ -789,7 +789,13 @@ func TestAMachineInTheSpec(t *testing.T) {
 	hidden := setUp("hidden", domain.Switches{Relay: true})
 	o.wantLines("+ hidden server")
 	server := setUp("server", domain.Switches{Ingress: true, Relay: true, Egress: true})
-	setUp("home", domain.Switches{LAN: true})
+	home := setUp("home", domain.Switches{LAN: true, Ingress: true, Egress: true})
+	if n := o.get().Snapshot().Draft.Node(home); n.ClosedOff || n.Tunnel || len(n.Endpoints) != 1 {
+		t.Errorf("home is %+v", n)
+	}
+	if err := o.try(domain.Do(domain.SwitchOff(home, "lan"))); err == nil {
+		t.Error("a member's machine becomes a server with one press, which its config.json doesn't have")
+	}
 	if err := o.AddPublic("server", []byte(o.file("keys/relay.pub"))); err == nil {
 		t.Error("another machine's keys went into a file that is taken")
 	}
@@ -818,6 +824,41 @@ func TestAMachineInTheSpec(t *testing.T) {
 		o.do((*domain.Space).Undo)
 		o.wantBuildable("undone")
 	}
+}
+
+// A member's machine is an exit node on the canvas as well: who goes out there also talks to
+// it, and it stays where its own traffic went before.
+func TestAMembersMachineIsAnExitNode(t *testing.T) {
+	o := newAdmin(t, strings.Replace(example.Spec, "{name: nas}", "{name: nas, egress: true}", 1))
+	o.wantBuildable("egress on a member's machine")
+	laptop, nas, desktop := o.id("laptop"), o.id("nas"), o.id("desktop")
+	draft := func() domain.Network { return o.get().Snapshot().Draft }
+	if err := o.try(domain.Do(domain.SetExit(nas, nas))); err == nil {
+		t.Error("it is its own exit node")
+	}
+	if n := draft().Node(nas); n.ClosedOff || !n.Egress || !n.LAN || !n.Tunnel {
+		t.Errorf("nas is %+v", n)
+	}
+	for _, name := range []string{"laptop", "desktop"} {
+		if pair := domain.Between(o.id(name), nas); slices.Contains(draft().Talks, pair) {
+			o.do(domain.Do(domain.SwitchTalk(pair)))
+		}
+	}
+	o.do(domain.Do(domain.SetExit(laptop, nas)))
+	o.wantBuildable("an exit node at home")
+	if d := draft(); d.Node(laptop).ExitNode != nas || !slices.Contains(d.Talks, domain.Between(laptop, nas)) || slices.Contains(d.Talks, domain.Between(desktop, nas)) {
+		t.Errorf("laptop leaves by %s, %v talk", d.Node(laptop).ExitNode, d.Talks)
+	}
+	if err := o.try(domain.Do(domain.SwitchTalk(domain.Between(laptop, nas)))); err == nil || reason(err) != "laptop's traffic goes out through nas" {
+		t.Errorf("its way to its exit node: %v", reason(err))
+	}
+	if err := o.try(domain.Do(domain.SwitchOff(nas, "egress"))); err == nil {
+		t.Error("egress can be turned off while the laptop leaves there")
+	}
+	o.do(domain.Do(domain.SetExit(laptop, o.id("relay"))))
+	o.wantBuildable("another exit node")
+	o.do(domain.Do(domain.SwitchOff(nas, "egress")))
+	o.wantBuildable("egress off")
 }
 
 func TestAMembersMachineThatLetsOthersInIsNoServer(t *testing.T) {

@@ -116,7 +116,7 @@ func (c *Commands) target(ctx context.Context, id domain.NodeID, public []byte) 
 	if live := space.Live().Node(as); live != nil {
 		to.allows = to.allows.And(live.ToAllow()) // until the next map
 	}
-	return to, canRun(c.files, to.switches)
+	return to, nil
 }
 
 // enter puts the machine into the draft as that node.
@@ -336,21 +336,27 @@ func (c *Commands) clock(m domain.Machine) step {
 	}}
 }
 
-// Both scripts have what thinkpol config allow is to print in $1. What is printed is kept
-// back to the end: the connection may be gone by then, and writing to it would end the
-// script half way.
+// Both scripts have the switches to allow in $1, and in $2 what may be in config.json: the
+// modes, or isolation for a server. thinkpol config allow prints the switches after the mode.
+// What is printed is kept back to the end: the connection may be gone by then, and writing
+// to it would end the script half way.
 const (
 	serviceDoneScript = `systemctl is-enabled -q thinkpol.service 2>/dev/null && systemctl is-active -q thinkpol.service || exit 0
-if [ "$(/usr/local/bin/thinkpol config allow)" = "$1" ]; then echo done; fi`
+is=$(/usr/local/bin/thinkpol config allow)
+for mode in $2; do
+	want=$mode,$1
+	case $want in isolation,*) want=$1 ;; *,none) want=$mode ;; esac
+	if [ "$is" = "$want" ]; then echo done; fi
+done`
 	serviceScript = `t=/usr/local/bin/thinkpol
-allow=$1; shift
+allow=$1 modes=$2; shift 2
 make() {
 	if [ ! -e /etc/thinkpol/config.json ]; then "$t" config init "$@" || return; fi
-	if [ "$allow" != lan ]; then
-		"$t" config allow "$allow" || return
-	elif [ "$("$t" config allow)" != lan ]; then
-		echo "its config.json has another mode than lan: change it there"; return 1
-	fi
+	is=$("$t" config allow) || return
+	is=${is%%,*}
+	case $is in lan | tunnel) ;; *) is=isolation ;; esac
+	case " $modes " in *" $is "*) ;; *) echo "its config.json has $is, not $modes: change it there"; return 1 ;; esac
+	"$t" config allow "$allow" || return
 	"$t" service install -user "" || return
 	sleep 2
 	systemctl is-active -q thinkpol.service || { echo "thinkpol doesn't stay up"; return 1; }
@@ -360,14 +366,18 @@ out=$(make "$@" 2>&1) || { printf '%s\n' "$out" >&2; exit 1; }`
 
 func (c *Commands) service(m domain.Machine, to *target) step {
 	args := func() []string {
-		if to.switches.LAN {
-			return []string{"lan", "-mode", "lan"}
+		switch allows := allowed(to.allows); {
+		case to.switches.Tunnel: // set up by hand
+			return []string{allows, "lan tunnel", "-mode", "lan"}
+		case to.switches.LAN:
+			return []string{allows, "lan", "-mode", "lan"}
+		default:
+			return []string{allows, "isolation", "-isolation", "supervisor", "-transports", "reality,udp,p2p"}
 		}
-		return []string{allowed(to.allows), "-isolation", "supervisor", "-transports", "reality,udp,p2p"}
 	}
 	return step{
 		name: "Starts with the system",
-		done: func(ctx context.Context) (bool, error) { return c.isDone(ctx, m, serviceDoneScript, args()[0]) },
+		done: func(ctx context.Context) (bool, error) { return c.isDone(ctx, m, serviceDoneScript, args()[:2]...) },
 		do: func(ctx context.Context) error {
 			_, err := c.run(ctx, m, slow, nil, serviceScript, args()...)
 			return err
@@ -375,7 +385,7 @@ func (c *Commands) service(m domain.Machine, to *target) step {
 	}
 }
 
-// allowed is as thinkpol config allow takes and prints it.
+// allowed is as thinkpol config allow takes it.
 func allowed(s domain.Switches) string {
 	var names []string
 	for _, name := range s.ToAllow().Names() {

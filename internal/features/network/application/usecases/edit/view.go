@@ -418,6 +418,9 @@ func (d drawing) node(n domain.Node) NodeView {
 		var refused *domain.Refusal
 		for _, name := range domain.HereSwitches {
 			s := HereSwitch{Name: name, On: n.Has(name), Changed: was != nil && was.Has(name) != n.Has(name)}
+			if name == "egress" && !s.On && !d.health.LetsOut {
+				continue
+			}
 			tried := d.now.Clone()
 			if err := domain.SwitchHere(n.ID, name)(&tried); errors.As(err, &refused) {
 				s.Cant = refused.Reason

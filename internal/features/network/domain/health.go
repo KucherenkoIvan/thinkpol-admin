@@ -12,6 +12,8 @@ type Health struct {
 	Joins bool
 	// Newer: this computer runs a map that isn't of this folder.
 	Newer bool
+	// LetsOut: this computer can be an exit node, which a member's machine is on Linux alone.
+	LetsOut bool
 	// Self is this computer: new maps go out from it. Empty while that is unknown.
 	Self NodeID
 	// Builds are of the maps that this computer and the servers it asks run.

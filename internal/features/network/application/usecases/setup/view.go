@@ -40,7 +40,7 @@ type MachineView struct {
 type SwitchView struct {
 	Name domain.Switch `json:"name"`
 	On   bool          `json:"on"`
-	Cant string        `json:"cant"` // why it can't be turned on beside the others
+	Cant string        `json:"cant"` // why it can't be turned on or off
 }
 
 // CheckState is of something given, and of a step.
@@ -79,9 +79,6 @@ func NewQueries(canvas ports.CanvasReader, commands *Commands) *Queries {
 // Addresses are those to offer for a new machine.
 func (q *Queries) Addresses() []string { return q.shell.Addresses() }
 
-// CanRun refuses switches that a machine reached over SSH can't have together.
-func (q *Queries) CanRun(switches domain.Switches) error { return canRun(q.files, switches) }
-
 func (q *Queries) Machines(ctx context.Context) ([]MachineView, error) {
 	for {
 		jobs, turn := q.jobs.now()
@@ -116,15 +113,9 @@ func (q *Queries) view(canvas domain.CanvasReadModel, m domain.Machine, node dom
 		v.Address = m.Address.String()
 	}
 	on := node.And(m.Picked)
-	v.Drops = j.found.drops && (on.Relay || on.Egress)
+	v.Drops = j.found.drops && !on.LAN && !on.Tunnel && (on.Relay || on.Egress)
 	for _, name := range domain.SwitchNames {
-		s := SwitchView{Name: name, On: on.Has(name)}
-		if !s.On {
-			if err := canRun(q.files, on.With(name, true)); err != nil {
-				s.Cant = saysError(err)
-			}
-		}
-		v.Switches = append(v.Switches, s)
+		v.Switches = append(v.Switches, SwitchView{Name: name, On: on.Has(name), Cant: cant(name, on)})
 	}
 	if there := live.Node(node.ID); v.Stage == Idle && !node.Bare && there != nil {
 		if lacks := there.ToAllow().Without(m.Allows).Names(); m.HasMap == 0 {

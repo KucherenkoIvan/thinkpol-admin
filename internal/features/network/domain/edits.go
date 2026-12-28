@@ -222,8 +222,14 @@ func SetExit(device, server NodeID) Edit {
 			return Refuse("only a device's traffic goes out")
 		}
 		if server != "" {
+			if server == device {
+				return Refuse("its own traffic goes out there anyway")
+			}
 			if err := n.letsOut(server); err != nil {
 				return err
+			}
+			if p := Between(device, server); !n.Node(server).ClosedOff && !slices.Contains(n.Talks, p) {
+				n.talk(p) // a way to a member's machine is one to all of it
 			}
 		}
 		d.ExitNode = server
@@ -244,6 +250,11 @@ func SwitchTalk(p Pair) Edit {
 			return Refuse("it hasn't joined")
 		}
 		if i := slices.Index(n.Talks, p); i >= 0 {
+			for _, d := range []*Node{a, b} {
+				if d.ExitNode == p.Other(d.ID) {
+					return Refuse(d.Name + "'s traffic goes out through " + n.Node(d.ExitNode).Name)
+				}
+			}
 			n.Talks = slices.Delete(n.Talks, i, i+1)
 		} else {
 			n.talk(p)

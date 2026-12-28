@@ -514,6 +514,46 @@ chains:
 	}
 }
 
+// A member's machine is an exit node for the others. Its own traffic, which would leave from
+// itself, goes direct, and those who only talk to it still have their way to it.
+func TestAMembersMachineIsAnExitNode(t *testing.T) {
+	spec := `nodes:
+  - {name: home, egress: true}
+  - {name: a}
+  - {name: b, exit: far}
+  - {name: s, lan: false, tunnel: false, endpoints: ["udp://192.0.2.1:4500"], ingress: true, relay: true, egress: true}
+paths:
+  - [home, s]
+  - [a, s]
+  - [b, s]
+  - [a, s, home]
+  - [b, s, home]
+rules:
+  - domain-suffix:example.com -> chain:far
+  - default -> chain:home
+chains:
+  - {name: home, exit_node: home}
+  - {name: far, exit_node: s}
+presets: {chain: home}
+`
+	f := newFixture(t, "spec.yaml", []byte(spec), nil)
+	_, secs, _ := f.sections(t, 1)
+	for name, want := range map[string]struct{ chains, exits []string }{
+		"home": {[]string{"far"}, nil}, "a": {[]string{"home", "far"}, []string{"home"}}, "b": {[]string{"far"}, []string{"far"}},
+	} {
+		if s := secs[name]; !slices.Equal(chainNames(s), want.chains) || !slices.Equal(s.Presets.Exits, want.exits) {
+			t.Errorf("%s: chains %v, exits %v", name, chainNames(s), s.Presets.Exits)
+		}
+	}
+	home := secs["home"]
+	if n := len(home.Rules); !home.Node.Egress || !home.Node.Tunnel || n != 2 || home.Rules[0].Action != netmap.ToChain("far") || home.Rules[1].Action.Kind != netmap.ActionDirect {
+		t.Errorf("home: %+v, rules %v", home.Node.Switches, home.Rules)
+	}
+	if !slices.ContainsFunc(secs["b"].Peers, func(p netmap.Peer) bool { return p.ID == f.keys.Nodes["home"].ID }) {
+		t.Error("b has another exit node and lost its way to home")
+	}
+}
+
 // A geoip rule goes to every device, so every device names its list.
 func TestDevicesNeedTheListsOfGeoIPRules(t *testing.T) {
 	spec := `lists:

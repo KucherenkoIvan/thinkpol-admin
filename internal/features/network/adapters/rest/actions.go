@@ -88,14 +88,14 @@ func (h *Handlers) do(ctx context.Context, r ActionRequest) (added domain.NodeID
 	case "decline":
 		return "", h.act.Decline(ctx, node)
 	}
-	action, known := r.action(&added, h.machines.CanRun, h.backups.Folder)
+	action, known := r.action(&added, h.backups.Folder)
 	if !known {
 		return "", httpapi.BadRequest("unknown_action", nil)
 	}
 	return added, h.act.Act(ctx, action)
 }
 
-func (r ActionRequest) action(added *domain.NodeID, canRun func(domain.Switches) error, folder func(string) (string, error)) (domain.Action, bool) {
+func (r ActionRequest) action(added *domain.NodeID, folder func(string) (string, error)) (domain.Action, bool) {
 	node, pair := domain.NodeID(r.On), domain.ParsePair(r.On)
 	var at *domain.Position
 	if r.Place != nil {
@@ -132,7 +132,7 @@ func (r ActionRequest) action(added *domain.NodeID, canRun func(domain.Switches)
 		},
 		"add":          edit.Add(at, added),
 		"keep-backups": domain.KeepBackups(r.To, folder),
-		"add-machine":  edit.AddMachine(at, added, canRun),
+		"add-machine":  edit.AddMachine(at, added),
 	}
 	if at != nil {
 		actions["move"] = func(s *domain.Space) error { return s.Move(node, *at) }

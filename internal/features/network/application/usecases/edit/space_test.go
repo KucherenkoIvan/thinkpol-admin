@@ -350,6 +350,32 @@ func TestTalksNeedLAN(t *testing.T) {
 	}
 }
 
+// This computer may let traffic out if it runs Linux, and as long as it has LAN.
+func TestThisComputerAsAnExitNode(t *testing.T) {
+	s := small()
+	shown := func(h Health) (names []Switch) {
+		h.Self = "laptop"
+		for _, o := range node(t, s, h, "laptop").Switches {
+			names = append(names, o.Name)
+		}
+		return names
+	}
+	if mac, linux := shown(Health{}), shown(Health{LetsOut: true}); slices.Contains(mac, "egress") || !slices.Contains(linux, "egress") {
+		t.Errorf("elsewhere it has %q, on Linux %q", mac, linux)
+	}
+	do(t, s, Do(SwitchHere("laptop", "egress")))
+	if err := s.Edit(SwitchHere("laptop", "lan")); reason(err) != "egress needs lan" {
+		t.Errorf("LAN off: %v", err)
+	}
+	if !slices.Contains(shown(Health{}), "egress") {
+		t.Error("egress is on and can't be turned off")
+	}
+	do(t, s, Do(SetExit("nas", "laptop")))
+	if err := s.Edit(SwitchHere("laptop", "egress")); reason(err) != "traffic still goes out through laptop" {
+		t.Errorf("egress off: %v", err)
+	}
+}
+
 // What config.json refuses comes with the status of the map that asks for it.
 func TestNoInviteBeforeTheMapIsHere(t *testing.T) {
 	home := Network{Nodes: []Node{{ID: "home", Name: "home", Switches: Switches{LAN: true, Ingress: true}}}, Defaults: []Default{{Key: "stun", Value: "on", Own: true}, {Key: "nostr", Value: "on", Own: true}}}
@@ -463,7 +489,7 @@ func whole(t *testing.T, n Network) {
 		ids[o.ID], names[o.Name] = true, true
 	}
 	for _, o := range n.Nodes {
-		if o.ExitNode != "" && !closedOff(o.ExitNode) {
+		if o.ExitNode != "" && !n.Node(o.ExitNode).Egress {
 			t.Fatalf("%s leaves from %s", o.Name, o.ExitNode)
 		}
 	}

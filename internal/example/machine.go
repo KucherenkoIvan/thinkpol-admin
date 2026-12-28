@@ -205,6 +205,9 @@ func (m Machine) Changes() string { return m.word("changes") }
 
 // Allowed is what its config.json allows, and Keys what KeyFile has.
 func (m Machine) Allowed() string { return m.read(service) }
+
+// Modes are those that its config.json may have, isolation for a server.
+func (m Machine) Modes() string   { return m.read(modes) }
 func (m Machine) Keys() string    { return m.read(nodeKey) }
 func (m Machine) KeyFile() string { return m.path(nodeKey) }
 
@@ -235,7 +238,8 @@ const (
 	program  = "/usr/local/bin/thinkpol"
 	nodeKey  = "/var/lib/thinkpol/space/node.key"
 	mapFile  = "/var/lib/thinkpol/space/map.bin"
-	service  = "service"  // with the switches allowed
+	service  = "service" // with the switches allowed
+	modes    = "modes"
 	runs     = "runs-map" // the version
 	journald = "journald"
 )
@@ -304,9 +308,12 @@ func (m Machine) Run(script string, args []string, input []byte) (string, error)
 	case is("set-ntp true"):
 		return "", m.write("ntp", nil)
 	case is("service install"):
+		if err := m.write(modes, []byte(args[1])); err != nil {
+			return "", err
+		}
 		return "", m.write(service, []byte(args[0]))
 	case is("is-enabled"):
-		return done(m.read(service) == args[0])
+		return done(m.read(service) == args[0] && m.read(modes) == args[1])
 	case is("reload-or-restart"):
 		if !m.has(mapFile) {
 			return "", fmt.Errorf("no map there")

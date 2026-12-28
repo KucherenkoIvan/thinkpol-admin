@@ -253,18 +253,30 @@ func (p *planner) fail(n Node, format string, args ...any) error {
 	return &Error{File: p.s.File, Pos: n.Pos, Msg: n.Name + ": " + fmt.Sprintf(format, args...)}
 }
 
-// rulesOf are the space's, with a node's own exit in them.
+// rulesOf are the space's, with a node's own exit in them. What would leave from the node
+// itself goes direct.
 func (s *Spec) rulesOf(n Node) ([]netmap.Rule, netmap.RulePresets) {
 	rules, presets := slices.Clone(s.Rules), s.Presets
-	if n.Exit == "" {
-		return rules, presets
+	if n.Exit != "" {
+		if len(rules) == 0 {
+			rules = []netmap.Rule{{Match: netmap.Match{Kind: netmap.MatchDefault}}}
+		}
+		rules[len(rules)-1].Action = netmap.ToChain(n.Exit)
+		presets.Chain = n.Exit
 	}
-	if len(rules) == 0 {
-		rules = []netmap.Rule{{Match: netmap.Match{Kind: netmap.MatchDefault}}}
+	for i, r := range rules {
+		if s.endsAt(r.Action.Chain, n) {
+			rules[i].Action = netmap.Action{Kind: netmap.ActionDirect}
+		}
 	}
-	rules[len(rules)-1].Action = netmap.ToChain(n.Exit)
-	presets.Chain = n.Exit
+	if s.endsAt(presets.Chain, n) {
+		presets = netmap.RulePresets{}
+	}
 	return rules, presets
+}
+
+func (s *Spec) endsAt(chain string, n Node) bool {
+	return slices.ContainsFunc(s.Chains, func(ch Chain) bool { return ch.Name == chain && s.Nodes[ch.ExitNode].Name == n.Name })
 }
 
 // exitsOf are the chains that a node's member may pick from, the usual one first.
@@ -305,11 +317,12 @@ func (s *Spec) chainsOf(n Node) []Chain {
 }
 
 // withNeededPaths leaves out paths to the exit nodes of chains that their other end
-// doesn't get, so a seized machine gives away no exit node it had no use for.
+// doesn't get, so a seized machine gives away no exit node it had no use for. A member's
+// machine that is one may be there to talk to.
 func (s *Spec) withNeededPaths() *Spec {
 	hidden := func(node, peer int) bool {
 		endsAtPeer := func(ch Chain) bool { return ch.ExitNode == peer }
-		return node != s.node(s.computer) && s.Nodes[node].Tunnel && slices.ContainsFunc(s.Chains, endsAtPeer) &&
+		return node != s.node(s.computer) && s.Nodes[node].Tunnel && s.Nodes[peer].RunsClosedOff() && slices.ContainsFunc(s.Chains, endsAtPeer) &&
 			!slices.ContainsFunc(s.chainsOf(s.Nodes[node]), endsAtPeer)
 	}
 	out := *s

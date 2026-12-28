@@ -234,13 +234,13 @@ func (c *Commands) Switch(ctx context.Context, id domain.NodeID, name domain.Swi
 	if err != nil {
 		return err
 	}
+	if says := cant(name, node.Switches); says != "" {
+		return domain.Refuse(says)
+	}
 	if node.Has(name) {
 		return c.set(ctx, id, domain.Do(domain.SwitchOff(id, name)))
 	}
 	picked := m.Picked.With(name, !m.Picked.Has(name))
-	if err := canRun(c.files, node.And(picked)); err != nil && picked.Has(name) {
-		return err
-	}
 	if err := c.setMachine(ctx, id, func(m *domain.Machine) error { m.Picked = picked; return nil }); err != nil {
 		return err
 	}
@@ -248,12 +248,15 @@ func (c *Commands) Switch(ctx context.Context, id domain.NodeID, name domain.Swi
 	return nil
 }
 
-func canRun(files ports.SpaceFiles, switches domain.Switches) error {
-	if switches.Tunnel {
-		// Its answers to the admin's ssh would go through the space too.
-		return domain.Refuse("ssh would lose the machine")
+// cant is why a switch can't be turned on or off here.
+func cant(name domain.Switch, on domain.Switches) string {
+	switch {
+	case name != "tunnel":
+		return ""
+	case on.Tunnel:
+		return "it goes with its exit node"
 	}
-	return ports.Meant(files.CanRun(switches))
+	return "ssh would lose the machine" // its answers would go through the space too
 }
 
 // Set gives the machine an address, a port or a site.
@@ -288,9 +291,6 @@ func (c *Commands) SetUp(ctx context.Context, id domain.NodeID) error {
 		return domain.Refuse("it has no public address")
 	case m.Picked.Ingress && !m.Target.IsValid():
 		return domain.Refuse("the site isn't checked")
-	}
-	if err := canRun(c.files, wanted); err != nil {
-		return err
 	}
 	c.start(id, SettingUp, func(ctx context.Context) { c.setUp(ctx, id); c.sendFirst(ctx) })
 	return nil

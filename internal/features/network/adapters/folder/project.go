@@ -43,11 +43,10 @@ func project(s *devmap.Spec, ids ids) domain.Network {
 		for _, e := range o.Endpoints {
 			node.Endpoints = append(node.Endpoints, domain.Endpoint{Transport: e.Transport, Addr: e.AddrPort.Addr(), Port: e.AddrPort.Port()})
 		}
-		if node.ClosedOff {
-			node.OwnListen = slices.ContainsFunc(o.Listeners, func(a devmap.Address) bool { return !a.AddrPort.Addr().IsUnspecified() }) ||
-				len(o.Listeners) > 0 && len(o.Endpoints) > 0 && o.Listeners[0].AddrPort.Port() != node.Endpoints[0].Port
-		} else {
-			node.ExitNode = exits[s.ExitOf(o)]
+		node.OwnListen = slices.ContainsFunc(o.Listeners, func(a devmap.Address) bool { return !a.AddrPort.Addr().IsUnspecified() }) ||
+			len(o.Listeners) > 0 && len(o.Endpoints) > 0 && o.Listeners[0].AddrPort.Port() != node.Endpoints[0].Port
+		if exit := exits[s.ExitOf(o)]; !node.ClosedOff && exit != node.ID {
+			node.ExitNode = exit
 		}
 		if o.Reality != nil && len(o.Reality.ServerNames) > 0 {
 			node.Camouflage, node.Target = o.Reality.ServerNames[0], o.Reality.Target
