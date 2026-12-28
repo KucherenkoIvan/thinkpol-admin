@@ -105,7 +105,7 @@ func (c *Commands) Publish(ctx context.Context, anyway bool) error {
 	// Cut off, a build may have left its map only in the history.
 	_, built, _ := c.builder.LastMap()
 	if !space.Unsent(health, time.Now()) || built < space.Snapshot().Last().Last {
-		if err := c.builder.Build(ctx, space, anyway); err != nil {
+		if err := c.builder.Build(ctx, space, health.Self, anyway); err != nil {
 			return ports.Meant(err)
 		}
 	}

@@ -14,6 +14,7 @@ ingress: on, relay: on, egress: off, lan: off, tunnel: off
 min reader: 1
 ipv4: 100.64.0.1 in 100.64.0.0/10
 ipv6: fd12:3456:789a::1 in fd12:3456:789a::/48
+tells the admin app how it is, sealed to 9b9fd40b2e89791deecbe7001fefb3ce12841b81bad766869158299eaeb21d67
 default link_redial_interval_ms: 2000
 default transports.udp.wakeup_limit_seconds: 5
 default transports.udp.idle_check: 30s-1m
@@ -76,6 +77,7 @@ ingress: on, relay: on, egress: off, lan: off, tunnel: off
 min reader: 1
 ipv4: 100.64.0.2 in 100.64.0.0/10
 ipv6: fd12:3456:789a::2 in fd12:3456:789a::/48
+tells the admin app how it is, sealed to 9b9fd40b2e89791deecbe7001fefb3ce12841b81bad766869158299eaeb21d67
 default link_redial_interval_ms: 1000
 default transports.udp.wakeup_limit_seconds: 5
 default transports.udp.idle_check: 30s-1m
@@ -128,6 +130,7 @@ ingress: off, relay: off, egress: on, lan: off, tunnel: off
 min reader: 1
 ipv4: 100.64.0.3 in 100.64.0.0/10
 ipv6: fd12:3456:789a::3 in fd12:3456:789a::/48
+tells the admin app how it is, sealed to 9b9fd40b2e89791deecbe7001fefb3ce12841b81bad766869158299eaeb21d67
 default link_redial_interval_ms: 1000
 default transports.udp.wakeup_limit_seconds: 5
 default transports.udp.idle_check: 30s-1m
@@ -315,6 +318,7 @@ ingress: off, relay: off, egress: on, lan: off, tunnel: off
 min reader: 1
 ipv4: 100.64.0.6 in 100.64.0.0/10
 ipv6: fd12:3456:789a::6 in fd12:3456:789a::/48
+tells the admin app how it is, sealed to 9b9fd40b2e89791deecbe7001fefb3ce12841b81bad766869158299eaeb21d67
 default link_redial_interval_ms: 1000
 default transports.udp.wakeup_limit_seconds: 5
 default transports.udp.idle_check: 30s-1m

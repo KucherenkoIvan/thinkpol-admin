@@ -42,6 +42,7 @@ type Spec struct {
 	// nodes find each other; empty: nobody hears of them.
 	STUN, Nostr []string
 	outside     netmap.Outside // their addresses, once looked up
+	computer    string         // the admin's node, once Plan knows it; empty for none
 	// Defaults are the space's, for a node without a value of its own (NodeDefaults).
 	Defaults netmap.Defaults
 	// SwitchDefaults are for a node that is added, by the switches' names in a node. No

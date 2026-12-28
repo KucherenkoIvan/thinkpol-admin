@@ -5,6 +5,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
+
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/devmap"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/links"
@@ -13,15 +15,19 @@ import (
 const takeTime = 10 * time.Second
 
 // Build makes the next map of the space as it was read.
-func (f *Folder) Build(_ context.Context, space *domain.Space, anyway bool) error {
+func (f *Folder) Build(_ context.Context, space *domain.Space, computer domain.NodeID, anyway bool) error {
 	r, err := f.readFor(space)
 	if err != nil {
 		return err
 	}
+	id, err := netmap.ParseNodeID(string(computer))
+	if err != nil {
+		return f.outcome(err)
+	}
 	keys, err := devmap.LoadKeys(f.links.KeysDir, r.draft.Spec)
 	if err == nil {
 		_, err = devmap.BuildFile(r.draft.Spec, keys, devmap.BuildOptions{
-			KeysDir: f.links.KeysDir, Out: f.links.Map, Now: time.Now(), AllowCutOff: anyway,
+			KeysDir: f.links.KeysDir, Out: f.links.Map, Now: time.Now(), AllowCutOff: anyway, Computer: id,
 		})
 	}
 	return f.outcome(err)

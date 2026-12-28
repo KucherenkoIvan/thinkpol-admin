@@ -13,6 +13,7 @@ ingress: on, relay: on, egress: off, lan: off, tunnel: off
 min reader: 1
 ipv4: 100.106.230.1 in 100.106.230.0/24
 ipv6: fddb:e588:2e25::1 in fddb:e588:2e25::/48
+tells the admin app how it is, sealed to 042e5f889c8748c5d023c9dec77df591131da7af93f452e7061a258ff056cc6a
 listeners:
   - udp://0.0.0.0:4500
   - udp://[::]:4500

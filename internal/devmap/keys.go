@@ -452,6 +452,16 @@ func (k Keys) Trust() netmap.Trust {
 	return netmap.Trust{SpaceID: k.Space, SigningKey: k.Signing.Public().(ed25519.PublicKey), RecoveryKey: k.RecoveryKey}
 }
 
+// nameOf is empty for a node that isn't there.
+func (k Keys) nameOf(id netmap.NodeID) string {
+	for name, pub := range k.Nodes {
+		if pub.ID == id {
+			return name
+		}
+	}
+	return ""
+}
+
 func (k Keys) String() string   { return "Keys(" + k.Space.String() + ", redacted)" }
 func (k Keys) GoString() string { return k.String() }
 

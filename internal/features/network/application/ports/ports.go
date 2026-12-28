@@ -76,7 +76,8 @@ func (e *FailedError) Error() string { return e.Reason }
 // Builder makes maps of the space, of the one that was read only. A device that
 // joins has a map made for it alone. The servers are named as in the last map.
 type Builder interface {
-	Build(ctx context.Context, space *domain.Space, anyway bool) error
+	// Build gives the computer, the admin's node, a way to ask every server how it is.
+	Build(ctx context.Context, space *domain.Space, computer domain.NodeID, anyway bool) error
 	// LastMap is as it was sent to the nodes.
 	LastMap() (sealed []byte, version uint64, err error)
 	// Invite may return an invite with an error: then only its map wasn't sent.
