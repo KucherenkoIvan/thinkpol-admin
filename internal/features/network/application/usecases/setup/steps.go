@@ -392,11 +392,12 @@ func (c *Commands) narrow(id domain.NodeID, address string, allows domain.Switch
 const (
 	mapFile = "/var/lib/thinkpol/space/map.bin"
 	// $1 is the oldest version that will do. The worker of a closed-off node has to be
-	// ready too. A member is connected once it connects on boot: that is turned on last.
+	// ready too. A member is connected once it connects on boot by its own choice, not by
+	// the space's: that is turned on last. An older thinkpol doesn't say whose word it is.
 	runsMapScript = `status=$(/usr/local/bin/thinkpol status 2>/dev/null)
 case $2 in
 closed-off) printf '%s\n' "$status" | grep -q '^worker: *ready' || exit 0 ;;
-member) [ "$(/usr/local/bin/thinkpol connect-on-boot 2>/dev/null)" = "connect-on-boot: on" ] || exit 0 ;;
+member) case $(/usr/local/bin/thinkpol connect-on-boot 2>/dev/null) in "connect-on-boot: on" | "connect-on-boot: on; chosen here") ;; *) exit 0 ;; esac ;;
 esac
 v=$(printf '%s\n' "$status" | sed -n 's/^space:.*map version \([0-9]*\)$/\1/p')
 if [ "${v:-0}" -ge "$1" ]; then echo done; fi`
