@@ -23,10 +23,11 @@ const dnsPort = 53
 // rawDefaults has the keys that config.json has for the same options.
 type rawDefaults struct {
 	pos               Pos
-	KillSwitch        scalar `yaml:"kill_switch"`
-	SplitTunnel       scalar `yaml:"split_tunnel"`
-	AllowLocalNetwork scalar `yaml:"allow_local_network"`
-	ConnectOnBoot     scalar `yaml:"connect_on_boot"`
+	KillSwitch        scalar   `yaml:"kill_switch"`
+	SplitTunnel       scalar   `yaml:"split_tunnel"`
+	AllowLocalNetwork scalar   `yaml:"allow_local_network"`
+	ConnectOnBoot     scalar   `yaml:"connect_on_boot"`
+	Apps              []scalar `yaml:"apps"`
 	DNS               struct {
 		Upstream []scalar `yaml:"upstream"`
 	} `yaml:"dns"`
@@ -155,6 +156,11 @@ func (c *checker) defaults(label string, raw rawDefaults) (netmap.Defaults, map[
 			d.DNSUpstreams = append(d.DNSUpstreams, resolverAddress(s))
 		}
 	}
+	for _, v := range raw.Apps {
+		if s, ok := text("apps", v); ok {
+			d.Apps = append(d.Apps, s)
+		}
+	}
 	for _, name := range slices.Sorted(maps.Keys(raw.Transports)) {
 		t, key := raw.Transports[name], "transports."+name
 		l := netmap.LinkTiming{WakeupLimit: number(key+".wakeup_limit_seconds", t.WakeupLimit, time.Second)}
@@ -209,6 +215,9 @@ func (s *Spec) nodeDefaults(transports [][]string) []netmap.Defaults {
 		d.SuspendIdleLinks = cmp.Or(d.SuspendIdleLinks, space.SuspendIdleLinks)
 		if len(d.DNSUpstreams) == 0 {
 			d.DNSUpstreams = space.DNSUpstreams
+		}
+		if len(d.Apps) == 0 {
+			d.Apps = space.Apps
 		}
 		d.Links = maps.Clone(d.Links)
 		for _, name := range transports[i] {
@@ -281,6 +290,7 @@ func optionsOf(d netmap.Defaults, transports []string, closedOff bool) []Option 
 			{Key: "allow_local_network", Value: onOrOff(d.AllowLocalNetwork)},
 			{Key: "connect_on_boot", Value: onOrOff(d.ConnectOnBoot)},
 			{Key: "dns.upstream", Value: strings.Join(upstreams, ", ")},
+			{Key: "apps", Value: strings.Join(d.Apps, ", ")},
 		}
 	}
 	all = append(all, Option{Key: "link_redial_interval_ms", Value: number(d.RedialInterval, time.Millisecond)})
@@ -366,7 +376,7 @@ func (s *Spec) SetOption(node, key, value string) (*Spec, error) {
 			least, most, _ := strings.Cut(value, "-")
 			t.putIn(append(fields, "min"), specValue(least), of...)
 			t.putIn(append(fields, "max"), specValue(most), of...)
-		case key == "dns.upstream":
+		case key == "dns.upstream" || key == "apps":
 			var all []string
 			for _, a := range strings.Split(value, ",") {
 				all = append(all, specValue(a))
@@ -404,6 +414,8 @@ func takes(key string) string {
 		return "milliseconds, 0 to " + strconv.Itoa(int(linksettings.MaxRedialInterval/time.Millisecond))
 	case key == "dns.upstream":
 		return "addresses like 192.0.2.53"
+	case key == "apps":
+		return "names of Android apps like org.example.app"
 	case key == "split_tunnel":
 		return strings.Join(netmap.SplitTunnels, ", ")
 	}
