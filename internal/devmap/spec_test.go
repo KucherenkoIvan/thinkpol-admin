@@ -3,6 +3,7 @@ package devmap
 import (
 	"errors"
 	"net/netip"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -319,7 +320,11 @@ func TestNetworksComeFromTheSpace(t *testing.T) {
 }
 
 func TestReadLists(t *testing.T) {
-	spec := "lists:\n  - {name: ru, file: lists/ru.geoip}\n  - {name: by, file: /abs/by.geoip}\n" +
+	abs, err := filepath.Abs("/abs/by.geoip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := "lists:\n  - {name: ru, file: lists/ru.geoip}\n  - {name: by, file: " + abs + "}\n" +
 		"nodes:\n  - name: d\n    lists: [by, ru]\n  - name: s\n    lan: false\n    tunnel: false\n    ingress: true\n    endpoints: [udp://192.0.2.1:4500]\npaths:\n  - [d, s]\n"
 	s, err := ParseSpec("specs/spec.yaml", []byte(spec), nil)
 	if err != nil {
@@ -329,7 +334,7 @@ func TestReadLists(t *testing.T) {
 	if err := ReadLists(s, func(path string) ([]byte, error) { read = append(read, path); return testList(path) }); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(read, []string{"specs/lists/ru.geoip", "/abs/by.geoip"}) {
+	if !slices.Equal(read, []string{filepath.FromSlash("specs/lists/ru.geoip"), abs}) {
 		t.Errorf("read %v", read)
 	}
 	f := fixture{spec: s}

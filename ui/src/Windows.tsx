@@ -2,10 +2,10 @@ import { useReactFlow } from '@xyflow/react'
 import { type PointerEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { getSamples } from './api'
 import type { LinkView, NodeView, Samples, View } from './api.gen'
-import { Defaults } from './Defaults'
+import { Defaults, Outside } from './Defaults'
 import { cx, type Desk, ends, isPair, known, nameOf, type OpenWindow, useHands } from './desk'
 import { CARD, freeSpot, type Places } from './drawing'
-import { MachineWindow } from './Machine'
+import { MachineWindow, switches } from './Machine'
 import { Age, Copy, Field, Icon, left, Section, Switch } from './parts'
 
 type WindowProps = { window: OpenWindow; view: View; desk: Desk }
@@ -191,7 +191,8 @@ function NodeOnNetwork({ view, node }: { view: View; node: NodeView }) {
           ))}
         </Section>
       )}
-      {node.waiting && node.invite !== 'opened' && <Invite node={node} linked={links.length > 0} />}
+      {node.waiting && node.invite !== 'opened' && <Invite view={view} node={node} linked={links.length > 0} />}
+      <HereSwitches view={view} node={node} />
       {links.length > 0 && (
         <Section title="Links">
           <div className="scroll">
@@ -217,8 +218,42 @@ function NodeOnNetwork({ view, node }: { view: View; node: NodeView }) {
   )
 }
 
-function Invite({ node, linked }: { node: NodeView; linked: boolean }) {
+// HereSwitches are of this computer, and what to run on it for those that are on.
+function HereSwitches({ view, node }: { view: View; node: NodeView }) {
   const { act } = useHands()
+  if (!node.switches.length) return null
+  return (
+    <>
+      <Section title="This computer">
+        {node.switches.map(({ name, on, changed, cant }) => (
+          <div key={name} className={cx('row', cant && 'cant')} title={cant}>
+            <span>{switches[name]}</span>
+            <Switch label={switches[name]!} on={on} changed={changed} disabled={cant !== ''} press={() => act({ do: 'switch-here', on: node.id, to: name })} />
+          </div>
+        ))}
+      </Section>
+      {view.allow && (
+        <Section title="To run as administrator">
+          <Copy text={view.allow} />
+        </Section>
+      )}
+    </>
+  )
+}
+
+function Invite({ view, node, linked }: { view: View; node: NodeView; linked: boolean }) {
+  const { act } = useHands()
+  const here = view.nodes.find((n) => n.switches.length)
+  if (!linked && here && !view.nodes.some((n) => n.closedOff && n.state !== 'gone'))
+    return (
+      <>
+        <Section>
+          <div className="row mine">{`No link to ${here.name}`}</div>
+        </Section>
+        <HereSwitches view={view} node={here} />
+        <Outside of={view.defaults} />
+      </>
+    )
   if (!linked)
     return (
       <Section>

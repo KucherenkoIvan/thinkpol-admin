@@ -39,7 +39,7 @@ func AddComputer(id NodeID, name string, on Switches) Action {
 		return s.Edit(edit(func(n *Network) {
 			n.Nodes = append(n.Nodes, Node{ID: id, Name: name, Switches: on, Icon: "laptop"})
 			if was := s.Live().Node(s.state.Restored.Computer); was != nil && !was.ClosedOff {
-				n.giveTies(s.Live(), was.ID, id)
+				n.giveTies(s.Live().throughServers(), was.ID, id)
 				if on.Tunnel && n.Node(was.ExitNode) != nil {
 					n.Node(id).ExitNode = was.ExitNode
 				}

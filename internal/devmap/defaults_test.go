@@ -96,6 +96,9 @@ func TestSetOption(t *testing.T) {
 +tunnel: false
 +transports: {udp: {idle_check: {min: 30s, max: 1m}, wakeup_limit_seconds: 5}}
 +dns: {upstream: [192.0.2.53, "2001:db8::53", "[2001:db8::54]:5353"]}`},
+		"the public servers": {[]set{{"", "stun", "on"}, {"", "nostr", "on"}, {"", "stun", ""}}, `
+-space: {name: home}
++space: {name: home, nostr: on}`},
 		"a node's": {[]set{{"phone", "split_tunnel", "domestic-direct"}, {"phone", "link_redial_interval_ms", "0"}}, `
 +  defaults: {split_tunnel: domestic-direct, link_redial_interval_ms: 0}`},
 		"a node's in flow":             {[]set{{"server-3", "transports.udp.wakeup_limit_seconds", "5"}}, "\n-- {name: server-3, lan: false, tunnel: false, endpoints: [\"udp://203.0.113.3:4500\"], egress: true}\n+- {name: server-3, lan: false, tunnel: false, endpoints: [\"udp://203.0.113.3:4500\"], egress: true, defaults: {transports: {udp: {wakeup_limit_seconds: 5}}}}"},

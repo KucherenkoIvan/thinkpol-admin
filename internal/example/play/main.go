@@ -1,5 +1,5 @@
 // Command play runs the app on the example space (make play), or with -new in an empty
-// folder. On its input it takes what happens there: down <server>, off, up, join <link>,
+// folder. On its input it takes what happens there: down <server>, off, up, allow, join <link>,
 // restart, spec <words>, by which somebody else writes the spec, and machine <name> <file>
 // <words>, which is how a machine reached over SSH is (see example.Machine).
 package main
@@ -30,8 +30,9 @@ func run(program string, flags []string) error {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(root) }()
-	socket, dir := filepath.Join(root, "api"), filepath.Join(root, "space")
-	if len(flags) > 0 && flags[0] == "-new" {
+	socket, dir := example.Socket(filepath.Join(root, "api")), filepath.Join(root, "space")
+	empty := len(flags) > 0 && flags[0] == "-new"
+	if empty {
 		flags, err = flags[1:], os.Mkdir(dir, 0o700)
 	} else {
 		err = example.New(dir, example.Spec)
@@ -44,6 +45,7 @@ func run(program string, flags []string) error {
 		return err
 	}
 	defer srv.Stop()
+	thinkpol.Allow(!empty)
 	home := filepath.Join(root, "home") // the owner's own is none of the example's business
 	if err := os.MkdirAll(filepath.Join(home, "Library", "Mobile Documents", "com~apple~CloudDocs"), 0o700); err != nil {
 		return err
@@ -97,6 +99,8 @@ func follow(words <-chan string, ended chan error, thinkpol *example.Thinkpol, r
 				thinkpol.Down(about)
 			case word == "off":
 				thinkpol.Off()
+			case word == "allow":
+				thinkpol.Allow(true)
 			case word == "up":
 				thinkpol.Up()
 			case word == "join":

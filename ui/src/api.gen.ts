@@ -4,6 +4,7 @@ export type View = {
   lacks: string
   name: string
   problem: string
+  allow: string
   version: number
   restoredOf: number
   publishing: boolean
@@ -80,6 +81,7 @@ export type NodeView = {
   id: string
   name: string
   closedOff: boolean
+  switches: HereSwitch[]
   icon: string
   x: number
   y: number
@@ -100,6 +102,13 @@ export type NodeView = {
   inviteUrl: string
   expires: number
   joinCode: string
+}
+
+export type HereSwitch = {
+  name: string
+  on: boolean
+  changed: boolean
+  cant: string
 }
 
 export type Setting = {

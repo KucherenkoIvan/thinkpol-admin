@@ -7,9 +7,9 @@ make build
 bin/tpol-admin serve ~/my-space
 ```
 
-An empty folder gets a new space; a space made with the commands below opens as it is: `spec.yaml`, `keys/`, `map.bin`. `serve` prints a link, and on macOS opens it in the browser. The link works once; for another browser, restart the program. Run it on one of the space's devices, or on one that is to become its first, with thinkpol running: new maps go out through it. Without that everything but Publish and joining works.
+An empty folder gets a new space; a space made with the commands below opens as it is: `spec.yaml`, `keys/`, `map.bin`. `serve` prints a link, and on macOS and Windows opens it in the browser. The link works once; for another browser, restart the program. Run it on one of the space's devices, or on one that is to become its first, with thinkpol running: new maps go out through it. Without that everything but Publish and joining works. It runs on macOS, Windows and Linux; on Windows it takes the folder's rights from everybody but you, SYSTEM and the administrators.
 
-`make play` opens an example of five nodes in a temporary folder, with stand-ins for thinkpol, `ssh` and the machines it reaches. Nothing real is touched. After `make build`, `go run ./internal/example/play bin/tpol-admin -new` begins with an empty folder.
+`make play` opens an example of five nodes in a temporary folder, with stand-ins for thinkpol, `ssh` and the machines it reaches. Nothing real is touched. After `make build`, `go run ./internal/example/play bin/tpol-admin -new` begins with an empty folder, and a thinkpol that allows no ingress until you type `allow`.
 
 | Flag | |
 |---|---|
@@ -21,9 +21,11 @@ An empty folder gets a new space; a space made with the commands below opens as 
 
 1. Name it.
 2. Save or print its **recovery key**: it is what replaces the signing key if that is lost or stolen. It is shown until you say OK, is in no file of the folder, and is a new one if the app is closed before that. Keep it on another computer or on paper; a browser puts a saved one into its downloads. Say here which folder gets the **backups**, too.
-3. **This computer** makes it a node: its thinkpol makes the keys, and only the public ones leave it. LAN and Tunnel are the switches a machine that joins by a link has, and are as **Defaults** has them for new nodes. A computer that is in a space already is refused.
+3. **This computer** makes it a node: its thinkpol makes the keys, and only the public ones leave it. LAN and Tunnel are the switches a machine that joins by a link has, and are as **Defaults** has them for new nodes. A computer that runs another space leaves it for this one when the first map is published, and stays its member: switch back in thinkpol.
 4. **Node** sets up a machine of yours, and a line links this computer to it.
 5. **Publish** brings the first map to the machines over SSH, and to this computer last. Cut off half way, it says "Not sent", and Send goes on.
+
+Step 4 may be left out: **a space needs no server.** Others then join at this computer. Give it LAN and Ingress in its window, turn on the public STUN servers and Nostr relays under Defaults, and publish; a new device's window has the same switches. thinkpol on this computer allows no ingress by itself, and the window shows the command that does; it takes nothing from other spaces of this computer. Then pull a line from a new device to this computer. The space's devices ask those public servers for the way to each other, and the servers see their addresses.
 
 The app may be closed in any step, and opens where it was. A folder that has only a part of a space is refused, and nothing in it is changed.
 
@@ -43,6 +45,7 @@ A backup is as old as its map. What was let in after it has to join again.
 - Press a card or a link for its settings and its health. Health is what the thinkpol on this computer knows: its own links, and which map it and the servers it reaches run. Right-click a card to rename or remove it.
 - **Node** sets a machine up over SSH: a Linux with systemd and a public address, x86-64 or arm64, that your own `ssh` reaches as root, or with a `sudo` that asks for no password. Say what it is to do and press Set up; Publish brings it its first map. Cut off half way, it goes on where it was, and Set up repairs a node the same way. Its keys are made there and stay there; none of yours goes to it.
 - **Defaults** has the space's value for each option: a node follows it until it gets its own, under Defaults in its window, and × there goes back to the space's. What its member chose, or its `config.json` says, goes ahead of both. The switches there are for new nodes: they are on beforehand for a machine that you set up over SSH and for this computer, and change no node that is there. A device that joins by a link asks for its own.
+- **Public STUN servers** and **Public Nostr relays**, also under Defaults, are off until you turn them on. By them devices find a computer that has no public address, or a server that is blocked.
 - A new device joins by a join link: send it, compare the join code, press Approve. That puts out a map with only this device added.
 - Everything else waits as a list of changes under **Publish**, with who has to reconnect and who would be cut off. Each line can be taken back. Publish builds the next map and gives it to thinkpol. An earlier map can be restored from the list of maps.
 - Undo and Redo work until a map is published or a join link is made. They survive a restart.
@@ -105,7 +108,7 @@ The secrets live in memory and end with the process. The database file is readab
 
 Go, Node and `golangci-lint` (`make tools`).
 
-`make dev` is `make play` with the page from Vite, reloading as you edit. While either runs, typing `down relay`, `up`, `off`, `join <join link>` or `machine rented cut service install` makes that happen to the example (`internal/example/play`). Requests still go through the Go server and its session. `make test-page` does what an admin would, in the installed Chrome against the real program. `make help` lists the rest. Go work needs no build of the page.
+`make dev` is `make play` with the page from Vite, reloading as you edit. While either runs, typing `down relay`, `up`, `off`, `allow`, `join <join link>` or `machine rented cut service install` makes that happen to the example (`internal/example/play`). Requests still go through the Go server and its session. `make test-page` does what an admin would, in the installed Chrome against the real program. `make help` lists the rest. Go work needs no build of the page.
 
 ## Layout
 

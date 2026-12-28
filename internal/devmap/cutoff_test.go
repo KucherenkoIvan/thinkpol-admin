@@ -110,6 +110,11 @@ func TestAMapThatCutsNodesOff(t *testing.T) {
 		{"a p2p link is added", pairSpec, []string{"paths:", "links: [{between: [s, a], transports: [p2p, udp]}]\npaths:"}, nil, ""},
 		{"only the p2p link of a link stays", homeWithUDP, []string{"[p2p, udp]", "[p2p]", "  - [a, home]\n", "  - [a, home]\n  - [a, relay, home]\n"}, []string{"home"}, "a"},
 		{"a p2p link goes", homeSpec, []string{"  - [a, home]\n", "", "links:\n  - {between: [a, home], transports: [p2p]}\n", ""}, nil, ""},
+		{"the only link of a home computer goes", homesSpec, []string{"  - [a, s]\n", "", "links:\n  - {between: [a, s], transports: [p2p]}\n", ""}, []string{"a"}, "link to s"},
+		{"home computers get other Nostr relays", homesSpec, []string{"192.0.2.17", "192.0.2.18"}, []string{"a"}, "Nostr"},
+		{"home computers get one more Nostr relay", homesSpec, []string{`["wss://192.0.2.17"]`, `["wss://192.0.2.18", "wss://192.0.2.17"]`}, nil, ""},
+		{"a home computer gets an address too", homesSpec, []string{"tunnel: false, ingress: true}", `lan: false, tunnel: false, ingress: true, endpoints: ["udp://192.0.2.1:4500"]}`, "[p2p]", "[p2p, udp]"}, nil, ""},
+		{"home computers get other STUN servers", homesSpec, []string{"192.0.2.7:3478", "192.0.2.6:3478"}, nil, ""},
 		{"a device with an exit loses its only path", strings.Replace(realityOnlySpec, "ingress: true", "ingress: true\n    egress: true", 1) + "rules: [default -> chain:x]\nchains: [{name: x, exit_node: s}]\n", []string{"  - [b, s]\n", ""}, []string{"b"}, "path"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

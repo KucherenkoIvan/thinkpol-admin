@@ -43,10 +43,11 @@ test-page: build ## what the admin does on the page, in the installed Chrome
 	go build -o bin/play ./internal/example/play
 	node --test ui/test/page.test.mjs
 
-lint: ui/node_modules ## gofmt check + archcheck + go vet + golangci-lint + the page's types
+lint: ui/node_modules ## gofmt check + archcheck + go vet, for Windows too + golangci-lint + the page's types
 	@fmtout=$$(gofmt -l cmd internal ui/embed.go); if [ -n "$$fmtout" ]; then echo "gofmt needed:"; echo "$$fmtout"; exit 1; fi
 	go run $(ARCHCHECK)
 	go vet ./...
+	GOOS=windows go vet ./...
 	$(GOBIN)/golangci-lint run ./...
 	cd ui && npm run check
 

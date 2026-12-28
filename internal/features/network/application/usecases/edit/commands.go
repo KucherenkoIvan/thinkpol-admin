@@ -109,7 +109,7 @@ func (c *Commands) Publish(ctx context.Context, anyway bool) error {
 			return ports.Meant(err)
 		}
 	}
-	if health.NoSpace {
+	if health.Joins {
 		return errors.Join(c.change(ctx, domain.Published(domain.MapPublished{First: true})), c.sendFirst(ctx))
 	}
 	return errors.Join(ports.Meant(c.machines.Send(ctx)), c.change(ctx, domain.Published(domain.MapPublished{})))
@@ -164,6 +164,13 @@ func (c *Commands) NewInvite(ctx context.Context, id domain.NodeID) error {
 func (c *Commands) invite(ctx context.Context, space *domain.Space, device, server domain.Node) error {
 	via, err := space.NameInMap(server.ID)
 	if err != nil {
+		return err
+	}
+	health, err := c.health(ctx, space)
+	if err != nil {
+		return err
+	}
+	if err := space.Snapshot().Last().CheckInvite(server.ID, health); err != nil {
 		return err
 	}
 	invite, err := c.builder.Invite(ctx, device.Name, via)

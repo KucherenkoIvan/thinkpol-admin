@@ -90,7 +90,7 @@ func Changes(old, now Network) []Change {
 		options(o.ID, was.Defaults, o.Defaults)
 		endpoints := restore(func(node *Node) { node.Endpoints = was.Endpoints })
 		before := len(all)
-		if o.ToAllow() != was.ToAllow() {
+		if o.ButTunnel() != was.ButTunnel() {
 			add(SwitchesChange, on, restore(func(node *Node) {
 				node.Switches, node.ClosedOff = was.Switches, was.ClosedOff
 				if o.Ingress != was.Ingress {

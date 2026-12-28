@@ -57,9 +57,8 @@ func (f *Folder) taken(ctx context.Context) {
 func (f *Folder) Approve(ctx context.Context, device domain.Node, exit, code string) error {
 	f.taken(ctx)
 	a := links.Answer{Name: device.Name, Exit: exit}
-	if exit != "" {
-		on := true
-		a.Tunnel = &on
+	if r, _ := f.read(); exit != "" || r.draft.Presets.Chain == "" && r.draft.DefaultChain() == "" {
+		a.Tunnel = new(exit != "") // without a way out of the space it would lead nowhere
 	}
 	approval, err := f.links.Approve(ctx, time.Now(), device.Invite.Name, code, a)
 	if approval.Version != 0 { // the map is there, it only wasn't sent

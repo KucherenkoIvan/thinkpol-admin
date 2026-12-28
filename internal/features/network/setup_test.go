@@ -19,6 +19,8 @@ import (
 
 	"github.com/KucherenkoIvan/go-kernel/ddd"
 
+	localapiv1 "github.com/KucherenkoIvan/thinkpol-vpn/proto/gen/thinkpol/localapi/v1"
+
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/devmap"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/example"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/adapters/folder"
@@ -107,10 +109,10 @@ func newAdmin(t *testing.T, shell func(dir string) ports.Shell) *admin {
 	if err := example.New(dir, example.Spec); err != nil {
 		t.Fatal(err)
 	}
-	return newAdminIn(t, dir, shell, func(a *admin) ports.Machines { return alone{a} })
+	return newAdminIn(t, dir, nil, shell, func(a *admin) ports.Machines { return alone{a} })
 }
 
-func newAdminIn(t *testing.T, dir string, shell func(dir string) ports.Shell, here func(*admin) ports.Machines) *admin {
+func newAdminIn(t *testing.T, dir string, api localapiv1.LocalServiceClient, shell func(dir string) ports.Shell, here func(*admin) ports.Machines) *admin {
 	t.Helper()
 	a := &admin{t: t, dir: dir, told: make(chan struct{}, 1), out: &outside{}}
 	db, err := storage.Open(t.Context(), filepath.Join(a.dir, "tpol-admin.db"))
@@ -118,7 +120,7 @@ func newAdminIn(t *testing.T, dir string, shell func(dir string) ports.Shell, he
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	if a.Folder, err = folder.New(a.dir, sqliteadapter.New(db), nil); err != nil {
+	if a.Folder, err = folder.New(a.dir, sqliteadapter.New(db), api); err != nil {
 		t.Fatal(err)
 	}
 	a.edits = edit.NewCommands(db, a, a, here(a), a)
