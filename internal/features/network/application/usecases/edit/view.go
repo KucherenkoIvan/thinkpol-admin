@@ -198,6 +198,7 @@ type Route struct {
 }
 
 type ExitNode struct {
+	// Server is empty for the sites that go out directly. No route leads there.
 	Server domain.NodeID `json:"server"`
 	// Sites is empty where everything else leaves.
 	Sites []string `json:"sites"`
@@ -593,7 +594,18 @@ func (d drawing) routes() []Route {
 	return routes
 }
 
-// exitNodes are the ends of the routes, two at a server that has both kinds.
+// sites are those that go through a server, or that did if none does now.
+func (d drawing) sites(server domain.NodeID) ExitNode {
+	now, was := d.now.SitesThrough(server), d.old.SitesThrough(server)
+	e := ExitNode{Server: server, Sites: now, State: state(len(was) > 0, len(now) > 0, domain.SameSites(now, was))}
+	if len(now) == 0 {
+		e.Sites = was
+	}
+	return e
+}
+
+// exitNodes are the ends of the routes, two at a server that has both kinds, and the
+// direct sites.
 func (d drawing) exitNodes(routes []Route) []ExitNode {
 	exits := []ExitNode{}
 	for _, r := range routes {
@@ -606,13 +618,12 @@ func (d drawing) exitNodes(routes []Route) []ExitNode {
 		}
 		e := ExitNode{Server: r.Server, Sites: []string{}, State: r.State}
 		if r.Sites {
-			now, was := d.now.SitesThrough(r.Server), d.old.SitesThrough(r.Server)
-			e.State = state(len(was) > 0, len(now) > 0, domain.SameSites(now, was))
-			if e.Sites = now; len(now) == 0 {
-				e.Sites = was
-			}
+			e = d.sites(r.Server)
 		}
 		exits = append(exits, e)
+	}
+	if direct := d.sites(""); len(direct.Sites) > 0 {
+		exits = append(exits, direct)
 	}
 	return exits
 }

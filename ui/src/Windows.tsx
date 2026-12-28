@@ -14,7 +14,7 @@ type WindowProps = { window: OpenWindow; view: View; desk: Desk }
 const find = ({ window: { kind, on }, view }: WindowProps) =>
   kind === 'link'
     ? view.links.find((l) => l.id === on && l.state !== 'gone')
-    : view.nodes.find((n) => n.id === on && n.state !== 'gone')
+    : (kind === 'sites' && !on) || view.nodes.find((n) => n.id === on && n.state !== 'gone')
 
 export function Windows({ view, desk, places }: { view: View; desk: Desk; places: RefObject<Places> }) {
   const taken = useRef(new Map<number, DOMRect>())
@@ -51,12 +51,13 @@ function Frame({ window: { key, kind, on, tab }, view, desk: { layer }, places, 
     })
     const own = cards.filter((card) => mine.includes(card.id))
     const middle = (from: 'left' | 'top', to: 'right' | 'bottom') =>
-      own.reduce((sum, card) => sum + (card[from] + card[to]) / 2, 0) / Math.max(1, own.length)
+      own.reduce((sum, card) => sum + (card[from] + card[to]) / 2, 0) / own.length
     const others = [...taken.values()].map((r) => ({
       left: r.left - origin.left, top: r.top - origin.top, right: r.right - origin.left, bottom: r.bottom - origin.top, weight: 3,
     }))
     const size = { width: element.offsetWidth, height: element.offsetHeight }
-    const spot = freeSpot(size, { width: room.clientWidth, height: room.clientHeight }, { x: middle('left', 'right'), y: middle('top', 'bottom') }, [...cards, ...others])
+    const near = own.length ? { x: middle('left', 'right'), y: middle('top', 'bottom') } : { x: room.clientWidth, y: room.clientHeight } // the direct sites' door
+    const spot = freeSpot(size, { width: room.clientWidth, height: room.clientHeight }, near, [...cards, ...others])
     setAt(spot)
     taken.set(key, new DOMRect(spot.x + origin.left, spot.y + origin.top, size.width, size.height))
     return () => void taken.delete(key)
@@ -89,7 +90,7 @@ function Frame({ window: { key, kind, on, tab }, view, desk: { layer }, places, 
 
   const node = view.nodes.find((n) => n.id === on)
   const link = view.links.find((l) => l.id === on)
-  const title = link ? `${nameOf(view, link.from)} – ${nameOf(view, link.to)}` : kind === 'sites' ? `Sites through ${node?.name}` : node!.name
+  const title = link ? `${nameOf(view, link.from)} – ${nameOf(view, link.to)}` : kind === 'sites' ? (node ? `Sites through ${node.name}` : 'Direct sites') : node!.name
   const links = kind === 'sites' || !hasHealth(view, on) ? [] : published(view, on)
   const machine = kind === 'node' && layer === 'network' ? view.machines.find((m) => m.node === on) : undefined
   const remove = () => {
@@ -334,7 +335,7 @@ function NodeOnOverlay({ view, node }: { view: View; node: NodeView }) {
             {sites.map((e) => (
               <div key={e.server} className="row">
                 <span>{e.sites.join(', ')}</span>
-                <span className="mono">{nameOf(view, e.server)}</span>
+                <span className="mono">{nameOf(view, e.server) || 'direct'}</span>
               </div>
             ))}
           </Section>
@@ -412,7 +413,7 @@ function SitesWindow({ view, window: { on } }: WindowProps) {
       {sites.map((site) => (
         <div key={site} className="row">
           <span className="mono strong">{site}</span>
-          <button className="small" aria-label={`Remove ${site}`} onClick={() => act({ do: 'remove-site', on, to: site })}>
+          <button className="small" aria-label={`Remove ${site}`} onClick={() => act({ do: 'remove-site', to: site })}>
             ×
           </button>
         </div>

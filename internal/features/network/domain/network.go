@@ -96,9 +96,9 @@ type Transport struct {
 	Off  bool // these come last
 }
 
-// Rule sends a site, and all under it, through a server for every device. What the
-// spec says in another way is a site too, e.g. cidr:192.0.2.0/24: it can go, but
-// isn't added here.
+// Rule sends a site, and all under it, through a server for every device, or directly
+// with none. What the spec sends through a server in another way is a site too, e.g.
+// cidr:192.0.2.0/24: it can go, but isn't added here.
 type Rule struct {
 	Site   string
 	Server NodeID
@@ -223,6 +223,7 @@ func (n Network) ExitNodeFor(device NodeID) NodeID {
 	return ""
 }
 
+// SitesThrough no server are the direct ones.
 func (n Network) SitesThrough(server NodeID) []string {
 	var sites []string
 	for _, r := range n.Rules {
@@ -233,15 +234,21 @@ func (n Network) SitesThrough(server NodeID) []string {
 	return sites
 }
 
-func (n *Network) setSites(server NodeID, sites []string) {
-	n.Rules = slices.DeleteFunc(n.Rules, func(r Rule) bool {
-		return r.Server == server && !slices.Contains(sites, r.Site) || r.Server != server && slices.Contains(sites, r.Site)
-	})
-	for _, site := range sites {
-		if !slices.Contains(n.Rules, Rule{site, server}) {
-			n.Rules = append(n.Rules, Rule{site, server})
-		}
+func (n Network) rule(site string) *Rule {
+	return find(n.Rules, func(r Rule) bool { return r.Site == site })
+}
+
+// setRule takes the site from where it went before.
+func (n *Network) setRule(r Rule) {
+	if there := n.rule(r.Site); there != nil {
+		*there = r
+	} else {
+		n.Rules = append(n.Rules, r)
 	}
+}
+
+func (n *Network) removeRule(site string) {
+	n.Rules = slices.DeleteFunc(n.Rules, func(r Rule) bool { return r.Site == site })
 }
 
 // remove takes the node out with everything that needs it.
@@ -302,8 +309,10 @@ func (n *Network) copyNode(from Network, id NodeID) {
 	if from.Default == id {
 		n.Default = id
 	}
-	if sites := from.SitesThrough(id); len(sites) > 0 {
-		n.setSites(id, sites)
+	for _, site := range from.SitesThrough(id) {
+		if n.rule(site) == nil { // or it was given another way meanwhile
+			n.setRule(Rule{site, id})
+		}
 	}
 }
 
