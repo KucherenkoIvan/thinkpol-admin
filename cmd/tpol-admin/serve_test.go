@@ -797,7 +797,7 @@ func TestTheDatabaseIsTheOwnersOnly(t *testing.T) {
 		t.Fatalf("want the database and its side files, got %v, %v", files, err)
 	}
 	for _, f := range files {
-		if info, err := os.Stat(f); err != nil || info.Mode().Perm() != 0o600 {
+		if info, err := os.Stat(f); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 			t.Errorf("%v, %v", info, err)
 		}
 	}

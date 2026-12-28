@@ -14,6 +14,9 @@ import (
 // rights gives a file or folder a DACL written as SDDL.
 func rights(t *testing.T, path, sddl string) {
 	t.Helper()
+	if windows.NewLazySystemDLL("ntdll.dll").NewProc("wine_get_version").Find() == nil {
+		t.Skip("Wine keeps Unix modes and no rights")
+	}
 	sd, err := windows.SecurityDescriptorFromString(sddl)
 	if err != nil {
 		t.Fatal(err)

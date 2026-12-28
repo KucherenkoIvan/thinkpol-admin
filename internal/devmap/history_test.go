@@ -3,6 +3,7 @@ package devmap
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -119,7 +120,7 @@ func TestEveryMapIsKept(t *testing.T) {
 		t.Errorf("%+v", all)
 	}
 	info, err := os.Stat(filepath.Join(dir, historyDir, "1772366400.json"))
-	if err != nil || info.Mode().Perm() != 0o600 {
+	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Errorf("%v, %v", info, err)
 	}
 	// One whose map was never finished.
