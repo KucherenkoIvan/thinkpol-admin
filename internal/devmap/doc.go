@@ -14,6 +14,9 @@
 //	  name: home                # overlay names <node>.home.tpol.internal
 //	  ipv4: 100.64.0.0/10       # overlay IPv4 network, inside 100.64.0.0/10; default: the space's own /24
 //	  ipv6: fd12:3456:789a::/48 # ULA /48; default: the space's own, from space.key
+//	defaults:                   # optional: what a node does where neither its member nor its config.json says
+//	  connect_on_boot: true
+//	  lan: false                # a switch: only for a node that the app adds
 //	lists:                      # optional: GeoIP list blobs (`tpol-admin lists build`)
 //	  - name: ru
 //	    file: lists/ru.geoip    # relative to the spec's directory
@@ -40,7 +43,7 @@
 //	    chains: [us]            # optional: chains besides those the rules and presets use
 //	    exit: us                # optional: the chain of its default rule and presets
 //	    exits: [nl]             # optional: chains its member may pick in its place
-//	    defaults:               # optional: what it does where neither its member nor its config.json says
+//	    defaults:               # optional: its own, ahead of the space's
 //	      kill_switch: true
 //	paths:                      # [one end, relays..., other end]
 //	  - [device-a, server-1]
@@ -78,6 +81,8 @@
 //     in spec order. The networks are the spec's, else the space's own: a
 //     /24 that follows from its id ([IPv4Network]), and the random ULA /48
 //     `tpol-admin space keygen` stored in space.key.
+//   - Defaults: a node's own, and the space's for the rest that it can use
+//     ([Spec.NodeDefaults]). Its section doesn't say which is which.
 //   - Listeners: without listen, one per transport, port and address family
 //     of the node's endpoints, bound to every address of the family
 //     (0.0.0.0 or ::), with the endpoint's settings.

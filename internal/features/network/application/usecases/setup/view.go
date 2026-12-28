@@ -79,6 +79,9 @@ func NewQueries(canvas ports.CanvasReader, commands *Commands) *Queries {
 // Addresses are those to offer for a new machine.
 func (q *Queries) Addresses() []string { return q.shell.Addresses() }
 
+// CanRun refuses switches that a machine reached over SSH can't have together.
+func (q *Queries) CanRun(switches domain.Switches) error { return canRun(q.files, switches) }
+
 func (q *Queries) Machines(ctx context.Context) ([]MachineView, error) {
 	for {
 		jobs, turn := q.jobs.now()

@@ -208,7 +208,10 @@ func TestAnEditChangesItsLinesOnly(t *testing.T) {
 		"no site": {domain.RemoveSite(relay, "example.com"), []swap{{"  - domain-suffix:example.com -> chain:far\n", ""}}},
 		"no talk": {domain.SwitchTalk(domain.Between(laptop, nas)), []swap{{"  - [laptop, relay-home, nas]\n", ""}, {"  - [laptop, relay, nas]\n", ""}}},
 		"link":    {domain.Unlink(domain.Between(nas, relay)), []swap{{"  - [nas, relay]\n", ""}, {"  - [laptop, relay, nas]\n", ""}, {"  - [desktop, relay, nas]\n", "  - [nas, relay-home, relay]\n"}}}, // for the sites
-		"rename":  {domain.Rename(nas, "attic"), []swap{{"{name: nas}", "{name: attic}"}, {"[nas,", "[attic,"}, {"[nas,", "[attic,"}, {", nas]", ", attic]"}, {", nas]", ", attic]"}, {", nas]", ", attic]"}, {", nas]", ", attic]"}}},
+		"the space's default": {domain.SetDefault("", "transports.udp.idle_check", "30s-1m"), []swap{{"  - {name: far, exit_node: relay}\n",
+			"  - {name: far, exit_node: relay}\ndefaults:\n  transports: {udp: {idle_check: {min: 30s, max: 1m}}}\n"}}},
+		"a node's default": {domain.SetDefault(nas, "kill_switch", "on"), []swap{{"{name: nas}", "{name: nas, defaults: {kill_switch: true}}"}}},
+		"rename":           {domain.Rename(nas, "attic"), []swap{{"{name: nas}", "{name: attic}"}, {"[nas,", "[attic,"}, {"[nas,", "[attic,"}, {", nas]", ", attic]"}, {", nas]", ", attic]"}, {", nas]", ", attic]"}, {", nas]", ", attic]"}}},
 	} {
 		want := example.Spec
 		for _, s := range test.want {
@@ -227,6 +230,65 @@ func TestAnEditChangesItsLinesOnly(t *testing.T) {
 			t.Fatalf("%s, taken back:\n%s", name, got)
 		}
 	}
+}
+
+func TestWhomADefaultReaches(t *testing.T) {
+	o := newAdmin(t, example.Spec)
+	set := func(name, key, value string) domain.Action {
+		if name == "" {
+			return domain.Do(domain.SetDefault("", key, value))
+		}
+		return domain.Do(domain.SetDefault(o.id(name), key, value))
+	}
+	const wakeUp = "transports.udp.wakeup_limit_seconds"
+	has := func(name, key string) edit.DefaultView {
+		t.Helper()
+		for _, d := range o.node(o.id(name)).Defaults {
+			if d.Key == key {
+				return d
+			}
+		}
+		return edit.DefaultView{}
+	}
+	o.do(set("", "kill_switch", "on"), set("nas", "kill_switch", "off"), set("", "kill_switch", "off"), set("", "kill_switch", "on"))
+	o.wantLines("+ kill switch on for laptop, desktop", "+ nas kill switch off")
+	if l, n, r := has("laptop", "kill_switch"), has("nas", "kill_switch"), has("relay", "kill_switch"); l.Value != "on" || l.Own || !l.Changed || n.Value != "off" || !n.Own || r.Key != "" {
+		t.Errorf("%+v, %+v, %+v", l, n, r)
+	}
+	o.do(set("nas", "kill_switch", ""))
+	o.wantLines("+ kill switch on for laptop, desktop, nas")
+	if n := has("nas", "kill_switch"); n.Value != "on" || n.Own {
+		t.Errorf("set back: %+v", n)
+	}
+	o.do(set("", "kill_switch", ""), set("", "egress", "on"))
+	o.wantLines("+ egress on for new nodes")
+	for _, n := range o.view().Nodes {
+		if slices.ContainsFunc(n.Defaults, func(d edit.DefaultView) bool { return d.Changed || d.Key == "egress" }) {
+			t.Errorf("a default for new nodes shows on %+v", n)
+		}
+	}
+
+	// the two ends of a link need the same timings
+	o.do((*domain.Space).TakeAllBack, set("", wakeUp, "5"), set("nas", wakeUp, "7"))
+	if n, r := has("nas", wakeUp), has("relay", wakeUp); !slices.Equal(n.Unlike, []string{"relay-home 5", "relay 5"}) || !slices.Equal(r.Unlike, []string{"nas 7"}) {
+		t.Errorf("%+v, %+v", n, r)
+	}
+	if l := has("laptop", wakeUp); len(l.Unlike) > 0 {
+		t.Errorf("%+v", l)
+	}
+
+	for _, act := range []domain.Action{set("relay", "kill_switch", "on"), set("nas", "egress", "on"), set("", "exit", "far"), set("nas", wakeUp, "31")} {
+		before := o.text()
+		if err := o.try(act); err == nil || o.text() != before {
+			t.Errorf("%v\n%s", err, o.text())
+		}
+	}
+
+	// nas has a timing of its own for a transport that none of its links has
+	o = newAdmin(t, strings.Replace(example.Spec, "{name: nas}", "{name: nas, defaults: {transports: {pigeon: {wakeup_limit_seconds: 7}}}}", 1)+
+		"\ndefaults: {transports: {pigeon: {wakeup_limit_seconds: 5}}}\n")
+	o.do(set("", "transports.pigeon.idle_check", "30s-1m"))
+	o.wantLines("+ pigeon idle check 30s-1m for no node")
 }
 
 // The canvas shows no transport that the builder doesn't know, and its edits leave
@@ -481,6 +543,8 @@ func TestRandomEdits(t *testing.T) {
 				there := slices.DeleteFunc(v.Nodes, func(n edit.NodeView) bool { return n.State == edit.Gone })
 				pick := func() domain.NodeID { return there[r.IntN(len(there))].ID }
 				a, b := pick(), pick()
+				option := [][]string{{"kill_switch", "on", "off", ""}, {"split_tunnel", "off", ""}, {"dns.upstream", "192.0.2.53, 2001:db8::53", ""}, {"egress", "on", ""},
+					{"link_redial_interval_ms", "0", "500", ""}, {"transports.udp.idle_check", "30s-1m", "5s-5s", ""}, {"transports.udp.wakeup_limit_seconds", "5", ""}}[r.IntN(7)]
 				acts := map[string]domain.Action{
 					"remove": domain.Do(domain.Remove(a)), "unlink": domain.Do(domain.Unlink(domain.Between(a, b))),
 					"exit": domain.Do(domain.SetExit(a, b)), "no exit": domain.Do(domain.SetExit(a, "")), "talk": domain.Do(domain.SwitchTalk(domain.Between(a, b))),
@@ -495,6 +559,7 @@ func TestRandomEdits(t *testing.T) {
 					"link":      func(s *domain.Space) error { return s.Pull(domain.Physical, a, b) },
 					"pull":      func(s *domain.Space) error { return s.Pull(domain.Overlay, a, b) },
 					"device":    edit.Add(nil, new(domain.NodeID)),
+					"default":   domain.Do(domain.SetDefault([]domain.NodeID{"", a}[r.IntN(2)], option[0], option[1+r.IntN(len(option)-1)])),
 					"back": func(s *domain.Space) error {
 						if len(v.Changes) > 0 {
 							return s.TakeBack(v.Changes[r.IntN(len(v.Changes))].ID)
@@ -684,7 +749,7 @@ func TestAMachineInTheSpec(t *testing.T) {
 	setUp := func(name string, on domain.Switches) domain.NodeID {
 		t.Helper()
 		var bare domain.NodeID
-		o.do(edit.AddMachine(nil, &bare))
+		o.do(edit.AddMachine(nil, &bare, o.CanRun))
 		o.do(domain.Do(domain.Rename(bare, name)))
 		before := o.text()
 		o.do(domain.SetMachine(bare, func(m *domain.Machine) error {

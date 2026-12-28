@@ -3,7 +3,7 @@ import type { Action } from './api'
 import type { LinkView, View } from './api.gen'
 
 export type Layer = 'network' | 'overlay'
-export type Tab = 'settings' | 'health'
+export type Tab = 'settings' | 'defaults' | 'health'
 export type OpenWindow = { kind: 'node' | 'link' | 'sites'; on: string; tab: Tab; key: number }
 
 // Desk is what the page remembers besides the view: nothing here is saved.
@@ -11,7 +11,7 @@ export type Desk = {
   layer: Layer
   selected: string // a node or a pair, or empty
   windows: OpenWindow[]
-  panel: '' | 'publish' | 'maps'
+  panel: '' | 'publish' | 'maps' | 'defaults'
   renaming: string
 }
 

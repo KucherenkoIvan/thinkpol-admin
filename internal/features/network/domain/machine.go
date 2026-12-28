@@ -63,6 +63,16 @@ func (s Switches) Without(o Switches) Switches {
 	return s
 }
 
+// thatRun leaves out each one that can't run beside those before it.
+func (s Switches) thatRun(canRun func(Switches) error) (all Switches) {
+	for _, name := range s.Names() {
+		if on := all.With(name, true); canRun(on) == nil {
+			all = on
+		}
+	}
+	return all
+}
+
 // ToAllow are those that the machine's own config.json has to allow.
 func (s Switches) ToAllow() Switches {
 	return Switches{Ingress: s.Ingress, Relay: s.Relay, Egress: s.Egress}
@@ -89,13 +99,14 @@ const (
 	bareName  = "node"
 )
 
-// AddMachine puts one on the canvas that isn't set up yet.
-func (s *Space) AddMachine(at Position) (NodeID, error) {
+// AddMachine puts one on the canvas that isn't set up yet. The switches that are on by
+// default are picked, but for one that can't run beside those before it.
+func (s *Space) AddMachine(at Position, canRun func(Switches) error) (NodeID, error) {
 	id := s.nextID()
 	if err := s.put(id, at); err != nil {
 		return "", err
 	}
-	s.state.Machines[id] = Machine{Port: usualPort}
+	s.state.Machines[id] = Machine{Port: usualPort, Picked: s.state.Draft.SwitchDefaults().thatRun(canRun)}
 	node := Node{ID: id, Bare: true, ClosedOff: true, Icon: "server", Name: s.freeName(bareName)}
 	return id, s.Edit(edit(func(n *Network) { n.Nodes = append(n.Nodes, node) }))
 }

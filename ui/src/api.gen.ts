@@ -23,6 +23,7 @@ export type View = {
   cantBuild: string
   movedAway: boolean
   maps: MapSummary[]
+  defaults: DefaultView[]
   canUndo: boolean
   canRedo: boolean
   machines: MachineView[]
@@ -89,6 +90,7 @@ export type NodeView = {
   hostname: string
   ipv4: string
   settings: Setting[]
+  defaults: DefaultView[]
   oldAddress: string
   exitNode: string
   waiting: boolean
@@ -102,6 +104,14 @@ export type Setting = {
   key: string
   value: string
   was: string
+}
+
+export type DefaultView = {
+  key: string
+  value: string
+  own: boolean
+  changed: boolean
+  unlike: string[]
 }
 
 export type LinkView = {
@@ -180,6 +190,7 @@ export type ActionRequest = {
   place: PlaceRequest
   lan: boolean
   tunnel: boolean
+  option: string
 }
 
 export type PlaceRequest = {

@@ -92,7 +92,7 @@ func wanted(is, want domain.Network, p domain.Pair) []string {
 func rewrite(s source, want domain.Network, before []source) (source, error) {
 	s.ids = maps.Clone(s.ids)
 	was, exits := s.ways(), s.network()
-	for _, step := range []func(domain.Network, []source) error{s.setNodes, s.setLinks, s.setRoutes} {
+	for _, step := range []func(domain.Network, []source) error{s.setNodes, s.setLinks, s.setRoutes, s.setDefaults} {
 		if err := step(want, before); err != nil {
 			return s, err
 		}
@@ -256,6 +256,27 @@ func (s *source) setRoutes(want domain.Network, _ []source) error {
 			if err := s.take(s.SetTalk(s.name(p.A), s.name(p.B), false)); err != nil {
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+func (s *source) setDefaults(want domain.Network, _ []source) error {
+	set := func(node string, is, want []domain.Default) error {
+		for _, c := range domain.ChangedDefaults(is, want) {
+			if err := s.take(s.SetOption(node, c.Key, c.Now)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	is := s.network()
+	if err := set("", is.Defaults, want.Defaults); err != nil {
+		return err
+	}
+	for _, o := range want.Nodes {
+		if err := set(o.Name, is.Node(o.ID).Defaults, o.Defaults); err != nil {
+			return err
 		}
 	}
 	return nil

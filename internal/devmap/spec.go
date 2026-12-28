@@ -41,8 +41,13 @@ type Spec struct {
 	// nodes find each other; empty: nobody hears of them.
 	STUN, Nostr []string
 	outside     netmap.Outside // their addresses, once looked up
-	Nodes       []Node
-	Paths       []Path
+	// Defaults are the space's, for a node without a value of its own (NodeDefaults).
+	Defaults netmap.Defaults
+	// SwitchDefaults are for a node that is added, by the switches' names in a node. No
+	// node that is there changes with them.
+	SwitchDefaults map[string]bool
+	Nodes          []Node
+	Paths          []Path
 	// Rules and Presets go into the section of every node with tunnel on, each with the chains
 	// it needs (chainsOf).
 	Rules   []netmap.Rule
@@ -129,7 +134,7 @@ type Node struct {
 	// terms (the largest IPv6 packet it carries: an IPv4 path MTU plus
 	// 20); 0 when not written. Only datagram transports (udp) budget on it.
 	LinkMTU int
-	// Defaults have only what a node that runs closed off can use, if this one does.
+	// Defaults are the node's own, and only what it can use if it runs closed off.
 	Defaults netmap.Defaults
 	Pos      Pos
 }
@@ -254,13 +259,14 @@ type rawSpec struct {
 		STUN  rawServers `yaml:"stun"`
 		Nostr rawServers `yaml:"nostr"`
 	} `yaml:"space"`
-	Lists   []rawList  `yaml:"lists"`
-	Nodes   []rawNode  `yaml:"nodes"`
-	Paths   []rawPath  `yaml:"paths"`
-	Rules   []scalar   `yaml:"rules"`
-	Chains  []rawChain `yaml:"chains"`
-	Presets rawPresets `yaml:"presets"`
-	Links   []rawOrder `yaml:"links"`
+	Defaults rawSpaceDefaults `yaml:"defaults"`
+	Lists    []rawList        `yaml:"lists"`
+	Nodes    []rawNode        `yaml:"nodes"`
+	Paths    []rawPath        `yaml:"paths"`
+	Rules    []scalar         `yaml:"rules"`
+	Chains   []rawChain       `yaml:"chains"`
+	Presets  rawPresets       `yaml:"presets"`
+	Links    []rawOrder       `yaml:"links"`
 }
 
 type rawOrder struct {
@@ -535,6 +541,7 @@ func (c *checker) spec(raw *rawSpec) *Spec {
 
 	s.STUN = c.servers("stun", raw.Space.STUN, publicSTUN, checkSTUN)
 	s.Nostr = c.servers("nostr", raw.Space.Nostr, publicNostr, checkNostr)
+	c.spaceDefaults(s, raw.Defaults)
 	listByName := c.lists(s, raw.Lists)
 	byName := map[string]int{}
 	ipv4s, ipv6s := map[netip.Addr]string{}, map[netip.Addr]string{}

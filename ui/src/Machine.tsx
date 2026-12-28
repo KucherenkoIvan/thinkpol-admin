@@ -4,7 +4,7 @@ import type { CheckView, MachineView } from './api.gen'
 import { cx, useHands } from './desk'
 import { Copy, Field, Mark, Section, Switch } from './parts'
 
-const labels: Record<string, string> = { ingress: 'Ingress', relay: 'Relay', egress: 'Egress', lan: 'LAN', tunnel: 'Tunnel' }
+export const switches: Record<string, string> = { ingress: 'Ingress', relay: 'Relay', egress: 'Egress', lan: 'LAN', tunnel: 'Tunnel' }
 
 const marks = { '': 'off', checking: 'coming', ok: 'ok', doubtful: 'doubtful', bad: 'broken' } as const
 const markOf = ({ state }: { state: string }) => marks[state as keyof typeof marks]
@@ -128,14 +128,14 @@ function Address({ machine: { node, ssh, stage, system, bare } }: { machine: Mac
   )
 }
 
-const Switches = ({ machine: { node, switches } }: { machine: MachineView }) => {
+const Switches = ({ machine: { node, switches: all } }: { machine: MachineView }) => {
   const { act } = useHands()
   return (
     <Section>
-      {switches.map(({ name, on, cant }) => (
+      {all.map(({ name, on, cant }) => (
         <div key={name} className={cx('row', cant && 'cant')} title={cant}>
-          <span>{labels[name]}</span>
-          <Switch label={labels[name]!} on={on} disabled={cant !== ''} press={() => act({ do: 'switch', on: node, to: name })} />
+          <span>{switches[name]}</span>
+          <Switch label={switches[name]!} on={on} disabled={cant !== ''} press={() => act({ do: 'switch', on: node, to: name })} />
         </div>
       ))}
     </Section>
