@@ -173,20 +173,38 @@ func Changes(old, now Network) []Change {
 		}
 	}
 
-	for _, s := range slices.Concat(now.Nodes, old.Nodes) {
-		sites, was := now.SitesThrough(s.ID), old.SitesThrough(s.ID)
-		seen := slices.ContainsFunc(all, func(c Change) bool { return c.What == SitesChange && c.On == string(s.ID) })
-		if seen || SameSites(sites, was) {
+	// A site that goes another way now is a change of that way, and not of the one before.
+	sites := map[NodeID][]string{}
+	for _, r := range slices.Concat(now.Rules, old.Rules) {
+		is, was := now.rule(r.Site), old.rule(r.Site)
+		if is == nil {
+			is = was
+		} else if was != nil && *is == *was {
 			continue
 		}
-		takeBack := func(n *Network) error {
-			if n.Node(s.ID) == nil {
-				return Refuse(s.Name + " is removed")
-			}
-			n.setSites(s.ID, was)
-			return nil
+		if !slices.Contains(sites[is.Server], r.Site) {
+			sites[is.Server] = append(sites[is.Server], r.Site)
 		}
-		add(SitesChange, string(s.ID), takeBack)
+	}
+	for _, s := range slices.Concat(now.Nodes, old.Nodes, []Node{{}}) { // the last are the direct ones
+		changed := sites[s.ID]
+		if delete(sites, s.ID); len(changed) == 0 {
+			continue
+		}
+		add(SitesChange, string(s.ID), func(n *Network) error {
+			for _, site := range changed {
+				was := old.rule(site)
+				if was == nil {
+					n.removeRule(site)
+					continue
+				}
+				if was.Server != "" && n.Node(was.Server) == nil {
+					return Refuse(name(was.Server) + " is removed")
+				}
+				n.setRule(*was)
+			}
+			return nil
+		})
 	}
 	return all
 }

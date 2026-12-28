@@ -616,7 +616,7 @@ func TestSomebodyElseWritesTheSpec(t *testing.T) {
 	v := until(t, next, func(v edit.View) bool {
 		return !v.CanUndo && len(v.Changes) > 0 && v.Changes[0].ID != "name:"+string(h.ids["nas"])
 	})
-	if len(v.Changes) != 3 { // the sites of both servers, and a chain that has another's exit
+	if len(v.Changes) != 2 { // the sites, now through relay-home, and a chain that has another's exit
 		t.Errorf("%+v", v.Changes)
 	}
 	if v.CantBuild != "" { // for a moment

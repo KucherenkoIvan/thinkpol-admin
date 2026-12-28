@@ -1,5 +1,5 @@
 import { ViewportPortal } from '@xyflow/react'
-import { memo, useId } from 'react'
+import { memo, type ReactNode, useId } from 'react'
 import type { Route, View } from './api.gen'
 import { cx, useHands } from './desk'
 import { bounds, CARD, curve, line, middle, type Places } from './drawing'
@@ -13,14 +13,28 @@ const Band = memo(function Band({ path, width, look }: { path: string; width: nu
 export function Overlay({ view, places, selected }: { view: View; places: Places; selected: string }) {
   const { open } = useHands()
   const hatch = useId()
+  if (!places.size) return null
   const height = (id: string) => middle(places.get(id)!).y
   const routes = view.routes.filter((r) => places.has(r.device) && places.has(r.server))
   const box = bounds(places)
   const top = box.top - 14
 
   const bands = []
-  const doors = []
-  let free = -Infinity // where the last door ends
+  const doors: ReactNode[] = []
+  let free = top // where the last door ends
+  // addDoor puts it as near to at as there is room.
+  const addDoor = (key: string, look: string, at: number, lines: string[], press: () => void) => {
+    const height = 12 + 17 * lines.length
+    const y = Math.max(at, free + height / 2)
+    free = y + height / 2 + 4
+    doors.push(
+      <button key={key} className={cx('door nopan', look)} style={{ top: y - top }} onClick={press}>
+        {lines.map((line) => (
+          <span key={line}>{line}</span>
+        ))}
+      </button>,
+    )
+  }
   for (const server of new Set(routes.map((r) => r.server).sort((a, b) => height(a) - height(b)))) {
     const at = places.get(server)!
     const mine = routes.filter((r) => r.server === server).sort((a, b) => height(a.device) - height(b.device))
@@ -49,18 +63,13 @@ export function Overlay({ view, places, selected }: { view: View; places: Places
       const key = `${server} ${all}`
       const path = line({ x: at.x + CARD.width, y: middleY }, { x: box.wall, y: middleY })
       bands.push(<Band key={key} path={path} width={width(through.length)} look={cx(all && 'sites', look, dim)} />)
-      const doorHeight = 12 + 17 * Math.max(1, exit.sites.length)
-      const door = Math.max(middleY, free + doorHeight / 2)
-      free = door + doorHeight / 2 + 4
-      doors.push(
-        <button key={key} className={cx('door nopan', look)} style={{ top: door - top }} onClick={() => open(all ? 'sites' : 'node', server)}>
-          {all
-            ? exit.sites.map((site) => <span key={site}>{site}</span>)
-            : `everything${view.exitNodes.some((e) => e.sites.length) ? ' else' : ''}`}
-        </button>,
-      )
+      const rest = `everything${view.exitNodes.some((e) => e.sites.length) ? ' else' : ''}`
+      addDoor(key, look, middleY, all ? exit.sites : [rest], () => open(all ? 'sites' : 'node', server))
     }
   }
+  const direct = view.exitNodes.find((e) => !e.server)
+  const lines = direct?.sites ?? ['Add direct sites']
+  addDoor('direct', cx(direct && direct.state !== 'live' && 'new'), box.bottom - 6 - 8.5 * lines.length, lines, () => open('sites', ''))
 
   const talks = view.talks.flatMap(({ id, a, b, state }) => {
     const [p, q] = [places.get(a), places.get(b)]
@@ -81,7 +90,7 @@ export function Overlay({ view, places, selected }: { view: View; places: Places
         {bands}
         {talks}
       </svg>
-      <div className="internet" style={{ left: box.wall, top, width: box.end - box.wall, height: box.bottom - top + 14 }}>
+      <div className="internet" style={{ left: box.wall, top, width: box.end - box.wall, height: Math.max(box.bottom + 14, free + 6) - top }}>
         <svg aria-hidden>
           <pattern id={hatch} width="8.5" height="8.5" patternUnits="userSpaceOnUse">
             <path d="M0,8.5L8.5,0" />

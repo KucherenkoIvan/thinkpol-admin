@@ -245,7 +245,7 @@ func (s *source) setRoutes(want domain.Network, _ []source) error {
 	}
 	for _, r := range s.network().Rules {
 		if !slices.ContainsFunc(want.Rules, func(o domain.Rule) bool { return o.Site == r.Site }) {
-			if err := s.take(s.SetSite(r.Site, "")); err != nil {
+			if err := s.take(s.RemoveSite(r.Site)); err != nil {
 				return err
 			}
 		}
