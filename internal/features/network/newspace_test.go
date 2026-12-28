@@ -83,6 +83,7 @@ func newNobody(t *testing.T) *beginner {
 		return b.Machines
 	})
 	b.begins = begin.NewCommands(b.admin, b.admin, b.admin, b.Machines, b.edits, b.tell)
+	t.Cleanup(b.Watch(false)) // a page is open
 	ctx, stop := context.WithCancel(context.Background())
 	ended := make(chan struct{})
 	go func() { _ = b.Run(ctx); close(ended) }()

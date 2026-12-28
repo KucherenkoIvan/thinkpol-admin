@@ -26,7 +26,8 @@ function App() {
   const places = useRef<Places>(new Map())
   const lastTouched = useRef<Point>({ x: 0, y: 0 })
 
-  useEffect(() => watchView((now) => setView((before) => keep(before, now)), setConnected), [])
+  const looks = desk.windows.some((w) => w.tab === 'health')
+  useEffect(() => watchView(looks, (now) => setView((before) => keep(before, now)), setConnected), [looks])
 
   const hands = useMemo<Hands>(() => {
     const change: Hands['change'] = (next) => setDesk((now) => ({ ...now, ...next(now) }))

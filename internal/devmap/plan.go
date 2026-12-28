@@ -212,7 +212,7 @@ func Plan(s *Spec, k Keys, version uint64, secrets *Secrets) (netmap.Contents, N
 
 	c := netmap.Contents{SpaceID: k.Space, Version: version, RecoveryKey: k.RecoveryKey, Recovery: k.Recovery, Blobs: p.header}
 	for i, n := range s.Nodes {
-		if n.reports() {
+		if n.tells() {
 			var err error
 			if p.sections[i].TelemetryKey, err = secrets.app(); err != nil {
 				return netmap.Contents{}, nil, err
@@ -317,7 +317,7 @@ func (s *Spec) withNeededPaths() *Spec {
 		a, b := p.Nodes[0], p.Nodes[len(p.Nodes)-1]
 		return hidden(a, b) || hidden(b, a)
 	})
-	return out.withPathsToReports()
+	return out.withPathsToTelemetry()
 }
 
 // of has the admin's computer in it.
@@ -327,14 +327,14 @@ func (s *Spec) of(computer string) *Spec {
 	return &out
 }
 
-// reports: it tells the admin app how it is.
-func (n Node) reports() bool { return n.Ingress || n.Relay || n.Egress }
+// tells: it tells the admin app how it is.
+func (n Node) tells() bool { return n.Ingress || n.Relay || n.Egress }
 
-// withPathsToReports adds the paths over which the admin's computer hears from the nodes
+// withPathsToTelemetry adds the paths over which the admin's computer hears from the nodes
 // that run closed off: thinkpol asks only a peer. They go over links that are there, and
 // only as far as no relay sends anything another way for them; a node without such a path
 // stays out of reach.
-func (s *Spec) withPathsToReports() *Spec {
+func (s *Spec) withPathsToTelemetry() *Spec {
 	computer := s.node(s.computer)
 	before, err := s.routes()
 	if computer < 0 || err != nil {
@@ -350,7 +350,7 @@ func (s *Spec) withPathsToReports() *Spec {
 		}
 	}
 	for to, n := range s.Nodes {
-		if to == computer || !n.RunsClosedOff() || !n.reports() || s.pathTo(computer, to) {
+		if to == computer || !n.RunsClosedOff() || !n.tells() || s.pathTo(computer, to) {
 			continue
 		}
 		if s.linked(computer, to) {

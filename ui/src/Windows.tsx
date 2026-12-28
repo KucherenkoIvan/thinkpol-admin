@@ -1,12 +1,12 @@
 import { useReactFlow } from '@xyflow/react'
 import { type PointerEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { getSamples } from './api'
-import type { LinkView, NodeView, Samples, View } from './api.gen'
+import type { LinkTold, LinkView, NodeView, Samples, View } from './api.gen'
 import { Defaults, Outside } from './Defaults'
-import { cx, type Desk, ends, isPair, known, nameOf, type OpenWindow, useHands } from './desk'
+import { cx, type Desk, ends, hasHealth, isPair, nameOf, type OpenWindow, published, useHands } from './desk'
 import { CARD, freeSpot, type Places } from './drawing'
 import { MachineWindow, switches } from './Machine'
-import { Age, Copy, Field, Icon, left, Section, Switch } from './parts'
+import { Age, Copy, Field, Icon, left, Section, Switch, when } from './parts'
 
 type WindowProps = { window: OpenWindow; view: View; desk: Desk }
 
@@ -90,7 +90,7 @@ function Frame({ window: { key, kind, on, tab }, view, desk: { layer }, places, 
   const node = view.nodes.find((n) => n.id === on)
   const link = view.links.find((l) => l.id === on)
   const title = link ? `${nameOf(view, link.from)} – ${nameOf(view, link.to)}` : kind === 'sites' ? `Sites through ${node?.name}` : node!.name
-  const links = kind === 'sites' ? [] : known(view, on)
+  const links = kind === 'sites' || !hasHealth(view, on) ? [] : published(view, on)
   const machine = kind === 'node' && layer === 'network' ? view.machines.find((m) => m.node === on) : undefined
   const remove = () => {
     void act({ do: link ? 'unlink' : 'remove', on })
@@ -126,13 +126,13 @@ function Frame({ window: { key, kind, on, tab }, view, desk: { layer }, places, 
           {(Object.keys(tabs) as OpenWindow['tab'][]).map((name) => (
             <button key={name} role="tab" aria-selected={shown === name} onClick={() => show(name)}>
               {tabs[name]}
-              {name === 'health' && links.some((l) => l.down) && <i aria-label="something is wrong" />}
+              {name === 'health' && (node?.wrong || links.some((l) => l.down)) && <i aria-label="something is wrong" />}
             </button>
           ))}
         </div>
       )}
       <div className={paged ? 'page' : undefined} role={paged ? 'tabpanel' : undefined}>
-        {shown === 'health' && <Health view={view} on={on} links={links} />}
+        {shown === 'health' && (link ? <LinkHealth view={view} link={link} /> : <NodeHealth view={view} node={node!} links={links} />)}
         {shown === 'defaults' && <Defaults of={node!.defaults} node={on} />}
         {shown === 'settings' && !machine?.bare && children}
         {shown === 'settings' && machine && <MachineWindow machine={machine} cancel={remove} />}
@@ -424,19 +424,81 @@ function SitesWindow({ view, window: { on } }: WindowProps) {
   )
 }
 
-function Health({ view, on, links }: { view: View; on: string; links: LinkView[] }) {
+// NodeHealth has each link by the node's own word, or else by the other end's.
+function NodeHealth({ view, node, links }: { view: View; node: NodeView; links: LinkView[] }) {
+  const { open } = useHands()
+  const { says, problems, happened } = node.health
   return (
-    <div className="scroll">
+    <div className="scroll health">
+      {says && (
+        <Section>
+          <div className={cx('row', node.wrong === says && 'trouble')}>{says}</div>
+        </Section>
+      )}
       {links.map((link) => (
-        <LinkHealth key={link.id} link={link} title={isPair(on) ? link.inUse : nameOf(view, link.from === on ? link.to : link.from)} />
+        <Section key={link.id}>
+          <Told told={link.told.find((t) => t.by === node.id) ?? link.told[0]} title={nameOf(view, link.from === node.id ? link.to : link.from)} press={() => open('link', link.id, 'health')} />
+        </Section>
       ))}
+      {problems.length > 0 && (
+        <Section title="Problems">
+          {problems.map((problem) => (
+            <div key={problem} className="row trouble">
+              {problem}
+            </div>
+          ))}
+        </Section>
+      )}
+      {happened.length > 0 && (
+        <Section title="Last minutes">
+          {happened.map(({ at, link, says, wrong }, i) => (
+            <div key={i} className="row">
+              <span>{link}</span>
+              <span className={cx('mono', wrong && 'trouble')}>{says}</span>
+              <span className="mono">{when(at)}</span>
+            </div>
+          ))}
+        </Section>
+      )}
     </div>
   )
 }
 
-// LinkHealth asks for the numbers itself, once a second while it is open:
+function Told({ told, title, press }: { told?: LinkTold; title: string; press?: () => void }) {
+  const figures = told && [told.transport, told.delay > 0 && `${rounded(told.delay)} ms`, told.speed > 0 && `${rounded(told.speed)} Mbit/s`].filter(Boolean).join(' · ')
+  return (
+    <>
+      <button className="row" disabled={!press} onClick={press}>
+        <span>{title}</span>
+        <span className={cx('mono', told?.state === 'down' && 'trouble')}>
+          {told?.state ?? 'unknown'} {told && told.since > 0 && <Age since={told.since} />}
+        </span>
+      </button>
+      {figures && <div className="row mono">{figures}</div>}
+      {told?.failure && (
+        <div className="row">
+          <span>Last failure</span>
+          <span className="mono">{told.failure}</span>
+        </div>
+      )}
+    </>
+  )
+}
+
+const rounded = (figure: number) => (figure < 10 ? figure.toFixed(1) : Math.round(figure))
+
+function LinkHealth({ view, link }: { view: View; link: LinkView }) {
+  if (link.known) return <OwnLinkHealth link={link} />
+  return [link.from, link.to].map((end) => (
+    <Section key={end} title={nameOf(view, end)}>
+      <Told told={link.told.find((t) => t.by === end)} title={nameOf(view, end === link.from ? link.to : link.from)} />
+    </Section>
+  ))
+}
+
+// OwnLinkHealth is of a link of this computer's. It asks for the numbers itself, once a second while it is open:
 // they are nowhere else on the page.
-function LinkHealth({ link, title }: { link: LinkView; title: string }) {
+function OwnLinkHealth({ link }: { link: LinkView }) {
   const [samples, setSamples] = useState<Samples>()
   useEffect(() => {
     let open = true
@@ -453,13 +515,13 @@ function LinkHealth({ link, title }: { link: LinkView; title: string }) {
   return (
     <Section>
       <h4>
-        <span>{title}</span>
+        <span>{link.inUse}</span>
         {link.down ? (
           <span className="mono trouble">
             no answer {link.since > 0 && <Age since={link.since} />}
           </span>
         ) : (
-          now > 0 && <span className="mono">{`${now < 10 ? now.toFixed(1) : Math.round(now)} ms`}</span>
+          now > 0 && <span className="mono">{`${rounded(now)} ms`}</span>
         )}
       </h4>
       <Chart delays={delays} />

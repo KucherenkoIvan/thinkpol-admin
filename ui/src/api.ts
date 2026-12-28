@@ -3,14 +3,15 @@ import type { ActionRequest, ActionResponse, Pull, RecoveryKeyResponse, Samples,
 const url = (path: string) => `/api/${path}?key=${localStorage.getItem('key')}` // stored by public/open.js
 
 // watchView holds the live stream only while the tab is visible: browsers
-// allow six connections to a host, all tabs together.
-export function watchView(show: (view: View) => void, setConnected: (connected: boolean) => void) {
+// allow six connections to a host, all tabs together. The nodes are asked how they are for
+// as long as it is open, and with looks again and again.
+export function watchView(looks: boolean, show: (view: View) => void, setConnected: (connected: boolean) => void) {
   let stream: EventSource | undefined
   const close = () => stream?.close()
   const follow = () => {
     close()
     if (document.hidden) return
-    stream = new EventSource(url('view'))
+    stream = new EventSource(url('view') + (looks ? '&look=1' : ''))
     stream.onmessage = (event) => {
       setConnected(true)
       show(JSON.parse(event.data))

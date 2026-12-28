@@ -57,6 +57,9 @@ type Node struct {
 	Defaults []Default
 }
 
+// Tells: it tells this app how it is, and other nodes come in, go on or go out by it.
+func (n Node) Tells() bool { return n.Ingress || n.Relay || n.Egress }
+
 // InSpace is not so for a node that only the canvas has yet.
 func (n Node) InSpace() bool { return n.Invite == nil && !n.Bare }
 

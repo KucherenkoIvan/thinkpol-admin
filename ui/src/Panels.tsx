@@ -1,7 +1,7 @@
 import { type PointerEvent, useEffect, useRef, useState } from 'react'
 import type { View } from './api.gen'
 import { Defaults } from './Defaults'
-import { cx, type Desk, ends, isPair, known, type Layer, useHands } from './desk'
+import { cx, type Desk, ends, hasHealth, isPair, type Layer, useHands } from './desk'
 import type { Point } from './drawing'
 import { Age, Field, Icon, KeyField, Mark, Section, when } from './parts'
 import { Close } from './Windows'
@@ -88,7 +88,7 @@ export function Alarm({ view }: { view: View }) {
     >
       <span>{alarm.name}</span>
       <span className="mono">
-        no answer {alarm.since > 0 && <Age since={alarm.since} />}
+        {alarm.says} {alarm.since > 0 && <Age since={alarm.since} />}
       </span>
       <span>{alarm.affects.join(', ')}</span>
     </button>
@@ -368,7 +368,7 @@ export function Menu({ menu, view, close }: { menu: MenuAt; view: View; close: (
   return (
     <div ref={list} className="menu" role="menu" style={{ left: menu.x, top: menu.y }}>
       {item('Rename', () => change(() => ({ renaming: node.id })))}
-      {known(view, node.id).length > 0 && item('Health', () => open('node', node.id, 'health'))}
+      {hasHealth(view, node.id) && item('Health', () => open('node', node.id, 'health'))}
       {item('Remove', () => void act({ do: 'remove', on: node.id }))}
     </div>
   )

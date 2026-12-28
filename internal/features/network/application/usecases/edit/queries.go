@@ -31,6 +31,10 @@ func (q *Queries) View(ctx context.Context) (View, error) {
 	return NewView(canvas, health, time.Now()), nil
 }
 
+// Watch is for as long as a page shows the view, closely while its admin looks at how
+// something is.
+func (q *Queries) Watch(closely bool) (stop func()) { return q.machines.Watch(closely) }
+
 func (q *Queries) Pulls(ctx context.Context, layer domain.Layer, from domain.NodeID) ([]Pull, error) {
 	canvas, err := q.canvas.Canvas(ctx, ddd.NoTransaction)
 	if err != nil {

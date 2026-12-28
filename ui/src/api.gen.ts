@@ -73,6 +73,7 @@ export type StepView = {
 export type Alarm = {
   on: string
   name: string
+  says: string
   since: number
   affects: string[]
 }
@@ -102,6 +103,8 @@ export type NodeView = {
   inviteUrl: string
   expires: number
   joinCode: string
+  wrong: string
+  health: NodeHealth
 }
 
 export type HereSwitch = {
@@ -136,6 +139,7 @@ export type LinkView = {
   inUse: string
   traffic: number
   transports: TransportView[]
+  told: LinkTold[]
   suspend: string
   suspendChanged: boolean
   maySuspend: boolean
@@ -194,6 +198,29 @@ export type Pull = {
 
 export type Samples = {
   delays: number[]
+}
+
+export type NodeHealth = {
+  says: string
+  problems: string[]
+  happened: Happened[]
+}
+
+export type Happened = {
+  at: number
+  link: string
+  says: string
+  wrong: boolean
+}
+
+export type LinkTold = {
+  by: string
+  state: string
+  since: number
+  transport: string
+  failure: string
+  delay: number
+  speed: number
 }
 
 export type BackupView = {

@@ -47,10 +47,12 @@ func (h *Handlers) RegisterRoutes(r gin.IRouter) {
 	r.GET("/recovery-key", h.RecoveryKey)
 }
 
-// StreamView sends the view at once and again after every change.
+// StreamView sends the view at once and again after every change. With look the admin is
+// at a Health tab.
 func (h *Handlers) StreamView(c *gin.Context) {
 	changed, unsubscribe := h.changes.subscribe() // before the first read, so no change falls between
 	defer unsubscribe()
+	defer h.queries.Watch(c.Query("look") != "")()
 	for {
 		view, err := h.view(c.Request.Context())
 		if err != nil {

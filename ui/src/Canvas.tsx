@@ -13,7 +13,6 @@ import {
   useNodesState,
   useReactFlow,
   useReactFlowStoreApi,
-  ViewportPortal,
 } from '@xyflow/react'
 import { type CSSProperties, memo, type MouseEvent, type RefObject, useEffect, useMemo, useRef, useState } from 'react'
 import { getPulls } from './api'
@@ -21,7 +20,7 @@ import type { LinkView, NodeView, Pull, View } from './api.gen'
 import { type Desk, cx, isPair, keep, type Layer, useHands } from './desk'
 import { CARD, bounds, fit, heightOf, line, linkEnds, middle, type Places, type Point } from './drawing'
 import { Overlay } from './Overlay'
-import { Age, Field, Icon } from './parts'
+import { Field, Icon } from './parts'
 
 type CardData = {
   node: NodeView
@@ -133,7 +132,7 @@ function cardData(view: View, node: NodeView, desk: Desk, pulling: Pulling | nul
   return {
     node: { ...node, x: 0, y: 0 }, // its place is the canvas's business
     says: machine?.card || node[layer],
-    look: cx(node.closedOff && 'closed-off', node.state, ['stopped', 'refused', 'no-key'].includes(machine?.stage ?? '') && 'broken', look),
+    look: cx(node.closedOff && 'closed-off', node.state, (node.wrong || ['stopped', 'refused', 'no-key'].includes(machine?.stage ?? '')) && 'broken', look),
     chip,
     chipLook,
     version,
@@ -381,7 +380,6 @@ export function Canvas({ view, desk, places, refused, showMenu }: CanvasProps) {
       >
         <Background gap={22} size={2} />
         {desk.layer === 'overlay' && <Overlay view={view} places={where} selected={desk.selected} />}
-        <Ages edges={edges} />
       </ReactFlow>
       {pulling && <PullTag answers={pulling.answers} />}
     </div>
@@ -391,22 +389,6 @@ export function Canvas({ view, desk, places, refused, showMenu }: CanvasProps) {
     if (view.links.find((l) => l.id === id)?.state !== 'gone') open('link', id)
   }
 }
-
-// Ages says how long a link has been broken, on the link.
-const Ages = memo(function Ages({ edges }: { edges: WireEdge[] }) {
-  return (
-    <ViewportPortal>
-      {edges.map(
-        ({ id, data }) =>
-          !!data?.link.since && (
-            <span key={id} className="chip broken onlink" style={{ left: data.middle.x, top: data.middle.y }}>
-              <Age since={data.link.since} />
-            </span>
-          ),
-      )}
-    </ViewportPortal>
-  )
-})
 
 function PulledLine({ fromNode, toNode, connectionStatus, toX, toY }: ConnectionLineComponentProps<CardNode>) {
   const can = connectionStatus === 'valid' && toNode

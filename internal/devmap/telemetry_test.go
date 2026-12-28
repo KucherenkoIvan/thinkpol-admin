@@ -10,7 +10,7 @@ import (
 
 // The computer is linked to near and, for a chain it has no use for, to far. Behind near
 // are inner and, over it, last; alone hangs on far, which forwards nothing.
-const reportsSpec = `nodes:
+const telemetrySpec = `nodes:
   - {name: near, lan: false, tunnel: false, endpoints: ["udp://192.0.2.1:4500"], ingress: true, relay: true, egress: true}
   - {name: far, lan: false, tunnel: false, endpoints: ["udp://192.0.2.2:4500"], ingress: true, egress: true}
   - {name: inner, lan: false, tunnel: false, endpoints: ["udp://192.0.2.3:4500"], ingress: true, relay: true}
@@ -55,9 +55,9 @@ func peersOf(b *builder, s netmap.Section) (names []string) {
 	return names
 }
 
-func TestTheAdminsComputerHasAPathToWhatReports(t *testing.T) {
+func TestTheAdminsComputerHasAPathToWhoTellsIt(t *testing.T) {
 	b := newBuilder(t)
-	b.spec(reportsSpec)
+	b.spec(telemetrySpec)
 	without, with := b.planned(""), b.planned("computer")
 	if got := peersOf(b, without["computer"]); !slices.Equal(got, []string{"near"}) {
 		t.Fatalf("before: %v", got)
@@ -82,7 +82,7 @@ func TestTheAdminsComputerHasAPathToWhatReports(t *testing.T) {
 }
 
 // The way to c over a would have b send some of the phone's packets for the computer to a.
-func TestAPathToAReportMovesNobodysRoute(t *testing.T) {
+func TestAPathForTelemetryMovesNobodysRoute(t *testing.T) {
 	b := newBuilder(t)
 	b.spec(`nodes:
   - {name: a, lan: false, tunnel: false, endpoints: ["udp://192.0.2.1:4500"], ingress: true, relay: true}
@@ -110,9 +110,9 @@ paths:
 	}
 }
 
-func TestTheAppsKeyIsInTheMapOfWhatReports(t *testing.T) {
+func TestTheAppsKeyIsInTheMapOfWhoTellsIt(t *testing.T) {
 	b := newBuilder(t)
-	b.spec(reportsSpec)
+	b.spec(telemetrySpec)
 	build(b, day0)
 	key := func() netmap.NodePrivateKey {
 		s, err := readSecrets(b.opts.KeysDir+"/"+SecretsFile, b.f.keys.Space, day0)
@@ -147,7 +147,7 @@ func TestTheAppsKeyIsInTheMapOfWhatReports(t *testing.T) {
 // Commands and join links make maps without a word on who the admin is.
 func TestTheNextMapKeepsTheComputersPaths(t *testing.T) {
 	b := newBuilder(t)
-	b.spec(reportsSpec)
+	b.spec(telemetrySpec)
 	b.opts.Computer = b.f.keys.Nodes["computer"].ID
 	build(b, day0)
 	b.opts.Computer = netmap.NodeID{}
