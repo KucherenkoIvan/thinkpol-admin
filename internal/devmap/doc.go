@@ -40,6 +40,8 @@
 //	    chains: [us]            # optional: chains besides those the rules and presets use
 //	    exit: us                # optional: the chain of its default rule and presets
 //	    exits: [nl]             # optional: chains its member may pick in its place
+//	    defaults:               # optional: what it does where neither its member nor its config.json says
+//	      kill_switch: true
 //	paths:                      # [one end, relays..., other end]
 //	  - [device-a, server-1]
 //	  - [device-a, server-1, device-b]

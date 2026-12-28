@@ -102,6 +102,19 @@ nodes:
     # reality's packets TCP segments to fit, and it ignores link_mtu.
     # 756 to 65535; here an IPv4 path of 1400.
     link_mtu: 1420
+    # Optional, on any node: what it does where neither its member nor its config.json
+    # says, with the keys and bounds of config.json. One that runs closed off
+    # has no member, so it takes only the ones here; idle_check needs both of its ends.
+    # The two ends of a link need the same timings.
+    #   link_redial_interval_ms: 0 to 3600000
+    #   wakeup_limit_seconds: 0 to 30
+    #   idle_check: whole seconds, 5s to 10m
+    defaults:
+      link_redial_interval_ms: 1000
+      transports:
+        udp:
+          wakeup_limit_seconds: 5
+          idle_check: {min: 30s, max: 1m}
 
   - name: server-2
     lan: false
@@ -123,6 +136,17 @@ nodes:
     # Optional: chains it gets besides those the space's rules and presets use,
     # for its own rules to name. This and exits wait while its tunnel is off.
     chains: [spare]
+    # A member's node takes these too. Its member can choose otherwise.
+    #   split_tunnel: space, off or domestic-direct
+    #   dns.upstream: IPs, or IP:port; the node takes them the next time it connects
+    defaults:
+      kill_switch: true
+      allow_local_network: false
+      connect_on_boot: true
+      split_tunnel: domestic-direct
+      dns: {upstream: [192.0.2.53]}
+      transports:
+        udp: {wakeup_limit_seconds: 5, idle_check: {min: 30s, max: 1m}}
 
   - name: device-b
     lists: [ru]
