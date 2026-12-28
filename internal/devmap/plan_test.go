@@ -892,6 +892,7 @@ func TestASpaceOfMembersMachinesAlone(t *testing.T) {
 	for name, test := range map[string]struct{ from, to, want string }{
 		"no STUN":                {`stun: ["192.0.2.9:3478"], `, "", "a and h1 find a p2p link"},
 		"no Nostr relay":         {`, nostr: ["wss://192.0.2.9"]`, "", "a and h1 find a p2p link"},
+		"a list":                 {"nodes:\n", "lists:\n  - {name: ru, file: ru.blob}\nnodes:\n", "hands them on"},
 		"a link's ends no peers": {"  - [h1, h2]\n", "", "h1 and h2 find a p2p link"},
 		"nobody lets in":         {"  - [a, h1]\n", "  - [a, h1]\n  - [a, b]\n", "neither a nor b has endpoints"},
 	} {

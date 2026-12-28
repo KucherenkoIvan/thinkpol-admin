@@ -380,6 +380,9 @@ func (p *planner) writeSections() error {
 			p.sections[i].Blobs = append(p.sections[i].Blobs, s.Lists[l].Ref)
 		}
 	}
+	if len(s.Lists) > 0 && !slices.ContainsFunc(s.Nodes, Node.RunsClosedOff) {
+		return &Error{File: s.File, Pos: s.Lists[0].Pos, Msg: "lists: only a node that runs closed off, so with LAN and tunnel off, hands them on, and the space has none"}
+	}
 	var total uint64
 	for _, l := range s.Lists {
 		if l.Ref.Size == 0 {
