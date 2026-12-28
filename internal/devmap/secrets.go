@@ -189,7 +189,7 @@ type BuildOptions struct {
 	Force bool
 	// AllowCutOff builds a map that cuts nodes off from the network.
 	AllowCutOff bool
-	// Computer is the admin's node, which gets paths to all that report to the app; zero:
+	// Computer is the admin's node, which gets paths to all servers; zero:
 	// that of the last map.
 	Computer netmap.NodeID
 	// Lookup nil: the system's DNS.
