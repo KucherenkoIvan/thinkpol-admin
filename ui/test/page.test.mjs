@@ -320,7 +320,8 @@ describe('the page', { concurrency: 3 }, () => {
     await window.getByText('nginx').waitFor()
     const setUp = window.getByRole('button', { name: 'Set up' })
     assert.ok(await setUp.isDisabled())
-    assert.ok(await window.getByRole('switch', { name: 'LAN' }).isDisabled())
+    assert.ok(await window.getByRole('switch', { name: 'Tunnel' }).isDisabled())
+    assert.ok(await window.getByRole('switch', { name: 'LAN' }).isEnabled())
     await o.button('Cancel').click()
     await o.gone(window)
 
