@@ -41,7 +41,7 @@ type Thinkpol struct {
 	own     netmap.Section
 	env     []byte
 	has     map[string]uint64    // the servers' map versions, by id
-	down    map[string]bool      // servers, by id: laptop has no way to them
+	down    map[string]time.Time // servers, by id: laptop has no way to them
 	cut     map[string]time.Time // links, by both ends' ids
 	problem map[string]string    // servers', by id
 	records map[string][]telemetry.Record
@@ -65,7 +65,7 @@ func (r *refusal) Error() string { return r.code }
 func Listen(dir, socket string) (*Thinkpol, *grpc.Server, error) {
 	t := &Thinkpol{
 		dir: dir, began: time.Now(), changed: make(chan struct{}),
-		has: map[string]uint64{}, down: map[string]bool{}, cut: map[string]time.Time{}, problem: map[string]string{}, records: map[string][]telemetry.Record{}, waiting: map[string]map[string][]byte{},
+		has: map[string]uint64{}, down: map[string]time.Time{}, cut: map[string]time.Time{}, problem: map[string]string{}, records: map[string][]telemetry.Record{}, waiting: map[string]map[string][]byte{},
 	}
 	keys := filepath.Join(dir, "keys")
 	if _, err := os.Stat(keys); err == nil {
@@ -98,7 +98,7 @@ func (t *Thinkpol) change(f func()) {
 	defer t.mu.Unlock()
 	f()
 	for _, l := range t.own.Links {
-		if id := l.Peer.String(); !t.down[id] {
+		if id := l.Peer.String(); t.down[id].IsZero() {
 			t.has[id] = t.header
 		}
 	}
@@ -138,10 +138,10 @@ func (t *Thinkpol) id(name string) string {
 }
 
 // Down cuts laptop's connection to a server, and Up ends that for all.
-func (t *Thinkpol) Down(server string) { t.change(func() { t.down[t.id(server)] = true }) }
+func (t *Thinkpol) Down(server string) { t.change(func() { t.down[t.id(server)] = time.Now() }) }
 func (t *Thinkpol) Up() {
 	t.change(func() {
-		t.down, t.off = map[string]bool{}, false
+		t.down, t.off = map[string]time.Time{}, false
 		clear(t.cut)
 		clear(t.problem)
 	})
@@ -155,7 +155,7 @@ func (t *Thinkpol) Cut(a, b string) {
 func (t *Thinkpol) Stop(server string) {
 	t.change(func() {
 		id := t.id(server)
-		t.down[id] = true
+		t.down[id] = time.Now()
 		s, _ := t.open(t.env, server)
 		for _, other := range neighbors(s) {
 			t.cut[pair(id, other.String())] = time.Now()
@@ -365,7 +365,9 @@ func (t *Thinkpol) status() *localapiv1.Status {
 		n := &localapiv1.Neighbor{NodeId: l.Peer.String()}
 		if l.Suspend != nil && *l.Suspend { // nobody uses this computer
 			n.Suspended = true
-		} else if !t.down[n.NodeId] {
+		} else if at := t.down[n.NodeId]; !at.IsZero() {
+			n.DownSince = timestamppb.New(at)
+		} else {
 			n.Up, n.UpSince, n.Rtt = true, timestamppb.New(t.began), durationpb.New(time.Duration(20*(i+1))*time.Millisecond)
 			sent := uint64(time.Since(t.began).Seconds() * 400_000) //nolint:gosec // never negative
 			n.Links = []*localapiv1.Link{{Transport: l.Endpoints[0].Transport, Active: true, Up: true, BytesOut: sent}}
@@ -416,7 +418,7 @@ func (t *Thinkpol) WatchServers(req *localapiv1.WatchServersRequest, stream loca
 				t.mu.Unlock()
 				return &refusal{code: "unknown_node"}
 			}
-			if t.down[id] || t.off { // it says nothing
+			if !t.down[id].IsZero() || t.off { // it says nothing
 				continue
 			}
 			r := &localapiv1.WatchServersResponse{Server: id, MapVersion: t.has[id]}

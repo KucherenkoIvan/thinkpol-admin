@@ -332,10 +332,11 @@ func (d drawing) number(build uint64) int {
 	return 0
 }
 
+// down is not so for a link of this computer's with a member's machine, which may be off.
 func (d drawing) down(p domain.Pair) bool {
 	l, known := d.health.Links[p]
 	_, broken := d.news.Broken[p]
-	return (broken || known && !l.Up) && d.old.Link(p) != nil
+	return d.old.Link(p) != nil && (broken || known && !l.Up && d.old.Node(p.Other(d.health.Self)).Serves())
 }
 
 func (d drawing) downSince(p domain.Pair) int64 {
@@ -350,10 +351,7 @@ func (d drawing) wrong(id domain.NodeID) string {
 	if d.news.Unheard[id] == domain.Lost {
 		return words("lost")
 	}
-	if all := d.news.Problems[id]; len(all) > 0 && d.old.Node(id).Serves() {
-		return words(all[0])
-	}
-	return ""
+	return words(d.news.Ails(id))
 }
 
 func (d drawing) alarms() []Alarm {
@@ -560,7 +558,7 @@ func (d drawing) link(l domain.Link) LinkView {
 		}
 		switch {
 		case t.Off || was == nil || !known:
-		case v.Down:
+		case v.Down, !health.Up:
 			view.Says = "no answer"
 		case t.Name == health.Transport:
 			view.Says = "in use"

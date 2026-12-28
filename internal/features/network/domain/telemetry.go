@@ -75,7 +75,9 @@ func (t Telemetry) With(records []Record, made *Record, now time.Time) Telemetry
 		t.Latest = made
 	}
 	if t.Latest != nil {
-		t.Records = slices.DeleteFunc(t.Records, func(r Record) bool { return t.Latest.At.Sub(r.At) > recordsFor })
+		for len(t.Records) > 1 && t.Latest.At.Sub(t.Records[1].At) > recordsFor { // the first is what the next is compared with
+			t.Records = t.Records[1:]
+		}
 	}
 	return t
 }
@@ -127,20 +129,21 @@ func (r Record) problems() []string {
 	})
 }
 
+// standing leaves out a restart, which is over and said for as long as the server runs.
+func standing(problems []string) []string {
+	return slices.DeleteFunc(slices.Clone(problems), func(code string) bool { return code == "worker_restarted" })
+}
+
 // Suspicious: some node's last word is of something wrong at one of the servers, which holds
 // only while it is said again.
 func (h Health) Suspicious(servers []NodeID) bool {
-	for _, t := range h.Telemetry {
+	for id, t := range h.Telemetry {
 		if t.Latest == nil {
 			continue
 		}
-		if len(t.Latest.problems()) > 0 {
+		if slices.Contains(servers, id) && len(standing(t.Latest.problems())) > 0 ||
+			slices.ContainsFunc(servers, func(id NodeID) bool { return t.Latest.Links[id].State == LinkDown }) {
 			return true
-		}
-		for _, id := range servers {
-			if t.Latest.Links[id].State == LinkDown {
-				return true
-			}
 		}
 	}
 	return false
@@ -227,6 +230,14 @@ func (n News) mine(id NodeID) LinkRecord {
 	return l
 }
 
+// Ails is the problem that makes a server wrong, a code, or empty.
+func (n News) Ails(id NodeID) string {
+	if all := standing(n.Problems[id]); len(all) > 0 && n.serves(id) {
+		return all[0]
+	}
+	return ""
+}
+
 // toldOf is the word of the others that tell on a node: down by one, there by one.
 func (n News) toldOf(id NodeID) (down, there bool) {
 	for by, t := range n.fresh {
@@ -240,7 +251,7 @@ func (n News) toldOf(id NodeID) (down, there bool) {
 // Off: the others say that a member's machine has no link, since when the last one ended.
 func (n News) Off(id NodeID) (since time.Time, off bool) {
 	_, heard := n.fresh[id]
-	if down, there := n.toldOf(id); heard || there || !down || n.serves(id) {
+	if down, there := n.toldOf(id); heard || there || !down || n.serves(id) || n.mine(id).there() {
 		return since, false
 	}
 	for by, t := range n.fresh {
@@ -304,8 +315,11 @@ func (n News) Happenings(id NodeID) []Happening {
 		if t.Ahead == nil || by != id && (len(n.fresh[id].Records) > 0 || n.net.Link(Between(by, id)) == nil) {
 			continue
 		}
-		for i := 1; i < len(t.Records); i++ {
-			before, now := t.Records[i-1], t.Records[i]
+		for i, now := range t.Records {
+			var before Record // the server forgets it, but a link that is down says since when
+			if i > 0 {
+				before = t.Records[i-1]
+			}
 			for other, l := range now.Links {
 				was := before.Links[other]
 				if by != id && other != id || n.net.Node(other) == nil || (was.State == LinkDown) == (l.State == LinkDown) {
@@ -315,6 +329,9 @@ func (n News) Happenings(id NodeID) []Happening {
 				if h.At.IsZero() {
 					h.At = t.here(now.At)
 				}
+				if i == 0 && t.Heard.Sub(h.At) > recordsFor {
+					continue
+				}
 				if by != id {
 					h.Link = by
 				}
@@ -323,7 +340,7 @@ func (n News) Happenings(id NodeID) []Happening {
 				}
 				all = append(all, h)
 			}
-			if by != id {
+			if by != id || i == 0 {
 				continue
 			}
 			for _, code := range now.problems() {

@@ -192,6 +192,10 @@ func TestAPhoneThatIsOff(t *testing.T) {
 					t.Errorf("%s: off %v since %v, want %v since %v", id, off, since, c.off, c.since)
 				}
 			}
+			h.Telemetry["laptop"] = told(noon, record(noon, LinkUp, "phone"))
+			if _, off := NewNews(net, h, noon).Off("phone"); off {
+				t.Error("off, and this computer has a link with it")
+			}
 			h.Telemetry["home"] = told(noon, record(noon, LinkUp, "one", "two"))
 			for _, id := range []NodeID{"home", "one"} { // it is heard, and a server
 				if _, off := NewNews(net, h, noon).Off(id); off {
@@ -231,6 +235,55 @@ func TestAClockThatIsAnHourOff(t *testing.T) {
 	}
 }
 
+func TestTheFirstThingAfterAQuietTime(t *testing.T) {
+	cut := noon.Add(-2 * time.Minute)
+	quiet := record(noon.Add(-2*time.Hour), LinkUp, "two", "far")
+	first := with(quiet, LinkDown, cut, "two")
+	first.At, first.Problems = cut, []string{"apply_failed"}
+	now := with(first, LinkDown, cut, "two")
+	now.At = noon
+	link := Happening{At: cut, Link: "two", State: LinkDown}
+	for name, c := range map[string]struct {
+		records []Record
+		want    []Happening
+	}{
+		"the app was open":                 {records: []Record{quiet, first}, want: []Happening{{At: cut, Code: "apply_failed"}, link}},
+		"the server forgot the one before": {records: []Record{first}, want: []Happening{link}},
+		"it is long since":                 {records: []Record{with(quiet, LinkDown, noon.Add(-3*time.Hour), "two")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := well()
+			h.Telemetry["one"] = Telemetry{}.With(c.records, &now, noon)
+			if got := NewNews(telling(), h, noon).Happenings("one"); !reflect.DeepEqual(got, c.want) {
+				t.Errorf("%+v, want %+v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestWhatHasTheServersAskedAgainAndAgain(t *testing.T) {
+	servers := []NodeID{"one", "two", "far", "lone"}
+	for name, c := range map[string]struct {
+		change func(h Health)
+		want   bool
+	}{
+		"nothing":                     {change: func(Health) {}},
+		"a server's problem":          {change: func(h Health) { h.Telemetry["one"].Latest.Problems = []string{"worker_restarted", "apply_failed"} }, want: true},
+		"a restart that is over":      {change: func(h Health) { h.Telemetry["one"].Latest.Problems = []string{"worker_restarted"} }},
+		"this computer's own problem": {change: func(h Health) { h.Telemetry["laptop"].Latest.Problems = []string{"default_not_usable"} }},
+		"a phone that is off":         {change: func(h Health) { h.Telemetry["one"].Latest.Links["phone"] = LinkRecord{State: LinkDown} }},
+		"a cut link":                  {change: func(h Health) { h.Telemetry["one"].Latest.Links["two"] = LinkRecord{State: LinkDown} }, want: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := well()
+			c.change(h)
+			if got := h.Suspicious(servers); got != c.want {
+				t.Errorf("%v", got)
+			}
+		})
+	}
+}
+
 func TestAnswersAddUp(t *testing.T) {
 	at := func(s int) time.Time { return noon.Add(time.Duration(s) * time.Second) }
 	carries := func(r Record, bytes uint64) *Record {
@@ -249,17 +302,17 @@ func TestAnswersAddUp(t *testing.T) {
 		t.Fatalf("%+v", a)
 	}
 	a = a.With([]Record{first, second}, up(10, 11_000_000), at(10)) // asked anew
-	if len(a.Records) != 1 || speed(a) != 8 {
+	if len(a.Records) != 2 || speed(a) != 8 {
 		t.Errorf("%d records, %v Mbit/s", len(a.Records), speed(a))
 	}
 	locked := a.With(nil, nil, at(20)).Locked()
-	if !locked.Unreadable || locked.Latest != nil || len(locked.Records) != 1 {
+	if !locked.Unreadable || locked.Latest != nil || len(locked.Records) != 2 {
 		t.Errorf("no key: %+v", locked)
 	}
 	if again := locked.With(nil, nil, at(25)); !again.Unreadable {
 		t.Error("an answer without a record made it readable")
 	}
-	if a = locked.With(nil, up(30, 12_000_000), at(30)); a.Unreadable || len(a.Records) != 1 || speed(a) != 0 {
+	if a = locked.With(nil, up(30, 12_000_000), at(30)); a.Unreadable || len(a.Records) != 2 || speed(a) != 0 {
 		t.Errorf("a key again: %+v", a)
 	}
 	if a = a.With(nil, up(40, 5), at(40)); speed(a) != 0 {

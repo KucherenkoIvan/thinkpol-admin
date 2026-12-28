@@ -336,8 +336,11 @@ func (n Node) tells() bool { return n.Ingress || n.Relay || n.Egress }
 // stays out of reach.
 func (s *Spec) withPathsToTelemetry() *Spec {
 	computer := s.node(s.computer)
+	if computer < 0 {
+		return s
+	}
 	before, err := s.routes()
-	if computer < 0 || err != nil {
+	if err != nil {
 		return s
 	}
 	out := s

@@ -855,6 +855,13 @@ func TestOnlyAServerIsWrongOnTheCanvas(t *testing.T) {
 	if of["relay"].Wrong == "" || len(v.Alarms) != 1 || of["nas"].Wrong != "" || len(of["nas"].Health.Problems) != 1 {
 		t.Errorf("relay %+v, nas %+v, %+v", of["relay"], of["nas"], v.Alarms)
 	}
+	h.Telemetry["relay"] = told(nil, "worker_restarted")
+	if v = edit.NewView(m, h, now); len(v.Alarms) != 0 {
+		t.Errorf("a restart that is over: %+v", v.Alarms)
+	}
+	own := Between("laptop", "nas")
+	m.Maps[0].Network.Links = append(m.Maps[0].Network.Links, Link{Pair: own})
+	h.Links = map[Pair]LinkHealth{own: {}}
 	h.Telemetry = map[NodeID]Telemetry{"relay": told(map[NodeID]LinkRecord{"nas": {State: LinkDown, Since: now.Add(-time.Minute)}})}
 	v = edit.NewView(m, h, now)
 	for _, n := range v.Nodes {

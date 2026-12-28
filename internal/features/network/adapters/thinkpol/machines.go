@@ -202,7 +202,7 @@ func (m *Machines) follow(ctx context.Context) error {
 		}
 		maps.DeleteFunc(m.servers, func(id string, _ *localapiv1.WatchServersResponse) bool { return !slices.Contains(servers, id) })
 		// After a sleep it takes the nodes a while to answer again.
-		if slept := wall().Sub(m.came) > 5*statusEvery; !closely {
+		if slept := wall().Sub(m.came).Abs() > 5*statusEvery; !closely {
 			m.asked = time.Time{}
 		} else if !asked.now || slept || now.tun != asked.tun {
 			m.asked = wall()
@@ -443,14 +443,8 @@ func (m *Machines) links(all map[domain.Pair]domain.LinkHealth) {
 	for _, n := range m.status.GetDataPlane().GetNeighbors() {
 		pair := domain.Between(m.self, domain.NodeID(n.GetNodeId()))
 		l := domain.LinkHealth{Up: n.GetUp() || n.GetSuspended(), Traffic: m.rates[n.GetNodeId()]}
-		was, known := m.health.Links[pair]
-		switch {
-		case n.GetUp():
-			l.Since = n.GetUpSince().AsTime()
-		case known && was.Up:
-			l.Since = now
-		case known:
-			l.Since = was.Since
+		if since := cmp.Or(n.GetUpSince(), n.GetDownSince()); since != nil {
+			l.Since = since.AsTime()
 		}
 		for _, t := range n.GetLinks() {
 			if t.GetActive() {
