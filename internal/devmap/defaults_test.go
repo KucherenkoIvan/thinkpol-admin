@@ -113,7 +113,7 @@ func TestSetOptionRefusesWhatNoNodeTakes(t *testing.T) {
 		{"kill_switch", "maybe"}, {"split_tunnel", "all"}, {"dns.upstream", "resolver.example.net"}, {"dns.upstream", ","},
 		{"link_redial_interval_ms", "-1"}, {"link_redial_interval_ms", "3600001"}, {"link_redial_interval_ms", "null"}, {"tunnel", "~"},
 		{"transports.udp.wakeup_limit_seconds", "31"}, {"transports.udp.wakeup_limit_seconds", "5 # five"}, {"transports.udp.idle_check", "30s"}, {"transports.udp.idle_check", "1m-30s"},
-		{"kill_switch", "${ADDR}"}, {"split_tunnel", "off\nnodes: []"}, {"dns.upstream", `"], x: ["`},
+		{"dns.upstream", "${ADDR}"}, {"split_tunnel", "off\nnodes: []"}, {"dns.upstream", `"], x: ["`},
 	} {
 		out, err := s.SetOption("phone", o.key, o.value)
 		if o.key == "tunnel" {
