@@ -310,7 +310,9 @@ func (n *Network) copyNode(from Network, id NodeID) {
 		n.Default = id
 	}
 	for _, site := range from.SitesThrough(id) {
-		n.setRule(Rule{site, id})
+		if n.rule(site) == nil { // or it was given another way meanwhile
+			n.setRule(Rule{site, id})
+		}
 	}
 }
 

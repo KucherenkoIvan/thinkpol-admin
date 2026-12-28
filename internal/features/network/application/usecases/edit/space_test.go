@@ -522,6 +522,9 @@ func TestWhereTrafficLeaves(t *testing.T) {
 
 func TestWhatWasTakenOutComesBackWhole(t *testing.T) {
 	s := small()
+	do(t, s, Do(Remove("relay")), Do(AddSite("", "example.com")), func(s *Space) error { return s.TakeBack("node:relay") })
+	wantLines(t, s, "· example.com direct") // but for what was changed since
+	do(t, s, (*Space).TakeAllBack)
 	do(t, s, Do(Remove("relay")), func(s *Space) error { return s.TakeBack("node:relay") })
 	wantLines(t, s)
 	do(t, s, Do(Unlink(Between("nas", "relay"))), func(s *Space) error { return s.Pull(Physical, "nas", "relay") })

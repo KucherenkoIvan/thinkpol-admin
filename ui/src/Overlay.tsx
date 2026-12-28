@@ -21,7 +21,7 @@ export function Overlay({ view, places, selected }: { view: View; places: Places
 
   const bands = []
   const doors: ReactNode[] = []
-  let free = -Infinity // where the last door ends
+  let free = top // where the last door ends
   // addDoor puts it as near to at as there is room.
   const addDoor = (key: string, look: string, at: number, lines: string[], press: () => void) => {
     const height = 12 + 17 * lines.length

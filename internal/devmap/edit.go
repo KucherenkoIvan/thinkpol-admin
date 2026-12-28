@@ -604,9 +604,10 @@ func (s *Spec) Before(i int) (rules []string) {
 
 // SetSite sends a site through a server for every device whose tunnel is on, or
 // with an empty one directly. The site is one of SiteOf. The first rule that matches
-// wins: it goes in front of those that cover it, and behind those for a name under it.
+// wins: it goes in front of those that cover it, and behind those for a name under it. It
+// is refused if that is behind a rule for the site's name alone.
 func (s *Spec) SetSite(site, server string) (*Spec, error) {
-	at, to, covered, hidden := -1, 0, false, false
+	at, to, covered, hidden, named, late := -1, 0, false, false, false, false
 	for i, r := range s.Rules {
 		if SiteOf(r) == site {
 			if at = i; !covered || !IsSite(r) {
@@ -616,15 +617,17 @@ func (s *Spec) SetSite(site, server string) (*Spec, error) {
 		}
 		covers, under := meets(r, site)
 		if !hidden && (under || IsSite(r) && !covers && !covered) {
-			to, covered = i+1, false
+			to, covered, late = i+1, false, named
 		}
 		covered = covered || covers
 		hidden = hidden || covers && r.Match.Kind == netmap.MatchDomainSuffix
+		named = named || covers && r.Match.Kind == netmap.MatchDomain
 	}
 	match := "domain-suffix:" + site
 	if at >= 0 {
 		match = s.Rules[at].Match.String()
-	} else if strings.Contains(site, ":") {
+	}
+	if late || at < 0 && strings.Contains(site, ":") {
 		return nil, fmt.Errorf("add %s in %s: its place among the rules counts", site, s.File)
 	}
 	out, err := s.edit(func(t *specText) {

@@ -110,6 +110,10 @@ func TestWhereANewSiteGoes(t *testing.T) {
 	if _, err := editFixture(t).SetSite("cidr:203.0.113.0/24", "server-3"); err == nil {
 		t.Error("a rule of another kind was put somewhere")
 	}
+	names := strings.Replace(editSpec, "rules:\n", "rules:\n  - domain:shop.example -> chain:nl\n  - domain:www.shop.example -> chain:nl\n", 1)
+	if s, err := newFixture(t, "spec.yaml", []byte(names), map[string]string{"ADDR": "192.0.2.10"}).spec.SetSite("shop.example", ""); err == nil {
+		t.Errorf("no connection to the site meets its rule:\n%s", s.Source)
+	}
 }
 
 // What the admin sets is what a connection to the site meets first in the built map, and
