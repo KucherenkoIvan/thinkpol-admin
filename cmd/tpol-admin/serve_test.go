@@ -662,7 +662,8 @@ func TestADeviceJoinsOnTheCanvas(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, p := range s.Places {
-			if !p.Declined {
+			approved := slices.ContainsFunc(s.Peers, func(o netmap.Peer) bool { return o.ID == p.Node })
+			if !p.Declined && !approved {
 				n++
 			}
 		}

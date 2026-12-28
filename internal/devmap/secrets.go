@@ -123,18 +123,12 @@ func (s *Secrets) replace(now time.Time) {
 	s.made = now.Truncate(time.Second)
 }
 
-// previousRuns is when the last of the previous secrets ends, approved machines'
-// links' among them, zero if none works any more.
+// previousRuns is when the previous secrets end, zero if none works any more.
 func (s *Secrets) previousRuns() time.Time {
 	var last time.Time
 	for _, v := range s.kept {
 		if v.Previous != nil && s.previousUntil().After(s.now) {
 			last = s.previousUntil()
-		}
-	}
-	for _, pl := range s.places {
-		if pl.Decision == Approved && pl.Until.After(s.now) && pl.Until.After(last) {
-			last = pl.Until
 		}
 	}
 	return last
@@ -253,7 +247,6 @@ func nextSecrets(path string, k Keys, o BuildOptions, hasMap bool) (secrets *Sec
 	case o.Rotate && !o.Force && !secrets.previousRuns().IsZero():
 		return nil, b, fmt.Errorf("earlier secrets still work until %s, for nodes without a newer map: rotate after that, or with -force, which cuts those nodes off; to only make the map again, use tpol-admin map build",
 			Date(secrets.previousRuns()))
-	// An approved machine that hasn't connected yet has only its link's secret.
 	case o.Rotate || !o.Now.Before(secrets.made.Add(secretLife)) && secrets.previousRuns().IsZero():
 		secrets.replace(o.Now)
 		b.PreviousUntil = secrets.previousUntil()

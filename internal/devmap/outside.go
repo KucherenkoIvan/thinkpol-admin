@@ -169,12 +169,13 @@ func checkNostr(name string) error {
 }
 
 // addOutside is for the nodes that may have to find each other: those with a p2p
-// link.
+// link or place.
 func (p *planner) addOutside() {
 	p2p := func(transport string) bool { return transport == linksettings.P2P }
 	for i := range p.sections {
 		sec := &p.sections[i]
 		if slices.ContainsFunc(sec.Inbound, func(in netmap.InboundLink) bool { return p2p(in.Transport) }) ||
+			slices.ContainsFunc(sec.Places, func(pl netmap.Place) bool { return p2p(pl.Transport) }) ||
 			slices.ContainsFunc(sec.Links, func(l netmap.Link) bool {
 				return slices.ContainsFunc(l.Endpoints, func(e netmap.Endpoint) bool { return p2p(e.Transport) })
 			}) {

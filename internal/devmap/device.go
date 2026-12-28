@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/KucherenkoIvan/thinkpol-vpn/keyfile"
+	"github.com/KucherenkoIvan/thinkpol-vpn/linksettings"
 	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
 )
 
@@ -38,6 +39,10 @@ func (s *Spec) AddDevice(d Device) (_ *Spec, unreachable []string, err error) {
 		return nil, nil, keyfile.CheckName(d.Name)
 	}
 	node := []string{"name: " + d.Name}
+	p2p := len(s.Nodes[server].Endpoints) == 0
+	if p2p && s.SwitchDefaults["ingress"] {
+		node = append(node, "ingress: false") // so that it dials
+	}
 	var paths []string
 	addPaths := func(to int) bool {
 		ways := s.ways(server, to)
@@ -76,6 +81,9 @@ func (s *Spec) AddDevice(d Device) (_ *Spec, unreachable []string, err error) {
 		t.insert(len(s.Nodes), node, "nodes")
 		for i, path := range paths {
 			t.insert(s.lines()+i, []string{path}, "paths")
+		}
+		if p2p {
+			t.insert(len(s.Orders), []string{"between: [" + d.Name + ", " + d.Server + "]", "transports: [" + linksettings.P2P + "]"}, "links")
 		}
 	})
 	if err != nil {

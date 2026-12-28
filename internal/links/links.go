@@ -85,8 +85,7 @@ const (
 // Link is one with what is known of its machine.
 type Link struct {
 	Name, Server string
-	// Until is the link's end; once approved, that of its secret, the only one a
-	// machine that hasn't connected yet has.
+	// Until is the link's end; once approved, by when its machine has to come in.
 	Until time.Time
 	State State
 	// Request and Code are set when Asked.

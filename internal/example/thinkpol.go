@@ -301,7 +301,7 @@ func (t *Thinkpol) WatchServers(req *localapiv1.WatchServersRequest, stream loca
 		changed := t.changed
 		var answers []*localapiv1.WatchServersResponse
 		for _, id := range req.GetServers() {
-			if !slices.ContainsFunc(t.own.Peers, func(p netmap.Peer) bool { return p.ID.String() == id }) {
+			if id != t.own.Node.ID.String() && !slices.ContainsFunc(t.own.Peers, func(p netmap.Peer) bool { return p.ID.String() == id }) {
 				t.mu.Unlock()
 				return &refusal{code: "unknown_node"}
 			}
