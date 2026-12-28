@@ -81,6 +81,8 @@
 //     in spec order. The networks are the spec's, else the space's own: a
 //     /24 that follows from its id ([IPv4Network]), and the random ULA /48
 //     `tpol-admin space keygen` stored in space.key.
+//   - Defaults: a node's own, and the space's for the rest that it can use
+//     ([Spec.NodeDefaults]). Its section doesn't say which is which.
 //   - Listeners: without listen, one per transport, port and address family
 //     of the node's endpoints, bound to every address of the family
 //     (0.0.0.0 or ::), with the endpoint's settings.
