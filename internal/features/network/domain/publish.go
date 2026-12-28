@@ -122,12 +122,8 @@ func (s *Space) CheckPublish(h Health, now time.Time, anyway bool) error {
 	case s.state.Draft.Node(h.Self) == nil:
 		return Refuse("this computer would leave the space")
 	}
-	for _, l := range s.state.Draft.Links {
-		first, second := s.state.Draft.Ends(l.Pair)
-		device, server := s.state.Draft.Node(first), s.state.Draft.Node(second)
-		if device.Invite != nil && !device.Invite.Over && s.state.Draft.LetsIn(server) != nil {
-			return Refuse(device.Name + " is still to join at " + server.Name)
-		}
+	if err := s.state.Draft.checkWaiting(); err != nil {
+		return err
 	}
 	if h.Joins {
 		if err := s.state.checkFirst(h.Self); err != nil {
@@ -143,6 +139,18 @@ func (s *Space) CheckPublish(h Health, now time.Time, anyway bool) error {
 	}
 	if len(names) > 0 && !anyway {
 		return Refuse("it would cut off " + strings.Join(names, ", "))
+	}
+	return nil
+}
+
+// checkWaiting refuses a map that ends an open join link silently.
+func (n Network) checkWaiting() error {
+	for _, l := range n.Links {
+		first, second := n.Ends(l.Pair)
+		device, server := n.Node(first), n.Node(second)
+		if device.Invite != nil && !device.Invite.Over && n.LetsIn(server) != nil {
+			return Refuse(device.Name + " is still to join at " + server.Name)
+		}
 	}
 	return nil
 }
