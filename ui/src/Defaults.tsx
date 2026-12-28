@@ -73,7 +73,7 @@ function Default({ of: { key, value, own, changed, unlike }, node }: { of: Defau
           <Field className={cx('mono', changed && 'changed')} aria-label={label} value={own ? value : ''} placeholder={inherited} save={set} />
         )}
       </div>
-      {unlike.length > 0 && <div className="row mono trouble below">{unlike.join(', ')}</div>}
+      {unlike.length > 0 && <div className="mono trouble below">{unlike.map((one) => one.replaceAll(' ', '\u00a0')).join(', ')}</div>}
     </>
   )
 }

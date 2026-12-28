@@ -81,7 +81,7 @@ func (h *Handlers) do(ctx context.Context, r ActionRequest) (added domain.NodeID
 	case "decline":
 		return "", h.act.Decline(ctx, node)
 	}
-	action, known := r.action(&added, h.setups.CanRun)
+	action, known := r.action(&added, h.machines.CanRun)
 	if !known {
 		return "", httpapi.BadRequest("unknown_action", nil)
 	}

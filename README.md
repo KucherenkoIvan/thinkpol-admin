@@ -21,7 +21,7 @@ An empty folder gets a new space; a space made with the commands below opens as 
 
 1. Name it.
 2. Save or print its **recovery key**: it is what replaces the signing key if that is lost or stolen. It is shown until you say OK, is in no file of the folder, and is a new one if the app is closed before that. Keep it on another computer or on paper; a browser puts a saved one into its downloads.
-3. **This computer** makes it a node: its thinkpol makes the keys, and only the public ones leave it. LAN and Tunnel are the switches a machine that joins by a link has. A computer that is in a space already is refused.
+3. **This computer** makes it a node: its thinkpol makes the keys, and only the public ones leave it. LAN and Tunnel are the switches a machine that joins by a link has, and are as **Defaults** has them for new nodes. A computer that is in a space already is refused.
 4. **Node** sets up a machine of yours, and a line links this computer to it.
 5. **Publish** brings the first map to the machines over SSH, and to this computer last. Cut off half way, it says "Not sent", and Send goes on.
 
@@ -32,6 +32,7 @@ The app may be closed in any step, and opens where it was. A folder that has onl
 - **Network** shows what is connected to what, **Overlay** where traffic goes. Pull a line from a card's square to another card: in Network it links a node to a server, in Overlay it sends a device's traffic out through a server or lets two devices talk. A server is a node that runs closed off, a device is any other.
 - Press a card or a link for its settings and its health. Health is what the thinkpol on this computer knows: its own links, and which map it and the servers it reaches run. Right-click a card to rename or remove it.
 - **Node** sets a machine up over SSH: a Linux with systemd and a public address, x86-64 or arm64, that your own `ssh` reaches as root, or with a `sudo` that asks for no password. Say what it is to do and press Set up; Publish brings it its first map. Cut off half way, it goes on where it was, and Set up repairs a node the same way. Its keys are made there and stay there; none of yours goes to it.
+- **Defaults** has the space's value for each option: a node follows it until it gets its own, under Defaults in its window, and × there goes back to the space's. What its member chose, or its `config.json` says, goes ahead of both. The switches there are for new nodes: they are on beforehand for one that you add, and change none that is there.
 - A new device joins by a join link: send it, compare the join code, press Approve. That puts out a map with only this device added.
 - Everything else waits as a list of changes under **Publish**, with who has to reconnect and who would be cut off. Each line can be taken back. Publish builds the next map and gives it to thinkpol. An earlier map can be restored from the list of maps.
 - Undo and Redo work until a map is published or a join link is made. They survive a restart.

@@ -746,8 +746,9 @@ main {
   color: var(--new);
 }
 
-.row select.inherited {
-  color: var(--ink-quiet);
+.row select.inherited,
+.defaults ::placeholder {
+  color: var(--ink-off);
 }
 
 .defaults {
@@ -757,6 +758,10 @@ main {
 
 .defaults .field {
   width: 112px;
+}
+
+.defaults .below {
+  margin-right: 0;
 }
 
 .row .field.port {

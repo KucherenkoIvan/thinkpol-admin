@@ -114,6 +114,10 @@ func (c comparison) words(change domain.Change) (sign string, texts []string) {
 	return "·", []string{"spec.yaml", "other settings"}
 }
 
+// optionName makes a key what the page calls the option.
+var optionName = strings.NewReplacer("dns.upstream", "DNS", "allow_", "", "link_redial_interval_ms", "redial, ms",
+	"transports.", "", ".wakeup_limit_seconds", " wake-up, s", "_", " ", ".", " ")
+
 // option names the nodes that a default of the space reaches, by what the draft has.
 func (c comparison) option(id domain.NodeID, d domain.ChangedDefault) (sign string, texts []string) {
 	switch {
@@ -124,7 +128,7 @@ func (c comparison) option(id domain.NodeID, d domain.ChangedDefault) (sign stri
 	default:
 		sign = "·"
 	}
-	name := strings.NewReplacer("transports.", "", "_", " ", ".", " ").Replace(d.Key)
+	name := optionName.Replace(d.Key)
 	value := cmp.Or(d.Now, d.Was)
 	if id != "" {
 		return sign, []string{c.name(id), name, value}

@@ -248,9 +248,6 @@ func (c *Commands) Switch(ctx context.Context, id domain.NodeID, name domain.Swi
 	return nil
 }
 
-// CanRun refuses switches that a machine reached over SSH can't have together.
-func (c *Commands) CanRun(switches domain.Switches) error { return canRun(c.files, switches) }
-
 func canRun(files ports.SpaceFiles, switches domain.Switches) error {
 	if switches.Tunnel {
 		// Its answers to the admin's ssh would go through the space too.

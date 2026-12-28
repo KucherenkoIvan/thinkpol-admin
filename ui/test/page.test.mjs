@@ -381,6 +381,49 @@ describe('the page', { concurrency: 3 }, () => {
     await o.gone(o.panel)
   })
 
+  scenario('a default for all, one node with its own, back again, and the switches of a new node', async (o) => {
+    const { page } = o
+    const pick = (where, label, to) => where.getByRole('combobox', { name: label }).selectOption(to)
+    const type = async (where, label, text) => {
+      await where.getByRole('textbox', { name: label }).fill(text)
+      await page.keyboard.press('Enter')
+    }
+    await o.button('Defaults').click()
+    await pick(o.panel, 'Kill switch', 'on')
+    await type(o.panel, 'udp idle check', '1m')
+    await page.getByRole('alert').waitFor()
+    await type(o.panel, 'udp idle check', '30s-1m')
+    await pick(o.panel, 'Egress', 'on')
+    await o.changes(3)
+
+    await o.open('nas')
+    const nas = o.window('nas')
+    await nas.getByRole('tab', { name: 'Defaults' }).click()
+    await pick(nas, 'Kill switch', 'off')
+    await type(nas, 'udp wake-up, s', '5')
+    await nas.getByText('relay built in').waitFor()
+    await o.changes(5)
+    await nas.getByRole('button', { name: 'Drop Kill switch' }).click()
+    await o.changes(4)
+    await type(nas, 'udp wake-up, s', '')
+    await o.changes(3)
+    await o.gone(nas.getByRole('button', { name: /^Drop/ }))
+    assert.equal(await nas.getByRole('combobox', { name: 'Kill switch' }).locator('option:checked').textContent(), 'on')
+    assert.equal(await nas.getByRole('textbox', { name: 'udp idle check' }).getAttribute('placeholder'), '30s-1m')
+
+    const window = await o.addNode('root@rented')
+    await window.getByRole('switch', { name: 'Egress', checked: true }).waitFor()
+    await o.button('Cancel').click()
+    await o.list()
+    await o.panel.getByText('laptop, desktop, nas', { exact: false }).first().waitFor()
+    await o.publish()
+    await o.map(2)
+    await o.changes(0)
+    await o.button('Defaults').click()
+    await o.panel.getByRole('button', { name: 'Drop Kill switch' }).click()
+    await o.changes(1)
+  })
+
   scenario('trouble: the alarm leads to it, and nothing is known when thinkpol is off', async (o) => {
     const { page } = o
     o.say('down relay')

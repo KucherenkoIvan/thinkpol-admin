@@ -159,7 +159,8 @@ func TestTheDefaultsOfANewSpace(t *testing.T) {
 	if got := b.space().Machines[bare].Picked; got != (domain.Switches{Relay: true, Egress: true}) {
 		t.Errorf("a changed default left a machine with %+v", got)
 	}
-	if got := b.space().Machines[b.bare()].Picked; got != (domain.Switches{LAN: true}) {
+	next := b.bare()
+	if got := b.space().Machines[next].Picked; got != (domain.Switches{LAN: true}) {
 		t.Errorf("the next machine has %+v", got)
 	}
 	set("tunnel", "")
@@ -172,6 +173,9 @@ func TestTheDefaultsOfANewSpace(t *testing.T) {
 		t.Errorf("all taken back:\n%s", s.Text)
 	}
 
+	for _, n := range b.space().Draft.Nodes {
+		b.ok(b.edits.Act(t.Context(), domain.Do(domain.Remove(n.ID))))
+	}
 	b.drawn()
 	for _, c := range domain.Changes(domain.Network{}, b.space().Draft) {
 		if c.What == domain.DefaultChange {

@@ -192,7 +192,7 @@ func (a *admin) stage(want setup.Stage) setup.MachineView {
 func (a *admin) bare() domain.NodeID {
 	a.t.Helper()
 	var id domain.NodeID
-	a.ok(a.edits.Act(a.t.Context(), edit.AddMachine(nil, &id, a.setups.CanRun)))
+	a.ok(a.edits.Act(a.t.Context(), edit.AddMachine(nil, &id, a.views.CanRun)))
 	return id
 }
 
