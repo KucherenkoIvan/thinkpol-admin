@@ -287,10 +287,15 @@ func (p *Published) Write() (version uint64, env []byte, err error) {
 func (p *planner) addPlaces() error {
 	for _, pl := range p.secrets.places {
 		i := slices.IndexFunc(p.ids, func(id netmap.NodeID) bool { return id.String() == pl.Server })
-		// A server that left the spec, or lets no node in any more, ends its links, and a
-		// machine that left it its own.
-		gone := pl.Decision == Approved && !slices.ContainsFunc(p.ids, func(id netmap.NodeID) bool { return id.String() == pl.Node })
-		if gone || !pl.Until.After(p.secrets.now) || i < 0 || !p.s.Nodes[i].Ingress {
+		// A server that left the spec, or lets no node in any more, ends its links.
+		if !pl.Until.After(p.secrets.now) || i < 0 || !p.s.Nodes[i].Ingress {
+			continue
+		}
+		// So does an approved machine that connects elsewhere now, or is gone: to the
+		// server its place would be one that nobody has asked at.
+		if pl.Decision == Approved && !slices.ContainsFunc(p.sections[i].Inbound, func(in netmap.InboundLink) bool {
+			return in.Peer.String() == pl.Node && in.Transport == pl.Transport
+		}) {
 			continue
 		}
 		node, err := netmap.ParseNodeID(pl.Node)

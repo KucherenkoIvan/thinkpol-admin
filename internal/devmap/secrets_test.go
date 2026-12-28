@@ -515,14 +515,19 @@ func TestAnApprovedMachinesPlaceStays(t *testing.T) {
 	}
 	stays(true)
 	with := b.f.spec
-	var err error
-	if b.f.spec, err = with.Remove("c"); err != nil {
-		t.Fatal(err)
+	for _, without := range []func() (*Spec, error){
+		func() (*Spec, error) { return with.Remove("c") },
+		func() (*Spec, error) { return with.Unlink("c", "s") },
+	} {
+		var err error
+		if b.f.spec, err = without(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.at(now.Add(6*day), false, true); err != nil {
+			t.Fatal(err)
+		}
+		stays(false) // or the link would open a place for anybody again
 	}
-	if _, err := b.at(now.Add(6*day), false, false); err != nil {
-		t.Fatal(err)
-	}
-	stays(false) // or the link would open a place for anybody again
 	b.f.spec = with
 	if _, err := b.at(now.Add(8*day), false, false); err != nil {
 		t.Fatal(err)
