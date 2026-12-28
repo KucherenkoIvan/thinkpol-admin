@@ -738,6 +738,7 @@ main {
   border-radius: 8px;
   background: var(--card);
   box-shadow: 0 0 0 1px var(--edge);
+  line-height: 17px; /* Overlay.tsx counts with it */
   pointer-events: all;
   text-align: left;
   transform: translateY(-50%);
@@ -953,6 +954,8 @@ select.field:hover {
   position: absolute;
   z-index: 20;
   width: 284px;
+  max-height: 100%; /* its buttons are reached in a low browser window too */
+  overflow: auto;
   border-radius: var(--radius-window);
   background: var(--face);
   box-shadow: var(--shade);
@@ -961,9 +964,13 @@ select.field:hover {
 .window > header {
   display: flex;
   align-items: center;
+  position: sticky;
+  z-index: 1;
+  top: 0;
   gap: 8px;
   height: 42px;
   padding: 0 12px 0 16px;
+  background: var(--face);
 }
 
 .window > header .small {
@@ -1282,6 +1289,7 @@ button.row:focus-visible {
   }
 
   .window:has(.key) {
+    max-height: none;
     box-shadow: none;
   }
 }
@@ -1293,6 +1301,7 @@ button.row:focus-visible {
   right: 10px;
   z-index: 31;
   width: 360px;
+  max-height: calc(100% - 20px);
 }
 
 .list {
