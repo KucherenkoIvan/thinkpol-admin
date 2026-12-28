@@ -189,7 +189,11 @@ func resolverAddress(s string) netip.AddrPort {
 // space's for the rest that it can use. The two ends of a link need the same timings, and a
 // node has no use for those of a transport that none of its links in the map has.
 func (s *Spec) NodeDefaults() []netmap.Defaults {
-	all, transports := make([]netmap.Defaults, len(s.Nodes)), s.withNeededPaths().linkTransports()
+	return s.nodeDefaults(s.withNeededPaths().linkTransports())
+}
+
+func (s *Spec) nodeDefaults(transports [][]string) []netmap.Defaults {
+	all := make([]netmap.Defaults, len(s.Nodes))
 	for i, n := range s.Nodes {
 		d, space := n.Defaults, s.Defaults
 		if n.RunsClosedOff() {
@@ -243,11 +247,9 @@ type Option struct {
 	Own bool
 }
 
-const memberOptions = 5 // the first of optionsOf: a node that runs closed off has none of them
-
 // optionsOf are all that there are, with the timings of these transports and of those that d
-// has some of.
-func optionsOf(d netmap.Defaults, transports []string) []Option {
+// has some of. A node that runs closed off has none that is a member's to choose.
+func optionsOf(d netmap.Defaults, transports []string, closedOff bool) []Option {
 	onOrOff := func(on *bool) string {
 		if on == nil {
 			return ""
@@ -268,14 +270,17 @@ func optionsOf(d netmap.Defaults, transports []string) []Option {
 			upstreams = append(upstreams, a.String())
 		}
 	}
-	all := []Option{
-		{Key: "kill_switch", Value: onOrOff(d.KillSwitch)},
-		{Key: "split_tunnel", Value: d.SplitTunnel},
-		{Key: "allow_local_network", Value: onOrOff(d.AllowLocalNetwork)},
-		{Key: "connect_on_boot", Value: onOrOff(d.ConnectOnBoot)},
-		{Key: "dns.upstream", Value: strings.Join(upstreams, ", ")},
-		{Key: "link_redial_interval_ms", Value: number(d.RedialInterval, time.Millisecond)},
+	var all []Option
+	if !closedOff {
+		all = []Option{
+			{Key: "kill_switch", Value: onOrOff(d.KillSwitch)},
+			{Key: "split_tunnel", Value: d.SplitTunnel},
+			{Key: "allow_local_network", Value: onOrOff(d.AllowLocalNetwork)},
+			{Key: "connect_on_boot", Value: onOrOff(d.ConnectOnBoot)},
+			{Key: "dns.upstream", Value: strings.Join(upstreams, ", ")},
+		}
 	}
+	all = append(all, Option{Key: "link_redial_interval_ms", Value: number(d.RedialInterval, time.Millisecond)})
 	names := slices.Concat(transports, slices.Collect(maps.Keys(d.Links)))
 	slices.Sort(names)
 	for _, name := range slices.Compact(names) {
@@ -312,7 +317,7 @@ func (s *Spec) SpaceOptions() []Option {
 		}
 		all = append(all, Option{Key: o.field, Value: value})
 	}
-	all = append(all, optionsOf(s.Defaults, slices.Concat(s.linkTransports()...))...)
+	all = append(all, optionsOf(s.Defaults, slices.Concat(s.linkTransports()...), false)...)
 	for i := range all {
 		all[i].Own = all[i].Value != ""
 	}
@@ -322,14 +327,11 @@ func (s *Spec) SpaceOptions() []Option {
 // NodeOptions are what each node can have, with the values that its section gets.
 func (s *Spec) NodeOptions() [][]Option {
 	all, transports := make([][]Option, len(s.Nodes)), s.withNeededPaths().linkTransports()
-	for i, d := range s.NodeDefaults() {
-		names := slices.Concat(transports[i], slices.Collect(maps.Keys(d.Links)))
-		all[i] = optionsOf(d, names)
-		for j, own := range optionsOf(s.Nodes[i].Defaults, names) {
+	for i, d := range s.nodeDefaults(transports) {
+		n, names := s.Nodes[i], slices.Concat(transports[i], slices.Collect(maps.Keys(d.Links)))
+		all[i] = optionsOf(d, names, n.RunsClosedOff())
+		for j, own := range optionsOf(n.Defaults, names, n.RunsClosedOff()) {
 			all[i][j].Own = own.Value != ""
-		}
-		if s.Nodes[i].RunsClosedOff() {
-			all[i] = all[i][memberOptions:]
 		}
 	}
 	return all

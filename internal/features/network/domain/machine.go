@@ -106,7 +106,7 @@ func (s *Space) AddMachine(at Position, canRun func(Switches) error) (NodeID, er
 	if err := s.put(id, at); err != nil {
 		return "", err
 	}
-	s.state.Machines[id] = Machine{Port: usualPort, Picked: s.state.Draft.SwitchDefaults(Switches{}).thatRun(canRun)}
+	s.state.Machines[id] = Machine{Port: usualPort, Picked: s.state.Draft.SwitchDefaults().thatRun(canRun)}
 	node := Node{ID: id, Bare: true, ClosedOff: true, Icon: "server", Name: s.freeName(bareName)}
 	return id, s.Edit(edit(func(n *Network) { n.Nodes = append(n.Nodes, node) }))
 }

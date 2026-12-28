@@ -71,26 +71,24 @@ func ChangedDefaults(was, now []Default) []ChangedDefault {
 	return all
 }
 
-// Followers are the nodes that get a default from the space.
+// Followers are the nodes that get a default from the space. A node can have a timing's
+// field that the space's doesn't reach: none of its links has that transport.
 func (n Network) Followers(key string) []NodeID {
 	var all []NodeID
 	for _, o := range n.Nodes {
-		if d := find(o.Defaults, func(d Default) bool { return d.Key == key }); d != nil && !d.Own {
+		if d := find(o.Defaults, func(d Default) bool { return d.Key == key }); d != nil && !d.Own && d.Value == own(n.Defaults, key) {
 			all = append(all, o.ID)
 		}
 	}
 	return all
 }
 
-// SwitchDefaults are those that a node gets as it is added. One that the space has no
-// default for is as in otherwise.
-func (n Network) SwitchDefaults(otherwise Switches) Switches {
+// SwitchDefaults are those that are on for a machine that is added.
+func (n Network) SwitchDefaults() (on Switches) {
 	for _, name := range SwitchNames {
-		if value := own(n.Defaults, string(name)); value != "" {
-			otherwise = otherwise.With(name, value == "on")
-		}
+		on = on.With(name, own(n.Defaults, string(name)) == "on")
 	}
-	return otherwise
+	return on
 }
 
 // Needs says that both ends of the link need the same value of an option.

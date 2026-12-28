@@ -6,7 +6,7 @@ import "slices"
 type Change struct {
 	What What
 	On   string // a node or a pair
-	// Default has which option of the node, or of the space, for an DefaultChange.
+	// Default has which option of the node, or of the space, for a DefaultChange.
 	Default ChangedDefault
 
 	takeBack Edit

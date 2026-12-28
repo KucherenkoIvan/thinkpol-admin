@@ -283,6 +283,12 @@ func TestWhomADefaultReaches(t *testing.T) {
 			t.Errorf("%v\n%s", err, o.text())
 		}
 	}
+
+	// nas has a timing of its own for a transport that none of its links has
+	o = newAdmin(t, strings.Replace(example.Spec, "{name: nas}", "{name: nas, defaults: {transports: {pigeon: {wakeup_limit_seconds: 7}}}}", 1)+
+		"\ndefaults: {transports: {pigeon: {wakeup_limit_seconds: 5}}}\n")
+	o.do(set("", "transports.pigeon.idle_check", "30s-1m"))
+	o.wantLines("+ pigeon idle check 30s-1m for no node")
 }
 
 // The canvas shows no transport that the builder doesn't know, and its edits leave

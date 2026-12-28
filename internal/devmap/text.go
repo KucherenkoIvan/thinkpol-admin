@@ -261,7 +261,7 @@ func (t *specText) putIn(fields []string, text string, place ...any) {
 	for _, field := range slices.Backward(fields[1:]) {
 		text = "{" + field + ": " + text + "}"
 	}
-	if all := inside(n); len(place) == 0 && len(fields) > 1 && !isFlow(n) { // as the other parts of a file
+	if all := inside(n); len(place) == 0 && !isFlow(n) { // as the other parts of a file
 		t.addLines(t.lineOf(t.end(all[len(all)-1]))+1, fields[0]+":", "  "+text[1:len(text)-1])
 		return
 	}

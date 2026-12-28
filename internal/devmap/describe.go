@@ -181,7 +181,7 @@ func (p *printer) list(indent int, name string, n int, item func(int)) {
 
 // defaults prints those there are, by their keys in config.json.
 func (p *printer) defaults(d netmap.Defaults) {
-	for _, o := range optionsOf(d, nil) {
+	for _, o := range optionsOf(d, nil, false) {
 		if o.Value != "" {
 			p.line(0, "default %s: %s", o.Key, o.Value)
 		}

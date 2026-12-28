@@ -140,15 +140,6 @@ func TestTheDefaultsOfANewSpace(t *testing.T) {
 	}
 	set("kill_switch", "on")
 	set("link_redial_interval_ms", "500")
-	device := func() domain.Switches {
-		t.Helper()
-		var id domain.NodeID
-		b.ok(b.edits.Act(t.Context(), edit.Add(nil, &id)))
-		return b.space().Draft.Node(id).Switches
-	}
-	if got := device(); got != (domain.Switches{Relay: true, Egress: true, LAN: true, Tunnel: true}) {
-		t.Errorf("a device has %+v", got)
-	}
 	// LAN and tunnel don't run beside the first two on a machine reached over SSH
 	bare := b.bare()
 	if got := b.space().Machines[bare].Picked; got != (domain.Switches{Relay: true, Egress: true}) {
@@ -163,10 +154,14 @@ func TestTheDefaultsOfANewSpace(t *testing.T) {
 	if got := b.space().Machines[next].Picked; got != (domain.Switches{LAN: true}) {
 		t.Errorf("the next machine has %+v", got)
 	}
-	set("tunnel", "")
-	if got := device(); got != (domain.Switches{LAN: true, Tunnel: true}) {
-		t.Errorf("the next device has %+v", got)
+	set("tunnel", "off")
+	// a device's switches are those that it asks for as it joins
+	var device domain.NodeID
+	b.ok(b.edits.Act(t.Context(), edit.Add(nil, &device)))
+	if got := b.space().Draft.Node(device).Switches; got != (domain.Switches{Tunnel: true}) {
+		t.Errorf("a device has %+v", got)
 	}
+	set("tunnel", "")
 	set("lan", "")
 	b.ok(b.edits.Act(t.Context(), (*domain.Space).TakeAllBack))
 	if s := b.space(); len(domain.Changes(domain.Network{}, s.Draft)) > 0 || !strings.Contains(s.Text, "kill_switch: true") {

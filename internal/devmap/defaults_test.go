@@ -52,7 +52,7 @@ func TestANodeHasItsOwnDefaultsAndTheSpacesForTheRest(t *testing.T) {
 		if written(got) != want {
 			t.Errorf("%s:\n%s", node, written(got))
 		}
-		if inMap := written(optionsOf(sections[node].Node.Defaults, nil)); inMap != strings.ReplaceAll(want, "*", "") {
+		if inMap := written(optionsOf(sections[node].Node.Defaults, nil, false)); inMap != strings.ReplaceAll(want, "*", "") {
 			t.Errorf("%s in the map:\n%s", node, inMap)
 		}
 		if member := slices.ContainsFunc(got, func(o Option) bool { return o.Key == "connect_on_boot" }); member != (node == "laptop") {
