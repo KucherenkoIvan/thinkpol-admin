@@ -36,7 +36,21 @@ type Saved struct {
 	Machines map[NodeID]Machine
 	// Computer is the node that this computer was put into the draft as, to begin the space.
 	Computer NodeID
+	// Backups is the folder for them, empty until the admin picks one.
+	Backups string
+	// Restored is only until the first map after it.
+	Restored Restored
 }
+
+// Restored is a space that was made again from a backup: the nodes don't know its
+// signing key yet, and the admin's computer is another one.
+type Restored struct {
+	Of       time.Time // when the last map in the backup was made
+	Computer NodeID    // the admin's at that time, empty if that was unknown
+}
+
+// Is says that the space was, and has made no map since.
+func (r Restored) Is() bool { return !r.Of.IsZero() }
 
 // Folder is what the space's folder says.
 type Folder struct {

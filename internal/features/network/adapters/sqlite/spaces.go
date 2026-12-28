@@ -28,6 +28,8 @@ type row struct {
 	Added        int
 	Machines     map[domain.NodeID]domain.Machine
 	Computer     domain.NodeID
+	Backups      string
+	Restored     domain.Restored
 }
 
 func (r *Spaces) Get(ctx context.Context, tx ddd.Transaction) (domain.Saved, error) {

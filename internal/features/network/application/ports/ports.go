@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"net/netip"
+	"time"
 
 	"github.com/KucherenkoIvan/go-kernel/ddd"
 
@@ -26,6 +27,22 @@ type NewSpace interface {
 	// KeepKeys keeps the other keys, once the admin has the recovery key of that space. It
 	// isn't here any more then.
 	KeepKeys(space string) error
+	// Restore makes the space of a backup there, with a signing key of its own. The recovery
+	// key is kept nowhere.
+	Restore(ctx context.Context, backup []byte, recoveryKey string) error
+}
+
+// Backups are files that only the space's recovery key opens.
+type Backups interface {
+	// SuggestBackups is a folder that may do, or empty.
+	SuggestBackups() string
+	// BackupFolder is the folder that the admin means, there and whole.
+	BackupFolder(path string) (string, error)
+	// KeepBackup sees that the folder has a backup of the last map, and says when that was
+	// made, if there is one. The computer is the admin's node, empty while that is unknown.
+	KeepBackup(ctx context.Context, folder string, computer domain.NodeID) (time.Time, error)
+	// CheckBackup opens the newest, and says when its map was made.
+	CheckBackup(folder, recoveryKey string) (time.Time, error)
 }
 
 // RecoveryKey is the file for the admin to keep away from this computer.
@@ -109,6 +126,8 @@ type SpaceFiles interface {
 	Trust() ([]byte, error)
 	// LastMap is as it was sent to the nodes.
 	LastMap() (sealed []byte, version uint64, err error)
+	// SigningKey is the public half in hex, as a map of the space has it.
+	SigningKey() (string, error)
 	// NodeOf is the id in a node's public file.
 	NodeOf(public []byte) (domain.NodeID, error)
 	// AddPublic keeps the public file of a node under its name.

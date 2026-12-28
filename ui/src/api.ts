@@ -26,7 +26,7 @@ export function watchView(show: (view: View) => void, setConnected: (connected: 
 }
 
 export type Action = Partial<ActionRequest> & { do: string }
-export type Answer = { added: string; refused?: undefined } | { refused: string }
+export type Answer = (ActionResponse & { refused?: undefined }) | { refused: string }
 
 let last: Promise<unknown> = Promise.resolve()
 

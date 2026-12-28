@@ -5,6 +5,7 @@ export type View = {
   name: string
   problem: string
   version: number
+  restoredOf: number
   publishing: boolean
   nodeCount: number
   online: number
@@ -27,6 +28,7 @@ export type View = {
   canUndo: boolean
   canRedo: boolean
   machines: MachineView[]
+  backup: BackupView
 }
 
 export type MachineView = {
@@ -185,6 +187,13 @@ export type Samples = {
   delays: number[]
 }
 
+export type BackupView = {
+  folder: string
+  suggested: string
+  problem: string
+  of: number
+}
+
 export type ActionRequest = {
   do: string
   on: string
@@ -194,6 +203,8 @@ export type ActionRequest = {
   lan: boolean
   tunnel: boolean
   option: string
+  backup: string
+  recoveryKey: string
 }
 
 export type PlaceRequest = {
@@ -203,6 +214,7 @@ export type PlaceRequest = {
 
 export type ActionResponse = {
   added: string
+  of: number
 }
 
 export type RecoveryKeyResponse = {

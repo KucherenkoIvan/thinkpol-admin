@@ -245,19 +245,28 @@ type computer struct {
 	ran, cut int
 	after    bool
 	fails    error
+	others   map[string]example.Machine // by address, beside this one
+	off      string                     // the address of one that doesn't answer
 }
 
 func (c *computer) Addresses() []string                          { return nil }
 func (c *computer) Accept(context.Context, string, string) error { return nil }
 
-func (c *computer) Run(_ context.Context, _ string, command ports.Command) (string, error) {
+func (c *computer) Run(_ context.Context, address string, command ports.Command) (string, error) {
 	if c.fails != nil {
 		return "", c.fails
+	}
+	if address == c.off {
+		return "", &ports.ShellError{Kind: ports.NotReached}
 	}
 	if c.ran++; c.ran == c.cut && !c.after {
 		return "", &ports.ShellError{Kind: ports.NotReached}
 	}
-	out, err := c.Machine.Run(command.Script, command.Args, command.Input)
+	m, other := c.others[address]
+	if !other {
+		m = c.Machine
+	}
+	out, err := m.Run(command.Script, command.Args, command.Input)
 	if c.ran == c.cut {
 		return "", &ports.ShellError{Kind: ports.NotReached}
 	}

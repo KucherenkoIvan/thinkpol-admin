@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/backup"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/edit"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/setup"
 )
@@ -21,7 +22,7 @@ func TestPageTypes(t *testing.T) {
 	for _, v := range []any{
 		View{}, setup.MachineView{}, setup.SwitchView{}, setup.CheckView{}, setup.StepView{}, edit.Alarm{}, edit.NodeView{}, edit.Setting{}, edit.DefaultView{}, edit.LinkView{}, edit.TransportView{},
 		edit.TalkView{}, edit.Route{}, edit.ExitNode{}, edit.Change{}, edit.Word{}, edit.MapSummary{}, edit.Pull{},
-		edit.Samples{}, ActionRequest{}, PlaceRequest{}, ActionResponse{}, RecoveryKeyResponse{},
+		edit.Samples{}, backup.BackupView{}, ActionRequest{}, PlaceRequest{}, ActionResponse{}, RecoveryKeyResponse{},
 	} {
 		want += typescript(t, reflect.TypeOf(v))
 	}
@@ -56,6 +57,9 @@ func fieldType(t *testing.T, f reflect.Type) string {
 	case reflect.Pointer:
 		return fieldType(t, f.Elem())
 	case reflect.Slice:
+		if f.Elem().Kind() == reflect.Uint8 {
+			return "string" // base64
+		}
 		return fieldType(t, f.Elem()) + "[]"
 	case reflect.Struct:
 		return f.Name()

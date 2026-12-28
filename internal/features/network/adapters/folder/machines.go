@@ -1,6 +1,7 @@
 package folder
 
 import (
+	"encoding/hex"
 	"errors"
 	"io/fs"
 	"os"
@@ -38,6 +39,11 @@ func (f *Folder) LastMap() (sealed []byte, version uint64, err error) {
 		return nil, 0, f.outcome(err)
 	}
 	return sealed, m.Header().Version, nil
+}
+
+func (f *Folder) SigningKey() (string, error) {
+	trust, err := devmap.ReadTrust(filepath.Join(f.links.KeysDir, devmap.TrustFile))
+	return hex.EncodeToString(trust.SigningKey), f.outcome(err)
 }
 
 func (f *Folder) NodeOf(public []byte) (domain.NodeID, error) {

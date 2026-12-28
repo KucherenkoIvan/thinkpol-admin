@@ -134,6 +134,13 @@ button:disabled {
   box-shadow: var(--pressed);
 }
 
+.top button:has(.icon) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+}
+
 .layers button[aria-pressed='true'] {
   background: var(--face-pressed);
   font-weight: 700;
@@ -808,6 +815,26 @@ main {
   outline-offset: 3px;
 }
 
+.button.file {
+  line-height: 26px;
+  cursor: pointer;
+}
+
+.button.file input {
+  position: absolute;
+  width: 0;
+  opacity: 0;
+}
+
+.button.file:focus-within {
+  outline: var(--focus);
+  outline-offset: -4px;
+}
+
+.row > .folder {
+  width: 220px;
+}
+
 /* windows */
 
 .window {
@@ -980,6 +1007,10 @@ button.row:hover .mono {
 .copy output {
   flex: 1;
   min-width: 0;
+}
+
+.copy output,
+.row output {
   overflow: hidden;
   line-height: 24px;
   text-overflow: ellipsis;
@@ -1091,7 +1122,7 @@ button.row:hover .mono {
 
 @media print {
   .top,
-  .window:has(.key) :is(header .icon, footer) {
+  .window:has(.key) :is(header .icon, .section, footer) {
     display: none;
   }
 

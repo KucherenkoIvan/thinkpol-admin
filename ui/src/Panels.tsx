@@ -3,7 +3,7 @@ import type { View } from './api.gen'
 import { Defaults } from './Defaults'
 import { cx, type Desk, ends, isPair, known, type Layer, useHands } from './desk'
 import type { Point } from './drawing'
-import { Age, Icon, Mark, when } from './parts'
+import { Age, Field, Icon, KeyField, Mark, Section, when } from './parts'
 import { Close } from './Windows'
 
 export function TopBar({ view, desk, connected }: { view: View; desk: Desk; connected: boolean }) {
@@ -28,8 +28,12 @@ export function TopBar({ view, desk, connected }: { view: View; desk: Desk; conn
       <div>
         <h1>{view.name}</h1>
         <span role="status" className={cx(wrong && 'trouble')}>
-          {wrong || (view.known > 0 && `${online === nodeCount ? 'all ' : ''}${online} online`)}
+          {wrong || (view.restoredOf > 0 && `backup · ${when(view.restoredOf)}`) || (view.known > 0 && `${online === nodeCount ? 'all ' : ''}${online} online`)}
         </span>
+        <button className="flat" aria-label="Backups" aria-pressed={desk.panel === 'backups'} onClick={() => toggle('backups')}>
+          <Icon name="key" />
+          {(!view.backup.folder || view.backup.problem) && <span className="trouble">No backup</span>}
+        </button>
       </div>
       <div className="layers" role="group" aria-label="Layer">
         {(['network', 'overlay'] as Layer[]).map((layer) => (
@@ -62,7 +66,7 @@ const brings = (view: View, id: string) => view.unsent && view.machines.some((m)
 
 export const isPublishing = (view: View) => view.publishing || view.nodes.some(({ id }) => brings(view, id))
 
-export const toPublish = (view: View) => view.changes.length > 0 || view.unsent || view.cantBuild !== ''
+export const toPublish = (view: View) => view.changes.length > 0 || view.unsent || view.restoredOf > 0 || view.cantBuild !== ''
 
 export const showLayer = (desk: Desk, layer: Layer): Partial<Desk> => ({
   layer,
@@ -97,15 +101,64 @@ export function Panel({ view, desk }: { view: View; desk: Desk }) {
   const publishing = desk.panel === 'publish'
   const goingOut = isPublishing(view)
   if (publishing && !goingOut && !toPublish(view)) return null
-  const title = publishing ? `Map ${view.version + (goingOut || view.unsent ? 0 : 1)}` : desk.panel === 'maps' ? 'Maps' : 'Defaults'
+  const title = publishing ? `Map ${view.version + (goingOut || view.unsent ? 0 : 1)}` : { maps: 'Maps', defaults: 'Defaults', backups: 'Backups' }[desk.panel as 'maps' | 'defaults' | 'backups']
   return (
     <section className="window panel" role="dialog" aria-label={title}>
       <header>
         <b>{title}</b>
         <Close close={() => change(() => ({ panel: '', selected: '' }))} />
       </header>
-      {desk.panel === 'defaults' ? <Defaults of={view.defaults} /> : !publishing ? <Maps view={view} /> : goingOut ? <Holders view={view} /> : view.unsent ? <Unsent /> : <Changes view={view} />}
+      {desk.panel === 'defaults' ? <Defaults of={view.defaults} /> : desk.panel === 'backups' ? <Backups view={view} /> : !publishing ? <Maps view={view} /> : goingOut ? <Holders view={view} /> : view.unsent ? <Unsent /> : <Changes view={view} />}
     </section>
+  )
+}
+
+function Backups({ view: { backup } }: { view: View }) {
+  const { act } = useHands()
+  const [key, setKey] = useState('')
+  const [opened, setOpened] = useState(0)
+  const type = (text: string) => {
+    setKey(text)
+    setOpened(0)
+  }
+  const check = async () => {
+    const answer = await act({ do: 'check-backup', recoveryKey: key })
+    if (!answer) return
+    type('')
+    setOpened(answer.of)
+  }
+  return (
+    <>
+      <Section>
+        <label className="row">
+          <span>Folder</span>
+          <Field className="mono folder" value={backup.folder} placeholder={backup.suggested} save={(to) => ({ do: 'keep-backups', to })} />
+        </label>
+        {backup.problem && <p className="trouble">{backup.problem}</p>}
+        {backup.of > 0 && (
+          <div className="row">
+            <span>Last map</span>
+            <span className="mono">{when(backup.of)}</span>
+          </div>
+        )}
+      </Section>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          void check()
+        }}
+      >
+        <Section>
+          <KeyField value={key} type={type} />
+        </Section>
+        <footer>
+          {opened > 0 && <span>Opens the backup · {when(opened)}</span>}
+          <button className="button main" disabled={!key || !backup.folder}>
+            Check
+          </button>
+        </footer>
+      </form>
+    </>
   )
 }
 

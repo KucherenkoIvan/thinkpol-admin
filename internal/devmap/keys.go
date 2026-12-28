@@ -456,7 +456,9 @@ type Keys struct {
 	IPv6Network netip.Prefix
 	Signing     ed25519.PrivateKey
 	RecoveryKey ed25519.PublicKey
-	Nodes       map[string]NodePublic
+	// Recovery is the RecoveryRecordFile, nil in a space that was never restored.
+	Recovery []byte
+	Nodes    map[string]NodePublic
 }
 
 func (k Keys) Trust() netmap.Trust {
@@ -479,6 +481,9 @@ func LoadKeys(dir string, s *Spec) (Keys, error) {
 		return Keys{}, fmt.Errorf("%s and %s are not of the same space", filepath.Join(dir, SpaceKeyFile), filepath.Join(dir, TrustFile))
 	}
 	k := Keys{Space: sk.ID, IPv6Network: sk.IPv6Network, Signing: sk.Signing, RecoveryKey: trust.RecoveryKey, Nodes: map[string]NodePublic{}}
+	if k.Recovery, err = loadRecovery(dir); err != nil {
+		return Keys{}, err
+	}
 	var errs []error
 	for _, n := range s.Nodes {
 		path := filepath.Join(dir, keyfile.NodePublicFile(n.Name))
