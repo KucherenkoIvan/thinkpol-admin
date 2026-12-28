@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -744,18 +745,24 @@ func TestServeSaysWhatIsWrongWithTheFolder(t *testing.T) {
 	if err := os.Chmod(readOnly, 0o500); err != nil { //nolint:gosec // a folder
 		t.Fatal(err)
 	}
-	for name, c := range map[string]struct{ dir, want string }{
+	_, err := os.Open(filepath.Join(t.TempDir(), "none"))
+	noFile := errors.Unwrap(err).Error() // as this OS says it
+	cases := map[string]struct{ dir, want string }{
 		"open already":               {h.cfg.dir, "another tpol-admin is working in"},
-		"no folder":                  {filepath.Join(t.TempDir(), "none"), "no such file"},
+		"no folder":                  {filepath.Join(t.TempDir(), "none"), noFile},
 		"something else's":           {holiday, "isn't empty"},
 		"not writable":               {readOnly, "permission denied"},
 		"without the spec":           {space("spec.yaml"), "has no spec.yaml"},
 		"without its keys":           {space("keys"), "space.key is missing"},
-		"without the signing key":    {space("keys/space.key"), "space.key: no such file"},
-		"without the public keys":    {space("keys/space.pub"), "space.pub: no such file"},
+		"without the signing key":    {space("keys/space.key"), "space.key: " + noFile},
+		"without the public keys":    {space("keys/space.pub"), "space.pub: " + noFile},
 		"without the secrets":        {space("keys/link-secrets.json"), "tpol-admin map build"},
 		"with neither spec nor keys": {space("spec.yaml", "keys"), "has no spec.yaml"},
-	} {
+	}
+	if runtime.GOOS == "windows" {
+		delete(cases, "not writable") // a folder has no such mode there
+	}
+	for name, c := range cases {
 		before, _ := os.ReadDir(c.dir)
 		err := serve(t.Context(), config{dir: c.dir, noOpen: true}, io.Discard)
 		if err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "\n") {
