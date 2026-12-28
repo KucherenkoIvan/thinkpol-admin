@@ -273,9 +273,8 @@ func (n *Network) giveTies(from Network, was, to NodeID) {
 // has a restored space's map from this computer.
 func (n Network) throughServers() Network {
 	n = n.Clone()
-	home := func(p Pair) bool { return !n.Node(p.A).ClosedOff && !n.Node(p.B).ClosedOff }
 	n.Talks = slices.DeleteFunc(n.Talks, func(p Pair) bool { return n.Link(p) != nil })
-	n.Links = slices.DeleteFunc(n.Links, func(l Link) bool { return home(l.Pair) })
+	n.Links = slices.DeleteFunc(n.Links, func(l Link) bool { return !n.Node(l.A).ClosedOff && !n.Node(l.B).ClosedOff })
 	return n
 }
 
