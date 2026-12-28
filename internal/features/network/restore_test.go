@@ -25,7 +25,8 @@ import (
 func backedUp(t *testing.T) (b *beginner, backup []byte) {
 	t.Helper()
 	b = newBeginner(t)
-	b.drawn()
+	link := domain.Between(b.drawn(), b.node("laptop"))
+	b.ok(b.edits.Act(t.Context(), domain.Do(domain.SetSuspend(link, "false"))))
 	b.ok(os.WriteFile(filepath.Join(b.dir, folder.KnownHosts), []byte("rented"), 0o600))
 	b.ok(b.edits.Publish(t.Context(), true))
 	backup = backupOf(b, b.node("laptop")) // the machine hasn't the map yet, as in the app
@@ -102,8 +103,10 @@ func TestASpaceIsRestoredOnAnotherComputer(t *testing.T) {
 
 	b.ok(b.begins.AddComputer(t.Context(), domain.Switches{Tunnel: true}))
 	me := b.space().Computer
-	if n := b.space().Draft.Node(me); n == nil || n.ExitNode != server || !b.space().Draft.Linked(me) {
-		t.Fatalf("this computer has %+v, not what the lost one had", n)
+	draft := b.space().Draft
+	n, link := draft.Node(me), draft.Link(domain.Between(me, server))
+	if n == nil || n.ExitNode != server || link == nil || link.Suspend != "false" {
+		t.Fatalf("this computer has %+v and %+v, not what the lost one had", n, link)
 	}
 	b.publish()
 	b.healthy(inSpace)

@@ -400,7 +400,9 @@ describe('the page', { concurrency: 3 }, () => {
     const link = o.window('laptop – relay-home')
     await link.getByRole('button', { name: /^Move .* up$/ }).click()
     await link.getByRole('switch').nth(1).click()
+    await link.getByLabel('While idle').selectOption('stays open')
     await o.list()
+    await o.panel.getByText('stays open').waitFor()
     await o.panel.getByText('laptop – relay-home', { exact: true }).waitFor() // to reconnect
     await o.button('Take all back').click()
     await o.changes(0)

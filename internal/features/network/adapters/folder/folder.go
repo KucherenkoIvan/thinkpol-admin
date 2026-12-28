@@ -316,7 +316,7 @@ func plain(s *devmap.Spec) map[string]any {
 	}
 	for _, o := range s.Orders {
 		a, b := name(o.Between[0]), name(o.Between[1])
-		all["order "+min(a, b)+" "+max(a, b)] = [][]string{o.Transports, o.ByEgressInterface}
+		all["order "+min(a, b)+" "+max(a, b)] = []any{o.Transports, o.ByEgressInterface, o.Suspend}
 	}
 	for _, p := range s.Paths {
 		path := make([]string, len(p.Nodes))

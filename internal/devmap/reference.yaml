@@ -42,6 +42,7 @@ space:                        # optional
 #   split_tunnel: space, off or domestic-direct
 #   dns.upstream: IPs, or IP:port; a node takes them the next time it connects
 #   link_redial_interval_ms: 0 to 3600000
+#   suspend_idle_links: true closes a device's links while nobody has anything to say
 #   wakeup_limit_seconds: 0 to 30
 #   idle_check: whole seconds, 5s to 10m; needs both of its ends
 # The two ends of a link need the same timings.
@@ -49,6 +50,7 @@ defaults:
   allow_local_network: false
   connect_on_boot: true
   link_redial_interval_ms: 1000
+  suspend_idle_links: false
   transports:
     udp:
       wakeup_limit_seconds: 5
@@ -246,6 +248,12 @@ paths:
 # dialing node's link_mtu to the interface's MTU, plus 20 if the other one's
 # address is IPv4. With less than 1460 the paths through that link carry no IPv6
 # inside the space; reality has neither limit.
+#
+# suspend is of the link alone: with true it closes while nothing uses it, and comes back
+# with the first packet; with false it stays open. Without it, it is as the nodes say: a
+# phone suspends its links, a computer only with suspend_idle_links on. A link between two
+# nodes that each have ingress, relay or egress on never suspends. An entry with suspend
+# may leave out transports.
 links:
   - between: [device-b, server-1]
     transports: [reality]
@@ -255,6 +263,7 @@ links:
   - between: [server-1, server-2]
     transports: [udp]
     by_egress_interface: [udp]
+  - {between: [device-b, server-2], suspend: false}
 
 # Routing rules: optional. The space's rules, in order (the first that
 # matches decides), as `<match> -> <action>`; the last must match default.

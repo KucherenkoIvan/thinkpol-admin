@@ -30,8 +30,9 @@ type rawDefaults struct {
 	DNS               struct {
 		Upstream []scalar `yaml:"upstream"`
 	} `yaml:"dns"`
-	RedialInterval scalar               `yaml:"link_redial_interval_ms"`
-	Transports     map[string]rawTiming `yaml:"transports"`
+	RedialInterval   scalar               `yaml:"link_redial_interval_ms"`
+	SuspendIdleLinks scalar               `yaml:"suspend_idle_links"`
+	Transports       map[string]rawTiming `yaml:"transports"`
 }
 
 type rawTiming struct {
@@ -146,6 +147,7 @@ func (c *checker) defaults(label string, raw rawDefaults) (netmap.Defaults, map[
 		AllowLocalNetwork: onOff("allow_local_network", raw.AllowLocalNetwork),
 		ConnectOnBoot:     onOff("connect_on_boot", raw.ConnectOnBoot),
 		RedialInterval:    number("link_redial_interval_ms", raw.RedialInterval, time.Millisecond),
+		SuspendIdleLinks:  onOff("suspend_idle_links", raw.SuspendIdleLinks),
 	}
 	d.SplitTunnel, _ = text("split_tunnel", raw.SplitTunnel)
 	for _, v := range raw.DNS.Upstream {
@@ -204,6 +206,7 @@ func (s *Spec) nodeDefaults(transports [][]string) []netmap.Defaults {
 		d.ConnectOnBoot = cmp.Or(d.ConnectOnBoot, space.ConnectOnBoot)
 		d.SplitTunnel = cmp.Or(d.SplitTunnel, space.SplitTunnel)
 		d.RedialInterval = cmp.Or(d.RedialInterval, space.RedialInterval)
+		d.SuspendIdleLinks = cmp.Or(d.SuspendIdleLinks, space.SuspendIdleLinks)
 		if len(d.DNSUpstreams) == 0 {
 			d.DNSUpstreams = space.DNSUpstreams
 		}
@@ -247,7 +250,7 @@ type Option struct {
 	Own bool
 }
 
-// optionsOf are all that there are, with the timings of these transports and of those that d
+// optionsOf are all that the page offers (suspend_idle_links is the spec's alone), with the timings of these transports and of those that d
 // has some of. A node that runs closed off has none that is a member's to choose.
 func optionsOf(d netmap.Defaults, transports []string, closedOff bool) []Option {
 	onOrOff := func(on *bool) string {

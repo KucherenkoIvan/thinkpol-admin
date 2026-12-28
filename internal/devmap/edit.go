@@ -638,13 +638,36 @@ func (s *Spec) SetTalk(device, other string, on bool) (*Spec, error) {
 	return out.Reach(device, other)
 }
 
+// orderAt has -1 for a link that has none.
+func (s *Spec) orderAt(node, other string) (between []int, at int) {
+	between = []int{s.node(node), s.node(other)}
+	return between, slices.IndexFunc(s.Orders, func(o Order) bool {
+		return slices.Contains(o.Between[:], between[0]) && slices.Contains(o.Between[:], between[1])
+	})
+}
+
+// SetSuspend takes "true", "false", or nothing for as the nodes say.
+func (s *Spec) SetSuspend(node, other, suspend string) (*Spec, error) {
+	between, at := s.orderAt(node, other)
+	return s.edit(func(t *specText) {
+		switch {
+		case at < 0 && suspend != "":
+			t.insert(len(s.Orders), []string{"between: " + s.pathText(between), "suspend: " + suspend}, "links")
+		case at < 0:
+		case suspend != "":
+			t.put("suspend", suspend, "links", at)
+		case len(s.Orders[at].Transports) == 0:
+			t.remove("links", at)
+		default:
+			t.drop("suspend", "links", at)
+		}
+	})
+}
+
 // SetTransports takes those that a link tries, in this order. A fallback stays one
 // unless it now comes before one that isn't, and what is new behind it becomes one.
 func (s *Spec) SetTransports(node, other string, order []string) (*Spec, error) {
-	between := []int{s.node(node), s.node(other)}
-	at := slices.IndexFunc(s.Orders, func(o Order) bool {
-		return slices.Contains(o.Between[:], between[0]) && slices.Contains(o.Between[:], between[1])
-	})
+	between, at := s.orderAt(node, other)
 	links, err := Links(s)
 	if err != nil {
 		return nil, err
@@ -662,11 +685,14 @@ func (s *Spec) SetTransports(node, other string, order []string) (*Spec, error) 
 	list := func(names []string) string { return "[" + strings.Join(names, ", ") + "]" }
 	return s.edit(func(t *specText) {
 		switch usual := regular == len(order) && len(was.ByEgressInterface) == 0 && slices.Equal(order, s.Nodes[link.To].transports()); {
+		case usual && was.Suspend != nil:
+			t.drop("transports", "links", at)
+			t.drop("fallback", "links", at)
 		case usual && at >= 0:
 			t.remove("links", at)
 		case usual:
 		case at >= 0:
-			t.set(list(order[:regular]), "links", at, "transports")
+			t.put("transports", list(order[:regular]), "links", at)
 			if regular < len(order) {
 				t.set(list(order[regular:]), "links", at, "fallback")
 			} else if len(was.Fallback) > 0 {

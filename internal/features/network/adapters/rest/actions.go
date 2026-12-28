@@ -108,6 +108,7 @@ func (r ActionRequest) action(added *domain.NodeID, canRun func(domain.Switches)
 		"drop-old-address": domain.DropOldAddress(node),
 		"raise-transport":  domain.RaiseTransport(pair, r.To),
 		"switch-transport": domain.SwitchTransport(pair, r.To),
+		"suspend":          domain.SetSuspend(pair, r.To),
 		"exit":             domain.SetExit(node, domain.NodeID(r.To)),
 		"switch-talk":      domain.SwitchTalk(pair),
 		"add-site":         domain.AddSite(node, r.To),

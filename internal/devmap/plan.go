@@ -148,6 +148,17 @@ func (s *Spec) checkP2P(links []Link) error {
 	return errors.Join(errs...)
 }
 
+func (s *Spec) checkSuspended() error {
+	var errs []error
+	for _, o := range s.Orders {
+		if a, b := s.Nodes[o.Between[0]], s.Nodes[o.Between[1]]; o.Suspend != nil && *o.Suspend && a.letsThrough() && b.letsThrough() {
+			errs = append(errs, &Error{File: s.File, Pos: o.Pos, Msg: fmt.Sprintf(
+				"links: %s and %s can't suspend their link: others get through both", a.Name, b.Name)})
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // Plan returns recipients in the spec's node order (see the package doc for the
 // rules). Nil secrets are fresh on every call.
 func Plan(s *Spec, k Keys, version uint64, secrets *Secrets) (netmap.Contents, Names, error) {
@@ -171,7 +182,7 @@ func Plan(s *Spec, k Keys, version uint64, secrets *Secrets) (netmap.Contents, N
 		return netmap.Contents{}, nil, err
 	}
 	p.links = links
-	if err := s.checkP2P(links); err != nil {
+	if err := errors.Join(s.checkP2P(links), s.checkSuspended()); err != nil {
 		return netmap.Contents{}, nil, err
 	}
 	if err := p.assignAddresses(); err != nil {
@@ -506,7 +517,8 @@ func (p *planner) addLinkSecrets() error {
 		mtu := linkMTU(from, to)
 		budget := math.MaxInt
 		made := map[string]secret{}
-		link, order := netmap.Link{Peer: p.ids[l.To]}, s.orderOf(l)
+		order := s.orderOf(l)
+		link := netmap.Link{Peer: p.ids[l.To], Suspend: order.Suspend}
 		for _, e := range s.endpointsOf(l) {
 			budget = min(budget, linksettings.OverlayMTU(e.Transport, int(mtu)))
 			sec, ok := made[e.Transport]

@@ -135,6 +135,19 @@ func TestTheFirstMapComesHereLast(t *testing.T) {
 	}
 }
 
+// A link that nobody has a use for just now is no trouble.
+func TestASuspendedLinkIsNotDown(t *testing.T) {
+	b := newBeginner(t)
+	server := b.drawn()
+	link := domain.Between(b.node("laptop"), server)
+	b.ok(b.edits.Act(t.Context(), domain.Do(domain.SetSuspend(link, "true"))))
+	b.publish()
+	b.healthy(inSpace)
+	if h, _ := b.Health(t.Context()); len(h.Links) != 1 || !h.Links[link].Up {
+		t.Errorf("%+v", h.Links)
+	}
+}
+
 // What a space without a map has as defaults is in the first one, and on the nodes added
 // before and after a change as each was added.
 func TestTheDefaultsOfANewSpace(t *testing.T) {

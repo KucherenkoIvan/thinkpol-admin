@@ -67,6 +67,9 @@ func DescribeSection(w io.Writer, s netmap.Section, names Names) error {
 	p.list(0, "links", len(s.Links), func(i int) {
 		l := s.Links[i]
 		p.line(1, "- peer: %s", names.Of(l.Peer))
+		if l.Suspend != nil {
+			p.line(2, "suspends when idle: %t", *l.Suspend)
+		}
 		p.line(2, "endpoints:")
 		for _, e := range l.Endpoints {
 			more := ""
@@ -185,6 +188,9 @@ func (p *printer) defaults(d netmap.Defaults) {
 		if o.Value != "" {
 			p.line(0, "default %s: %s", o.Key, o.Value)
 		}
+	}
+	if on := d.SuspendIdleLinks; on != nil {
+		p.line(0, "default suspend_idle_links: %s", onOff(*on))
 	}
 }
 

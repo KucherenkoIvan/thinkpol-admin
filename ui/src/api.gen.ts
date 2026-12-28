@@ -127,6 +127,9 @@ export type LinkView = {
   inUse: string
   traffic: number
   transports: TransportView[]
+  suspend: string
+  suspendChanged: boolean
+  maySuspend: boolean
 }
 
 export type TransportView = {
