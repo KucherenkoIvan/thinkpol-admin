@@ -112,7 +112,8 @@ type Live struct {
 	Name    string // the space's
 	Version uint64
 	Nodes   map[netip.Addr]domain.NodeID // by their overlay addresses
-	Servers []domain.NodeID              // those that tell how they are
+	Telling []domain.NodeID              // how they are
+	Servers []domain.NodeID
 }
 
 type LiveMap interface {

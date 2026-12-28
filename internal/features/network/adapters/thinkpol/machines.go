@@ -222,15 +222,15 @@ func (m *Machines) follow(ctx context.Context) error {
 	}
 }
 
-// reachable are the space's servers that this computer has a path to, itself among
+// reachable are the space's nodes that tell and that this computer has a path to, itself among
 // them: about another one thinkpol answers nothing at all.
 func reachable(st *localapiv1.Status, live ports.Live, self domain.NodeID) []string {
 	var ids []string
-	if slices.Contains(live.Servers, self) {
+	if slices.Contains(live.Telling, self) {
 		ids = append(ids, string(self))
 	}
 	for _, p := range st.GetDataPlane().GetPeers() {
-		if slices.Contains(live.Servers, domain.NodeID(p.GetNodeId())) && !slices.Contains(ids, p.GetNodeId()) {
+		if slices.Contains(live.Telling, domain.NodeID(p.GetNodeId())) && !slices.Contains(ids, p.GetNodeId()) {
 			ids = append(ids, p.GetNodeId())
 		}
 	}

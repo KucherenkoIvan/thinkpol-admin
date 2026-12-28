@@ -350,7 +350,7 @@ func (d drawing) wrong(id domain.NodeID) string {
 	if d.news.Unheard[id] == domain.Lost {
 		return words("lost")
 	}
-	if all := d.news.Problems[id]; len(all) > 0 {
+	if all := d.news.Problems[id]; len(all) > 0 && d.old.Node(id).Serves() {
 		return words(all[0])
 	}
 	return ""

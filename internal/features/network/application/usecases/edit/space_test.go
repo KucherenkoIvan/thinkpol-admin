@@ -840,6 +840,30 @@ func TestOnlyWhatThisMachineKnowsIsShown(t *testing.T) {
 	}
 }
 
+func TestOnlyAServerIsWrongOnTheCanvas(t *testing.T) {
+	m := canvas(small())
+	m.Maps[0].Network.Nodes[2].Switches = Switches{Ingress: true, LAN: true} // nas is a member's machine that lets others in
+	told := func(links map[NodeID]LinkRecord, problems ...string) Telemetry {
+		return Telemetry{}.With(nil, &Record{At: now, Links: links, Problems: problems}, now)
+	}
+	h := Health{Self: "laptop", Asked: now.Add(-time.Hour), Telemetry: map[NodeID]Telemetry{"nas": told(nil, "apply_failed"), "relay": told(nil, "apply_failed")}}
+	of := map[NodeID]edit.NodeView{}
+	v := edit.NewView(m, h, now)
+	for _, n := range v.Nodes {
+		of[n.ID] = n
+	}
+	if of["relay"].Wrong == "" || len(v.Alarms) != 1 || of["nas"].Wrong != "" || len(of["nas"].Health.Problems) != 1 {
+		t.Errorf("relay %+v, nas %+v, %+v", of["relay"], of["nas"], v.Alarms)
+	}
+	h.Telemetry = map[NodeID]Telemetry{"relay": told(map[NodeID]LinkRecord{"nas": {State: LinkDown, Since: now.Add(-time.Minute)}})}
+	v = edit.NewView(m, h, now)
+	for _, n := range v.Nodes {
+		if n.ID == "nas" && (n.Wrong != "" || n.Health.Says != "off" || n.Health.Since == 0) || len(v.Alarms) != 0 {
+			t.Errorf("%+v, %+v", n, v.Alarms)
+		}
+	}
+}
+
 func TestPositions(t *testing.T) {
 	s := small()
 	do(t, s, func(s *Space) error { return s.Move("nas", Position{X: 5, Y: 6}) }, Do(Remove("nas")))

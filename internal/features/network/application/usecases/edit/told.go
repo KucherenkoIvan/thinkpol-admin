@@ -21,7 +21,7 @@ func (d drawing) told(id domain.NodeID) NodeHealth {
 	for _, o := range d.news.Happenings(id) {
 		v := Happened{At: millis(o.At), Says: words(o.Code), Wrong: !o.Over}
 		if o.Link != "" {
-			v.Link, v.Wrong = d.name(o.Link), o.State == domain.LinkDown && d.news.Tells(id) && d.news.Tells(o.Link)
+			v.Link, v.Wrong = d.name(o.Link), o.State == domain.LinkDown && d.old.Node(id).Serves() && d.old.Node(o.Link).Serves()
 			if v.Says = string(o.State); o.Code != "" {
 				v.Says += " · " + words(o.Code)
 			}

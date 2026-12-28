@@ -68,13 +68,12 @@
 //
 // # Switches
 //
-// Egress, endpoints and listen need a node that runs closed off, which one with
-// LAN or tunnel on can't, so the spec is refused: such a node lets others in by p2p
-// alone, and may relay. Whether a node with both off runs closed off is
-// for its config.json; where the map depends on it, one that the space has a use for
-// (ingress, relay, egress or a listener) counts as closed off and any other as a member's
-// machine ([Node.RunsClosedOff]): who sleeps, who picks entry nodes, who dials
-// whom by p2p.
+// Egress needs a node that runs closed off, which one with LAN or tunnel on can't, so
+// the spec is refused: such a node may let others in and relay. Whether a node with both
+// off runs closed off is for its config.json; where the map depends on it, one that the
+// space has a use for (ingress, relay, egress or a listener) counts as closed off and
+// any other as a member's machine ([Node.RunsClosedOff]): who sleeps, who picks entry
+// nodes, who dials whom by p2p.
 //
 // # Derivation
 //

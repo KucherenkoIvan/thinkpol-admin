@@ -819,3 +819,25 @@ func TestAMachineInTheSpec(t *testing.T) {
 		o.wantBuildable("undone")
 	}
 }
+
+func TestAMembersMachineThatLetsOthersInIsNoServer(t *testing.T) {
+	o := newAdmin(t, `nodes:
+  - {name: laptop}
+  - name: desktop
+    endpoints: [udp://198.51.100.7:443]
+    ingress: true
+  - name: relay
+    lan: false
+    tunnel: false
+    endpoints: [udp://192.0.2.10:443]
+    ingress: true
+paths:
+  - [laptop, desktop]
+  - [laptop, relay]
+`)
+	o.wantLines()
+	live, desktop, relay := o.Live(), o.id("desktop"), o.id("relay")
+	if !slices.Equal(live.Telling, []domain.NodeID{desktop, relay}) || !slices.Equal(live.Servers, []domain.NodeID{relay}) {
+		t.Errorf("desktop %s, relay %s: %+v", desktop, relay, live)
+	}
+}

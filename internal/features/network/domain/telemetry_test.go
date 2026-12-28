@@ -12,14 +12,15 @@ import (
 
 var noon = time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
 
-// far is behind two servers, lone has only this computer next to it.
+// far is behind two servers, lone has only this computer next to it, and home is a member's
+// machine that lets others in.
 func telling() Network {
 	server := Switches{Ingress: true, Relay: true, Egress: true}
 	n := Network{Nodes: []Node{
 		{ID: "one", ClosedOff: true, Switches: server}, {ID: "two", ClosedOff: true, Switches: server}, {ID: "far", ClosedOff: true, Switches: server},
-		{ID: "lone", ClosedOff: true, Switches: server}, {ID: "laptop"}, {ID: "phone"},
+		{ID: "lone", ClosedOff: true, Switches: server}, {ID: "laptop"}, {ID: "phone"}, {ID: "home", Switches: Switches{Ingress: true, LAN: true}},
 	}}
-	for _, p := range []Pair{Between("laptop", "one"), Between("laptop", "lone"), Between("phone", "one"), Between("one", "two"), Between("one", "far"), Between("two", "far")} {
+	for _, p := range []Pair{Between("laptop", "one"), Between("laptop", "lone"), Between("phone", "one"), Between("home", "one"), Between("home", "two"), Between("one", "two"), Between("one", "far"), Between("two", "far")} {
 		n.Links = append(n.Links, Link{Pair: p})
 	}
 	return n
@@ -81,6 +82,11 @@ func TestWhatIsWrong(t *testing.T) {
 			says(*h, "one", LinkSuspended, "two")
 			one := h.Telemetry["one"]
 			one.Latest.Problems = []string{"neighbor_down", "no_link_up", "starting"}
+		}},
+		"a member's machine that lets others in is off": {change: func(h *Health) {
+			h.Telemetry["home"] = told(old, record(old, LinkUp, "one", "two"))
+			says(*h, "one", LinkDown, "home")
+			says(*h, "two", LinkDown, "home")
 		}},
 		"a problem": {change: func(h *Health) { h.Telemetry["one"].Latest.Problems = []string{"apply_failed", "neighbor_down"} }, problems: []string{"apply_failed"}},
 		"a cut link, by both ends": {change: func(h *Health) {
@@ -175,17 +181,22 @@ func TestAPhoneThatIsOff(t *testing.T) {
 			net.Links = append(net.Links, Link{Pair: Between("phone", "two")}, Link{Pair: Between("laptop", "phone")})
 			h.Telemetry["laptop"] = told(noon, with(*h.Telemetry["laptop"].Latest, LinkDown, at(1), "phone"))
 			for id, l := range map[NodeID]LinkRecord{"one": c.one, "two": c.two} {
-				h.Telemetry[id].Latest.Links["phone"] = l
+				h.Telemetry[id].Latest.Links["phone"], h.Telemetry[id].Latest.Links["home"] = l, l
 				if c.silent {
 					h.Telemetry[id] = told(at(3), *h.Telemetry[id].Latest)
 				}
 			}
 			n := NewNews(net, h, noon)
-			if since, off := n.Off("phone"); off != c.off || !since.Equal(c.since) {
-				t.Errorf("off %v since %v, want %v since %v", off, since, c.off, c.since)
+			for _, id := range []NodeID{"phone", "home"} {
+				if since, off := n.Off(id); off != c.off || !since.Equal(c.since) {
+					t.Errorf("%s: off %v since %v, want %v since %v", id, off, since, c.off, c.since)
+				}
 			}
-			if _, off := n.Off("one"); off {
-				t.Error("a server is off")
+			h.Telemetry["home"] = told(noon, record(noon, LinkUp, "one", "two"))
+			for _, id := range []NodeID{"home", "one"} { // it is heard, and a server
+				if _, off := NewNews(net, h, noon).Off(id); off {
+					t.Errorf("%s is off", id)
+				}
 			}
 		})
 	}

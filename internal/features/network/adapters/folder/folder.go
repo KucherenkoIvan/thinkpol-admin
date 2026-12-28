@@ -220,6 +220,9 @@ func (f *Folder) readMaps(r *reading) error {
 			r.live.Nodes[at] = n.ID
 		}
 		if n.Tells() {
+			r.live.Telling = append(r.live.Telling, n.ID)
+		}
+		if n.Serves() {
 			r.live.Servers = append(r.live.Servers, n.ID)
 		}
 	}
