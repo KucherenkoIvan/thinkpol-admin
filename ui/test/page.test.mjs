@@ -489,6 +489,42 @@ describe('the page', { concurrency: 3 }, () => {
     await o.gone(o.panel)
   })
 
+  scenario('a site goes out directly, through a server, and back', async (o) => {
+    const { page } = o
+    await page.keyboard.press('2')
+    await o.button('Add direct sites').click()
+    const direct = o.window('Direct sites')
+    const add = async (where, site) => {
+      await where.getByLabel('Add a site').fill(site)
+      await page.keyboard.press('Enter')
+    }
+    await add(direct, 'example.net')
+    await o.button('example.net').waitFor()
+    await add(direct, 'example.com') // from relay's
+    await o.button('example.com example.net').waitFor()
+    await o.button('example.org').waitFor()
+    await o.changes(1)
+    await o.open('laptop')
+    await o.window('laptop').getByText('example.com, example.net').waitFor()
+    await o.window('laptop').getByText('direct', { exact: true }).waitFor()
+
+    await o.button('example.org').click()
+    await add(o.window('Sites through relay'), 'example.net')
+    await o.button('example.org example.net').waitFor()
+    await o.button('example.com').click()
+    await direct.getByRole('button', { name: 'Remove example.com' }).click()
+    await o.button('Add direct sites').waitFor()
+    await page.keyboard.press('Escape')
+    await o.undo()
+    await o.undo()
+    await o.button('example.com example.net').waitFor()
+    await o.list()
+    await o.panel.getByRole('button', { name: 'Take back' }).click()
+    await o.button('example.com example.org').waitFor()
+    await o.button('Add direct sites').waitFor()
+    await o.changes(0)
+  })
+
   scenario('a default for all, one node with its own, back again, and the switches of a new node', async (o) => {
     const { page } = o
     const pick = (where, label, to) => where.getByRole('combobox', { name: label }).selectOption(to)

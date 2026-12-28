@@ -180,9 +180,14 @@ func TestEveryChangeIsListedAndCanBeTakenBack(t *testing.T) {
 		{[]Action{Do(SwitchTalk(Between("nas", "laptop")))}, []string{"− laptop ↔ nas"}},
 		{[]Action{Do(AddSite("relay", " Example.NET "))}, []string{"· example.com, example.org, example.net through relay"}},
 		{[]Action{Do(AddSite("relay-home", "example.net"))}, []string{"· example.net through relay-home"}},
-		{[]Action{Do(RemoveSite("relay", "example.com")), Do(RemoveSite("relay", "example.org"))}, []string{"· no sites through relay"}},
-		{[]Action{Do(RemoveSite("relay", "example.com")), Do(RemoveSite("relay", "example.org")), Do(SwitchOff("relay", "egress"))},
+		{[]Action{Do(RemoveSite("example.com")), Do(RemoveSite("example.org"))}, []string{"· no sites through relay"}},
+		{[]Action{Do(RemoveSite("example.com")), Do(RemoveSite("example.org")), Do(SwitchOff("relay", "egress"))},
 			[]string{"− relay egress", "· no sites through relay"}},
+		{[]Action{Do(AddSite("", "example.net"))}, []string{"· example.net direct"}},
+		// it went through relay, and this is one change
+		{[]Action{Do(AddSite("", "example.com"))}, []string{"· example.com direct"}},
+		{[]Action{Do(AddSite("", "example.com")), Do(RemoveSite("example.org"))}, []string{"· no sites through relay", "· example.com direct"}},
+		{[]Action{Do(AddSite("", "example.com")), Do(AddSite("relay-home", "example.com"))}, []string{"· example.com through relay-home"}},
 		{[]Action{Do(Remove("nas"))}, []string{"− nas"}},
 		{[]Action{Do(Remove("relay"))}, []string{"− relay", "· no sites through relay"}},
 		{[]Action{Do(Remove("relay-home"))}, []string{"− relay-home", "− laptop internet through relay-home",
@@ -224,9 +229,9 @@ func TestRefusals(t *testing.T) {
 		}},
 		"others get through both":          {SetSuspend(Between("relay", "relay-home"), "true")},
 		"its listen is set in the spec":    {SetPort("relay-home", "8443")},
-		"only a server has this":           {SetAddress("nas", "192.0.2.1"), SetPort("nas", "1"), AddSite("nas", "example.net"), DropOldAddress("nas")},
+		"only a server has this":           {SetAddress("nas", "192.0.2.1"), SetPort("nas", "1"), DropOldAddress("nas")},
 		"only a device's traffic goes out": {SetExit("relay", "relay-home")},
-		"laptop lets no traffic out":       {SetExit("nas", "laptop")},
+		"laptop lets no traffic out":       {SetExit("nas", "laptop"), AddSite("laptop", "example.net")},
 		"only two devices talk":            {SwitchTalk(Between("nas", "relay")), SwitchTalk(Between("nas", "nas"))},
 		"not_found": {Rename("x", "y"), Remove("x"), SetAddress("x", "192.0.2.1"), Unlink(Between("nas", "laptop")), RaiseTransport(Between("nas", "relay"), "reality"),
 			RaiseTransport(Between("nas", "relay"), "quic"), SwitchTransport(Between("nas", "relay"), "quic"), SetSuspend(Between("nas", "relay"), "idle"), SetExit("nas", "x"), SwitchTalk(ParsePair("nas~x")), SwitchTalk(ParsePair(""))},
@@ -407,7 +412,8 @@ func TestUndo(t *testing.T) {
 			acts := []Action{
 				Do(Remove(a)), Do(Unlink(Between(a, b))), Do(SetExit(a, b)), Do(SwitchTalk(Between(a, b))),
 				Do(SetAddress(a, fmt.Sprintf("192.0.2.%d", 1+r.IntN(200)))), (*Space).KeepOldAddresses, Do(DropOldAddress(a)),
-				Do(AddSite(a, fmt.Sprintf("s%d.example.com", r.IntN(4)))), Do(RemoveSite(a, "s1.example.com")),
+				Do(AddSite(a, fmt.Sprintf("s%d.example.com", r.IntN(4)))), Do(RemoveSite("s1.example.com")),
+				Do(AddSite("", fmt.Sprintf("s%d.example.com", r.IntN(4)))),
 				Do(Rename(a, fmt.Sprintf("m%d", r.IntN(9)))), Do(SwitchTransport(Between(a, b), "udp")), Do(RaiseTransport(Between(a, b), "udp")),
 				func(s *Space) error { return s.Pull(Physical, a, b) }, func(s *Space) error { return s.Pull(Overlay, a, b) },
 				edit.Add(nil, new(NodeID)),
@@ -495,7 +501,7 @@ func whole(t *testing.T, n Network) {
 	}
 	sites := map[string]bool{}
 	for _, r := range n.Rules {
-		if !closedOff(r.Server) || sites[r.Site] {
+		if r.Server != "" && !closedOff(r.Server) || sites[r.Site] {
 			t.Fatalf("rule %+v", r)
 		}
 		sites[r.Site] = true
@@ -519,7 +525,7 @@ func TestWhereTrafficLeaves(t *testing.T) {
 			t.Errorf("%s: %q", id, got)
 		}
 	}
-	do(t, s, Do(SetExit("nas", "relay")), Do(SetExit("laptop", "")), Do(RemoveSite("relay", "example.org")))
+	do(t, s, Do(SetExit("nas", "relay")), Do(SetExit("laptop", "")), Do(RemoveSite("example.org")))
 	for id, want := range map[NodeID]string{"nas": "via relay", "laptop": "direct", "relay-home": "exit node for 1", "relay": "exit node for 1"} {
 		if got := node(t, s, Health{}, id).Overlay; got != want {
 			t.Errorf("%s: %q", id, got)
@@ -542,6 +548,9 @@ func TestWhereTrafficLeaves(t *testing.T) {
 
 func TestWhatWasTakenOutComesBackWhole(t *testing.T) {
 	s := small()
+	do(t, s, Do(Remove("relay")), Do(AddSite("", "example.com")), func(s *Space) error { return s.TakeBack("node:relay") })
+	wantLines(t, s, "· example.com direct") // but for what was changed since
+	do(t, s, (*Space).TakeAllBack)
 	do(t, s, Do(Remove("relay")), func(s *Space) error { return s.TakeBack("node:relay") })
 	wantLines(t, s)
 	do(t, s, Do(Unlink(Between("nas", "relay"))), func(s *Space) error { return s.Pull(Physical, "nas", "relay") })

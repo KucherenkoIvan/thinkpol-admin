@@ -107,6 +107,9 @@ func (c comparison) words(change domain.Change) (sign string, texts []string) {
 		if all := c.now.SitesThrough(id); len(all) > 0 {
 			sites = strings.Join(all, ", ")
 		}
+		if id == "" {
+			return "·", []string{sites, "direct"}
+		}
 		return "·", []string{sites, "through", c.name(id)}
 	case domain.DefaultChange:
 		return c.option(id, change.Default)

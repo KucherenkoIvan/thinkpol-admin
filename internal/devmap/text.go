@@ -337,6 +337,16 @@ func (t *specText) insert(i int, item []string, place ...any) {
 	t.addLines(line, lines...)
 }
 
+// behind is what follows an item on its line: a comment.
+func (t *specText) behind(place ...any) string {
+	parent, n, _ := t.find(place...)
+	if n == nil || isFlow(parent) {
+		return ""
+	}
+	rest, _, _ := strings.Cut(t.text[t.end(n):], "\n")
+	return rest
+}
+
 // item are the lines of a list's item, to insert elsewhere.
 func (t *specText) item(place ...any) []string {
 	parent, n, _ := t.find(place...)

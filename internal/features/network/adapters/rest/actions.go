@@ -112,7 +112,7 @@ func (r ActionRequest) action(added *domain.NodeID, folder func(string) (string,
 		"exit":             domain.SetExit(node, domain.NodeID(r.To)),
 		"switch-talk":      domain.SwitchTalk(pair),
 		"add-site":         domain.AddSite(node, r.To),
-		"remove-site":      domain.RemoveSite(node, r.To),
+		"remove-site":      domain.RemoveSite(r.To),
 		"switch-here":      domain.SwitchHere(node, domain.Switch(r.To)),
 		"default":          domain.SetDefault(node, r.Option, r.To),
 	}

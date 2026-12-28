@@ -207,7 +207,8 @@ func TestAnEditChangesItsLinesOnly(t *testing.T) {
 		"exit":    {domain.SetExit(nas, relay), []swap{{"{name: nas}", "{name: nas, exit: far, chains: [home]}"}}},
 		"no exit": {domain.SetExit(laptop, ""), []swap{{"# this machine\n", "# this machine\n    tunnel: false\n"}}},
 		"site":    {domain.AddSite(home, "example.net"), []swap{{"  - default", "  - domain-suffix:example.net -> chain:home\n  - default"}}},
-		"no site": {domain.RemoveSite(relay, "example.com"), []swap{{"  - domain-suffix:example.com -> chain:far\n", ""}}},
+		"direct":  {domain.AddSite("", "example.com"), []swap{{"example.com -> chain:far", "example.com -> direct"}}},
+		"no site": {domain.RemoveSite("example.com"), []swap{{"  - domain-suffix:example.com -> chain:far\n", ""}}},
 		"no talk": {domain.SwitchTalk(domain.Between(laptop, nas)), []swap{{"  - [laptop, relay-home, nas]\n", ""}, {"  - [laptop, relay, nas]\n", ""}}},
 		"link":    {domain.Unlink(domain.Between(nas, relay)), []swap{{"  - [nas, relay]\n", ""}, {"  - [laptop, relay, nas]\n", ""}, {"  - [desktop, relay, nas]\n", "  - [nas, relay-home, relay]\n"}}}, // for the sites
 		"the space's default": {domain.SetDefault("", "transports.udp.idle_check", "30s-1m"), []swap{{"  - {name: far, exit_node: relay}\n",
@@ -392,7 +393,7 @@ func TestEditsKeepWhatAMemberMayPick(t *testing.T) {
 	kept("raised between servers", "transports: [udp, reality], by_egress_interface: [reality]}")
 	o.do((*domain.Space).Undo)
 	// Nothing else sends the desktop there, so its link was the only way.
-	o.do(domain.Do(domain.RemoveSite(relay, "example.com")), domain.Do(domain.RemoveSite(relay, "example.org")))
+	o.do(domain.Do(domain.RemoveSite("example.com")), domain.Do(domain.RemoveSite("example.org")))
 	kept("no site goes there", "exits: [far]", fallback)
 	o.do(domain.Do(domain.Unlink(domain.Between(desktop, relay))))
 	kept("the way to the exit goes", fallback)
@@ -432,7 +433,7 @@ func TestARuleOfAnotherKind(t *testing.T) {
 	if !strings.Contains(o.text(), "  - domain:www.example.net -> chain:home\n  - domain-suffix:example.com -> chain:far\n  - domain-suffix:example.org -> chain:far\n  - domain-suffix:example.net -> chain:far\n") {
 		t.Errorf("%s", o.text())
 	}
-	o.do((*domain.Space).Undo, domain.Do(domain.RemoveSite(relay, "cidr:203.0.113.0/24")))
+	o.do((*domain.Space).Undo, domain.Do(domain.RemoveSite("cidr:203.0.113.0/24")))
 	if o.text() != strings.Replace(kinds, "  - cidr:203.0.113.0/24 -> chain:far\n", "", 1) {
 		t.Errorf("%s", o.text())
 	}
@@ -444,6 +445,97 @@ func TestARuleOfAnotherKind(t *testing.T) {
 	o.do((*domain.Space).TakeAllBack)
 	if o.text() != kinds {
 		t.Errorf("%s", o.text())
+	}
+}
+
+func TestADirectSite(t *testing.T) {
+	const hand = "rules:\n  - domain:www.example.net -> direct # by hand\n  - domain-suffix:net -> block\n  - cidr:203.0.113.0/24 -> direct\n"
+	spec := strings.Replace(example.Spec, "rules:\n", hand, 1)
+	o := newAdmin(t, spec)
+	relay := o.id("relay")
+	direct := func() (sites []string) {
+		for _, e := range o.view().ExitNodes {
+			if e.Server == "" {
+				sites = append(sites, e.Sites...)
+			}
+		}
+		return sites
+	}
+	if got := direct(); got != nil {
+		t.Errorf("what isn't a site is shown as one: %q", got)
+	}
+	texts := []string{spec}
+	for _, step := range []struct {
+		edit domain.Edit
+		rule string
+		line string
+	}{
+		{domain.AddSite("", " Example.NET"), "example.net -> direct", "· example.net direct"},
+		{domain.AddSite(relay, "example.net"), "example.net -> chain:far", "· example.net, example.com, example.org through relay"},
+		{domain.AddSite("", "example.net"), "example.net -> direct", "· example.net direct"},
+	} {
+		o.do(domain.Do(step.edit))
+		want := strings.Replace(spec, "# by hand\n", "# by hand\n  - domain-suffix:"+step.rule+"\n", 1)
+		if o.text() != want {
+			t.Errorf("%s", o.text())
+		}
+		if v := o.view(); v.CantBuild != "" || len(v.CutOff) > 0 {
+			t.Errorf("%q, %q", v.CantBuild, v.CutOff)
+		}
+		o.wantLines(step.line)
+		texts = append(texts, o.text())
+	}
+	for i := len(texts) - 2; i >= 0; i-- {
+		if o.do((*domain.Space).Undo); o.text() != texts[i] {
+			t.Errorf("undo %d:\n%s", i, o.text())
+		}
+	}
+
+	// one step takes it from the server, and its one line gives it back
+	o.do(domain.Do(domain.AddSite("", "example.com")))
+	o.wantLines("· example.com direct")
+	o.do(domain.Do(domain.RemoveSite("example.org")))
+	o.wantLines("· no sites through relay", "· example.com direct")
+	o.do(func(s *domain.Space) error { return s.TakeBack("sites:") }, func(s *domain.Space) error { return s.TakeBack("sites:" + string(relay)) })
+	if o.text() != spec {
+		t.Errorf("%s", o.text())
+	}
+
+	// somebody else puts it where another rule has the say
+	o.do(domain.Do(domain.AddSite("", "example.net")))
+	if err := example.Build(o.dir); err != nil {
+		t.Fatal(err)
+	}
+	const rule = "  - domain-suffix:example.net -> direct\n"
+	o.write(strings.Replace(strings.Replace(o.text(), rule, "", 1), "  - cidr:", rule+"  - cidr:", 1))
+	if o.get(); !o.unseen() {
+		t.Error("a site behind the rule that blocks it is no change")
+	}
+}
+
+func TestOfTwoRulesForASiteTheFirstCounts(t *testing.T) {
+	const first, second = "  - domain-suffix:example.com -> chain:far\n", "  - domain-suffix:example.com -> direct\n"
+	o := newAdmin(t, strings.Replace(example.Spec, first, first+second, 1))
+	if exits := o.view().ExitNodes; len(exits) != 2 {
+		t.Errorf("%+v", exits)
+	}
+	o.do(domain.Do(domain.RemoveSite("example.com")))
+	if o.text() != strings.Replace(example.Spec, first, "", 1) {
+		t.Errorf("%s", o.text())
+	}
+	o.wantLines("· example.org through relay")
+}
+
+// Before there is a server, and with no rules.
+func TestADirectSiteWithoutAServer(t *testing.T) {
+	const spec = "nodes:\n  - {name: laptop}\n  - {name: desktop}\n  - {name: nas}\n"
+	o := newAdmin(t, spec)
+	o.do(domain.Do(domain.AddSite("", "example.net")))
+	if v := o.view(); v.CantBuild != "" || len(v.ExitNodes) != 1 {
+		t.Errorf("%q, %+v", v.CantBuild, v.ExitNodes)
+	}
+	if err := example.Build(o.dir); err != nil {
+		t.Errorf("%v\n%s", err, o.text())
 	}
 }
 
@@ -473,7 +565,7 @@ func TestALinkStaysInTheMapWithoutItsExit(t *testing.T) {
 	if err := example.Build(o.dir); err != nil {
 		t.Fatal(err)
 	}
-	o.do(domain.Do(domain.SetExit(nas, home)), domain.Do(domain.RemoveSite(relay, "example.com")))
+	o.do(domain.Do(domain.SetExit(nas, home)), domain.Do(domain.RemoveSite("example.com")))
 	if v := o.view(); len(v.CutOff) > 0 || o.unseen() || strings.Count(o.text(), "far]") != 3 {
 		t.Errorf("%q, %q\n%s", v.CutOff, o.lines(), o.text())
 	}
@@ -555,8 +647,9 @@ func TestRandomEdits(t *testing.T) {
 					"address":   domain.Do(domain.SetAddress(a, fmt.Sprintf("192.0.2.%d", 1+r.IntN(200)))),
 					"port":      domain.Do(domain.SetPort(a, fmt.Sprint(1000+r.IntN(9)))),
 					"site":      domain.Do(domain.AddSite(a, fmt.Sprintf("s%d.example.net", r.IntN(4)))),
-					"no site":   domain.Do(domain.RemoveSite(a, "s1.example.net")),
-					"no rule":   domain.Do(domain.RemoveSite(a, "domain:www.example.net")),
+					"direct":    domain.Do(domain.AddSite("", fmt.Sprintf("s%d.example.net", r.IntN(4)))),
+					"no site":   domain.Do(domain.RemoveSite("s1.example.net")),
+					"no rule":   domain.Do(domain.RemoveSite("domain:www.example.net")),
 					"rename":    domain.Do(domain.Rename(a, fmt.Sprintf("m%d", r.IntN(9)))),
 					"transport": domain.Do(domain.SwitchTransport(domain.Between(a, b), "udp")),
 					"raise":     domain.Do(domain.RaiseTransport(domain.Between(a, b), "udp")),
