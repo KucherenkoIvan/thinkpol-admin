@@ -76,6 +76,7 @@ func (m *Machines) Samples(_ context.Context, link domain.Pair) ([]float64, erro
 }
 
 // Watch counts: the next status, in two seconds at most, has the nodes asked or left alone.
+// One that stops counts for a status more, as a page that turns to a Health tab comes back.
 func (m *Machines) Watch(closely bool) (stop func()) {
 	count := func(by int) {
 		m.mu.Lock()
@@ -85,7 +86,7 @@ func (m *Machines) Watch(closely bool) (stop func()) {
 		}
 	}
 	count(1)
-	return sync.OnceFunc(func() { count(-1) })
+	return sync.OnceFunc(func() { time.AfterFunc(statusEvery, func() { count(-1) }) })
 }
 
 // Send gives thinkpol the last map, from where it spreads by itself.

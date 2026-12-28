@@ -107,6 +107,7 @@ type NodeView struct {
 // NodeHealth is known while the admin looks, and what is wrong at any time.
 type NodeHealth struct {
 	Says     string     `json:"says"`     // why nothing comes from it
+	Since    int64      `json:"since"`    // 0 where it isn't known
 	Problems []string   `json:"problems"` // as it tells them
 	Happened []Happened `json:"happened"` // in the last minutes, the newest first
 }

@@ -561,7 +561,10 @@ main {
   pointer-events: none;
 }
 
-[data-layer='overlay'] .wire .flow,
+[data-layer='overlay'] .wire .flow {
+  display: none;
+}
+
 .pulled path {
   stroke: var(--new);
   stroke-width: var(--line-strong);
@@ -992,6 +995,21 @@ button.row:hover .mono {
 
 .scroll.health {
   max-height: min(420px, calc(100vh - 200px));
+}
+
+.health .row,
+.health .row > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.health .row > span:first-child {
+  min-width: 30%;
+}
+
+.health .age {
+  flex: none;
 }
 
 .copy {

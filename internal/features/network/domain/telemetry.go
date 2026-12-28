@@ -188,7 +188,7 @@ func NewNews(net Network, h Health, now time.Time) News {
 	}
 	for _, l := range net.Links {
 		for _, told := range n.Told(l.Pair) {
-			if n.tells(l.A) && n.tells(l.B) && n.down(told.LinkRecord) {
+			if n.Tells(l.A) && n.Tells(l.B) && n.down(told.LinkRecord) {
 				n.Broken[l.Pair] = told.LinkRecord
 				break
 			}
@@ -211,7 +211,7 @@ func NewNews(net Network, h Health, now time.Time) News {
 	return n
 }
 
-func (n News) tells(id NodeID) bool { return n.net.Node(id).Tells() }
+func (n News) Tells(id NodeID) bool { return n.net.Node(id).Tells() }
 
 func (l LinkRecord) there() bool { return l.State == LinkUp || l.State == LinkSuspended }
 
@@ -229,11 +229,24 @@ func (n News) mine(id NodeID) LinkRecord {
 // toldOf is the word of the others that tell on a node: down by one, there by one.
 func (n News) toldOf(id NodeID) (down, there bool) {
 	for by, t := range n.fresh {
-		if l, says := t.of(id); says && by != n.self && n.tells(by) && n.net.Link(Between(by, id)) != nil {
+		if l, says := t.of(id); says && by != n.self && n.Tells(by) && n.net.Link(Between(by, id)) != nil {
 			down, there = down || n.down(l), there || l.there()
 		}
 	}
 	return down, there
+}
+
+// Off: the others say that a phone or a laptop has no link, since when the last one ended.
+func (n News) Off(id NodeID) (since time.Time, off bool) {
+	if down, there := n.toldOf(id); there || !down || id == n.self || n.Tells(id) {
+		return since, false
+	}
+	for by, t := range n.fresh {
+		if l, _ := t.of(id); n.Tells(by) && l.State == LinkDown && l.Since.After(since) {
+			since = l.Since
+		}
+	}
+	return since, true
 }
 
 // mayBeHeard: a node next to it has a link with somebody, and this app doesn't have that
@@ -241,7 +254,7 @@ func (n News) toldOf(id NodeID) (down, there bool) {
 func (n News) mayBeHeard(id NodeID) bool {
 	return slices.ContainsFunc(n.net.Links, func(l Link) bool {
 		next := l.Other(id)
-		if !l.Has(id) || !n.tells(next) {
+		if !l.Has(id) || !n.Tells(next) {
 			return false
 		}
 		_, says := n.fresh[next].of(id)

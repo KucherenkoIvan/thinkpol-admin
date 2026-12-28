@@ -124,7 +124,7 @@ func TestTheNodesAreAskedForAPageOnly(t *testing.T) {
 			defer here.mu.Unlock()
 			here.says, here.asleep = says, asleep
 		}
-		const soon = 3 * time.Second
+		const soon = 5 * time.Second
 		if asked, _, _ := after(time.Minute); asked {
 			t.Error("asked without a page")
 		}
@@ -145,6 +145,13 @@ func TestTheNodesAreAskedForAPageOnly(t *testing.T) {
 		_, now, h = after(time.Minute)
 		if !now || time.Since(h.Asked) < 30*time.Second {
 			t.Errorf("a link is down: again and again %v since %v", now, h.Asked)
+		}
+		since := h.Asked
+		closePage()
+		<-time.After(statusEvery - time.Millisecond) // the page comes back to look at another tab
+		closePage = m.Watch(false)
+		if _, now, h = after(soon); !now || !h.Asked.Equal(since) {
+			t.Errorf("the page came back: again and again %v since %v, not %v", now, h.Asked, since)
 		}
 		set("down", time.Hour)
 		if _, _, h = after(time.Hour + soon); time.Since(h.Asked) > 2*soon {

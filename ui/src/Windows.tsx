@@ -427,17 +427,19 @@ function SitesWindow({ view, window: { on } }: WindowProps) {
 // NodeHealth has each link by the node's own word, or else by the other end's.
 function NodeHealth({ view, node, links }: { view: View; node: NodeView; links: LinkView[] }) {
   const { open } = useHands()
-  const { says, problems, happened } = node.health
+  const { says, since, problems, happened } = node.health
   return (
     <div className="scroll health">
       {says && (
         <Section>
-          <div className={cx('row', node.wrong === says && 'trouble')}>{says}</div>
+          <div className={cx('row', node.wrong === says && 'trouble')}>
+            {says} {since > 0 && `since ${when(since)}`}
+          </div>
         </Section>
       )}
       {links.map((link) => (
         <Section key={link.id}>
-          <Told told={link.told.find((t) => t.by === node.id) ?? link.told[0]} title={nameOf(view, link.from === node.id ? link.to : link.from)} press={() => open('link', link.id, 'health')} />
+          <Told told={link.told.find((t) => t.by === node.id) ?? link.told[0]} wrong={link.down} title={nameOf(view, link.from === node.id ? link.to : link.from)} press={() => open('link', link.id, 'health')} />
         </Section>
       ))}
       {problems.length > 0 && (
@@ -455,7 +457,9 @@ function NodeHealth({ view, node, links }: { view: View; node: NodeView; links: 
             <div key={i} className="row">
               <span>{link}</span>
               <span className={cx('mono', wrong && 'trouble')}>{says}</span>
-              <span className="mono">{when(at)}</span>
+              <span className="mono age">
+                <Age since={at} />
+              </span>
             </div>
           ))}
         </Section>
@@ -464,13 +468,13 @@ function NodeHealth({ view, node, links }: { view: View; node: NodeView; links: 
   )
 }
 
-function Told({ told, title, press }: { told?: LinkTold; title: string; press?: () => void }) {
+function Told({ told, wrong, title, press }: { told?: LinkTold; wrong: boolean; title: string; press?: () => void }) {
   const figures = told && [told.transport, told.delay > 0 && `${rounded(told.delay)} ms`, told.speed > 0 && `${rounded(told.speed)} Mbit/s`].filter(Boolean).join(' · ')
   return (
     <>
       <button className="row" disabled={!press} onClick={press}>
         <span>{title}</span>
-        <span className={cx('mono', told?.state === 'down' && 'trouble')}>
+        <span className={cx('mono', wrong && told?.state === 'down' && 'trouble')}>
           {told?.state ?? 'unknown'} {told && told.since > 0 && <Age since={told.since} />}
         </span>
       </button>
@@ -491,7 +495,7 @@ function LinkHealth({ view, link }: { view: View; link: LinkView }) {
   if (link.known) return <OwnLinkHealth link={link} />
   return [link.from, link.to].map((end) => (
     <Section key={end} title={nameOf(view, end)}>
-      <Told told={link.told.find((t) => t.by === end)} title={nameOf(view, end === link.from ? link.to : link.from)} />
+      <Told told={link.told.find((t) => t.by === end)} wrong={link.down} title={nameOf(view, end === link.from ? link.to : link.from)} />
     </Section>
   ))
 }

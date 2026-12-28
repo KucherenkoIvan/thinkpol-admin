@@ -202,6 +202,7 @@ export type Samples = {
 
 export type NodeHealth = {
   says: string
+  since: number
   problems: string[]
   happened: Happened[]
 }

@@ -156,6 +156,41 @@ func TestWhatIsWrong(t *testing.T) {
 	}
 }
 
+func TestAPhoneThatIsOff(t *testing.T) {
+	at := func(minutes time.Duration) time.Time { return noon.Add(-minutes * time.Minute) }
+	for name, c := range map[string]struct {
+		one, two LinkRecord
+		silent   bool
+		since    time.Time
+		off      bool
+	}{
+		"off":                        {one: LinkRecord{State: LinkDown, Since: at(9)}, two: LinkRecord{State: LinkDown, Since: at(5)}, since: at(5), off: true},
+		"it never came":              {one: LinkRecord{State: LinkDown}, two: LinkRecord{State: LinkDown}, off: true},
+		"there by one of them":       {one: LinkRecord{State: LinkDown, Since: at(9)}, two: LinkRecord{State: LinkUp, Since: at(8)}},
+		"at rest":                    {one: LinkRecord{State: LinkDown, Since: at(9)}, two: LinkRecord{State: LinkSuspended, Since: at(8)}},
+		"only this computer lost it": {one: LinkRecord{State: LinkDown, Since: at(9)}, two: LinkRecord{State: LinkDown, Since: at(9)}, silent: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			net, h := telling(), well()
+			net.Links = append(net.Links, Link{Pair: Between("phone", "two")}, Link{Pair: Between("laptop", "phone")})
+			h.Telemetry["laptop"] = told(noon, with(*h.Telemetry["laptop"].Latest, LinkDown, at(1), "phone"))
+			for id, l := range map[NodeID]LinkRecord{"one": c.one, "two": c.two} {
+				h.Telemetry[id].Latest.Links["phone"] = l
+				if c.silent {
+					h.Telemetry[id] = told(at(3), *h.Telemetry[id].Latest)
+				}
+			}
+			n := NewNews(net, h, noon)
+			if since, off := n.Off("phone"); off != c.off || !since.Equal(c.since) {
+				t.Errorf("off %v since %v, want %v since %v", off, since, c.off, c.since)
+			}
+			if _, off := n.Off("one"); off {
+				t.Error("a server is off")
+			}
+		})
+	}
+}
+
 func TestAClockThatIsAnHourOff(t *testing.T) {
 	theirs := noon.Add(time.Hour)
 	was := record(theirs.Add(-3*time.Minute), LinkUp, "two", "phone")

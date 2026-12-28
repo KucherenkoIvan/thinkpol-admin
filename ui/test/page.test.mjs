@@ -575,11 +575,15 @@ describe('the page', { concurrency: 3 }, () => {
     await window.getByRole('tab', { name: 'Health' }).click()
     await window.getByRole('button', { name: /^desktop down/ }).waitFor()
     await window.getByText('down · no answer').first().waitFor()
+    assert.equal(await window.locator('.trouble').count(), 2) // its link with relay-home, now and in the last minutes
     assert.equal(await broken.count(), 1)
     await o.open('desktop')
     await o.window('desktop').getByRole('tab', { name: 'Health' }).click()
     await o.window('desktop').getByRole('button', { name: /^relay down/ }).waitFor() // by the server's word
     await o.window('desktop').getByRole('button', { name: /^relay-home up/ }).waitFor()
+    o.say('cut desktop relay-home')
+    await o.window('desktop').getByText('off since now').waitFor()
+    assert.equal(await o.window('desktop').locator('.trouble').count(), 0)
     o.say('up')
     await o.gone(broken)
     await o.gone(page.locator('.alarm'))
@@ -593,6 +597,14 @@ describe('the page', { concurrency: 3 }, () => {
     o.say('ails relay ')
     await o.gone(page.locator('.card.broken'))
     await window.getByText('map not applied · over').waitFor()
+
+    const code = 'a_new_code_'.repeat(6).slice(0, 64) // the longest that a node may say
+    o.say(`ails relay ${code}`)
+    await window.getByText(code).nth(1).waitFor()
+    assert.ok(await window.locator('.health').evaluate((box) => box.scrollWidth <= box.clientWidth))
+    await page.locator('.wire .flow').first().waitFor({ state: 'attached' })
+    await o.button('Overlay').click()
+    assert.deepEqual(await page.locator('.wire .flow').evaluateAll((all) => [...new Set(all.map((path) => getComputedStyle(path).display))]), ['none'])
   })
 
   scenario('the spec is written by somebody else while the page is open', async (o) => {
