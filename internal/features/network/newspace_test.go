@@ -16,6 +16,7 @@ import (
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/adapters/thinkpol"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/ports"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/begin"
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/edit"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/setup"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/links"
@@ -123,6 +124,70 @@ func TestTheFirstMapComesHereLast(t *testing.T) {
 	}
 	if len(b.space().Maps) != 1 || b.here.Handed != 1 {
 		t.Errorf("%d maps, %d handed in", len(b.space().Maps), b.here.Handed)
+	}
+}
+
+// What a space without a map has as defaults is in the first one, and on the nodes added
+// before and after a change as each was added.
+func TestTheDefaultsOfANewSpace(t *testing.T) {
+	b := newBeginner(t)
+	set := func(key, value string) {
+		t.Helper()
+		b.ok(b.edits.Act(t.Context(), domain.Do(domain.SetDefault("", key, value))))
+	}
+	for _, on := range []string{"relay", "egress", "lan", "tunnel"} {
+		set(on, "on")
+	}
+	set("kill_switch", "on")
+	set("link_redial_interval_ms", "500")
+	set("transports.p2p.idle_check", "30s-1m") // no link has it yet
+	// LAN and tunnel don't run beside the first two on a machine reached over SSH
+	bare := b.bare()
+	if got := b.space().Machines[bare].Picked; got != (domain.Switches{Relay: true, Egress: true}) {
+		t.Errorf("a machine has %+v", got)
+	}
+	set("relay", "off")
+	set("egress", "")
+	if got := b.space().Machines[bare].Picked; got != (domain.Switches{Relay: true, Egress: true}) {
+		t.Errorf("a changed default left a machine with %+v", got)
+	}
+	next := b.bare()
+	if got := b.space().Machines[next].Picked; got != (domain.Switches{LAN: true}) {
+		t.Errorf("the next machine has %+v", got)
+	}
+	set("tunnel", "off")
+	// a device's switches are those that it asks for as it joins
+	var device domain.NodeID
+	b.ok(b.edits.Act(t.Context(), edit.Add(nil, &device)))
+	if got := b.space().Draft.Node(device).Switches; got != (domain.Switches{Tunnel: true}) {
+		t.Errorf("a device has %+v", got)
+	}
+	set("tunnel", "")
+	set("lan", "")
+	b.ok(b.edits.Act(t.Context(), (*domain.Space).TakeAllBack))
+	if s := b.space(); len(domain.Changes(domain.Network{}, s.Draft)) > 0 || !strings.Contains(s.Text, "kill_switch: true") {
+		t.Errorf("all taken back:\n%s", s.Text)
+	}
+
+	for _, n := range b.space().Draft.Nodes {
+		b.ok(b.edits.Act(t.Context(), domain.Do(domain.Remove(n.ID))))
+	}
+	b.drawn()
+	for _, c := range domain.Changes(domain.Network{}, b.space().Draft) {
+		if c.What == domain.DefaultChange {
+			t.Errorf("before the first map the list has %s", c.ID())
+		}
+	}
+	b.publish()
+	b.healthy(inSpace)
+	own, err := b.here.Section("")
+	if d := own.Node.Defaults; err != nil || d.KillSwitch == nil || !*d.KillSwitch || d.RedialInterval == nil {
+		t.Errorf("%v, %+v", err, d)
+	}
+	trust, err := devmap.ReadTrust(filepath.Join(b.dir, "keys", devmap.TrustFile))
+	b.ok(err)
+	if there, err := b.there.MapThere(trust); err != nil || there.Node.Defaults.KillSwitch != nil || there.Node.Defaults.RedialInterval == nil {
+		t.Errorf("%v, %+v", err, there.Node.Defaults)
 	}
 }
 

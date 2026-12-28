@@ -14,30 +14,31 @@ import (
 // other, with every rule already applied. Times are Unix milliseconds, 0 for
 // none.
 type View struct {
-	Lacks      domain.Part  `json:"lacks"` // what a new space gets next, empty once it has all
-	Name       string       `json:"name"`
-	Problem    string       `json:"problem"` // why nothing is known of the nodes
-	Version    int          `json:"version"` // of the last map
-	Publishing bool         `json:"publishing"`
-	NodeCount  int          `json:"nodeCount"`
-	Online     int          `json:"online"` // of those that are known
-	Known      int          `json:"known"`  // nodes whose map is known
-	UpToDate   int          `json:"upToDate"`
-	Alarms     []Alarm      `json:"alarms"`
-	Nodes      []NodeView   `json:"nodes"`
-	Links      []LinkView   `json:"links"`
-	Talks      []TalkView   `json:"talks"`
-	Routes     []Route      `json:"routes"`
-	ExitNodes  []ExitNode   `json:"exitNodes"`
-	Changes    []Change     `json:"changes"`
-	Reconnect  []string     `json:"reconnect"`
-	CutOff     []string     `json:"cutOff"`
-	Unsent     bool         `json:"unsent"`    // the last map is built and not out
-	CantBuild  string       `json:"cantBuild"` // why no map can be made
-	MovedAway  bool         `json:"movedAway"` // some are cut off for a new address
-	Maps       []MapSummary `json:"maps"`
-	CanUndo    bool         `json:"canUndo"`
-	CanRedo    bool         `json:"canRedo"`
+	Lacks      domain.Part   `json:"lacks"` // what a new space gets next, empty once it has all
+	Name       string        `json:"name"`
+	Problem    string        `json:"problem"` // why nothing is known of the nodes
+	Version    int           `json:"version"` // of the last map
+	Publishing bool          `json:"publishing"`
+	NodeCount  int           `json:"nodeCount"`
+	Online     int           `json:"online"` // of those that are known
+	Known      int           `json:"known"`  // nodes whose map is known
+	UpToDate   int           `json:"upToDate"`
+	Alarms     []Alarm       `json:"alarms"`
+	Nodes      []NodeView    `json:"nodes"`
+	Links      []LinkView    `json:"links"`
+	Talks      []TalkView    `json:"talks"`
+	Routes     []Route       `json:"routes"`
+	ExitNodes  []ExitNode    `json:"exitNodes"`
+	Changes    []Change      `json:"changes"`
+	Reconnect  []string      `json:"reconnect"`
+	CutOff     []string      `json:"cutOff"`
+	Unsent     bool          `json:"unsent"`    // the last map is built and not out
+	CantBuild  string        `json:"cantBuild"` // why no map can be made
+	MovedAway  bool          `json:"movedAway"` // some are cut off for a new address
+	Maps       []MapSummary  `json:"maps"`
+	Defaults   []DefaultView `json:"defaults"` // the space's
+	CanUndo    bool          `json:"canUndo"`
+	CanRedo    bool          `json:"canRedo"`
 }
 
 // State is of a thing on the drawing: in both maps, or in one.
@@ -86,6 +87,7 @@ type NodeView struct {
 	Hostname   string        `json:"hostname"`
 	IPv4       string        `json:"ipv4"`
 	Settings   []Setting     `json:"settings"`
+	Defaults   []DefaultView `json:"defaults"`   // for the options that it can have
 	OldAddress string        `json:"oldAddress"` // kept beside the new one
 	ExitNode   domain.NodeID `json:"exitNode"`
 	Waiting    bool          `json:"waiting"` // for its owner to join
@@ -100,6 +102,16 @@ type Setting struct {
 	Key   string `json:"key"`
 	Value string `json:"value"`
 	Was   string `json:"was"`
+}
+
+// DefaultView is of one option.
+type DefaultView struct {
+	Key     string `json:"key"`
+	Value   string `json:"value"` // empty where only thinkpol has one
+	Own     bool   `json:"own"`   // or a node has it from the space
+	Changed bool   `json:"changed"`
+	// Unlike are the neighbours on a link that have another value where both ends need the same.
+	Unlike []string `json:"unlike"`
 }
 
 type LinkView struct {
@@ -215,7 +227,7 @@ func NewView(m domain.CanvasReadModel, health domain.Health, now time.Time) View
 		CantBuild: cmp.Or(m.Broken, m.Ahead.Problem),
 		Maps:      []MapSummary{}, CanUndo: m.CanUndo, CanRedo: m.CanRedo,
 	}
-	v.ExitNodes = d.exitNodes(v.Routes)
+	v.ExitNodes, v.Defaults = d.exitNodes(v.Routes), defaults(d.old.Defaults, d.now.Defaults, last.Version > 0)
 	if m.Ahead.Unseen {
 		v.Changes = append(v.Changes, d.line(domain.Change{What: domain.SpecChange}))
 	}
@@ -306,7 +318,7 @@ func (d drawing) node(n domain.Node) NodeView {
 	v := NodeView{
 		ID: n.ID, Name: n.Name, ClosedOff: n.ClosedOff, Icon: n.Icon, X: d.Positions[n.ID].X, Y: d.Positions[n.ID].Y,
 		State: state(was != nil, now != nil, true), Has: d.number(d.health.Builds[n.ID]),
-		Hostname: n.Name, Settings: []Setting{}, ExitNode: d.now.ExitNodeFor(n.ID), Waiting: n.Invite != nil,
+		Hostname: n.Name, Settings: []Setting{}, Defaults: []DefaultView{}, ExitNode: d.now.ExitNodeFor(n.ID), Waiting: n.Invite != nil,
 	}
 	v.UpToDate = v.Has == d.Last().Version
 	if d.Name != "" {
@@ -328,6 +340,9 @@ func (d drawing) node(n domain.Node) NodeView {
 			v.State = Changed
 		}
 	}
+	if now != nil {
+		v.Defaults = d.defaults(was, *now)
+	}
 	if len(n.Endpoints) > 0 {
 		if was == nil || len(was.Endpoints) == 0 {
 			was = &n
@@ -347,6 +362,40 @@ func (d drawing) node(n domain.Node) NodeView {
 		v.CutOff, v.Network, v.Overlay = true, d.Ahead.CutOff[i].Reason, d.Ahead.CutOff[i].Reason
 	}
 	return v
+}
+
+func defaults(was, now []domain.Default, published bool) []DefaultView {
+	views := []DefaultView{}
+	for _, d := range now {
+		before := domain.Default{Key: d.Key}
+		if i := slices.IndexFunc(was, func(o domain.Default) bool { return o.Key == d.Key }); i >= 0 {
+			before = was[i]
+		}
+		views = append(views, DefaultView{Key: d.Key, Value: d.Value, Own: d.Own, Changed: published && d != before, Unlike: []string{}})
+	}
+	return views
+}
+
+func (d drawing) defaults(was *domain.Node, now domain.Node) []DefaultView {
+	var before []domain.Default
+	if was != nil {
+		before = was.Defaults
+	}
+	views := defaults(before, now.Defaults, was != nil)
+	for i, v := range views {
+		for _, l := range d.now.Links {
+			if !l.Has(now.ID) || !l.Needs(v.Key) {
+				continue
+			}
+			other := d.now.Node(l.Other(now.ID))
+			for _, o := range other.Defaults {
+				if o.Key == v.Key && o.Value != v.Value {
+					views[i].Unlike = append(views[i].Unlike, other.Name+" "+cmp.Or(o.Value, "built in"))
+				}
+			}
+		}
+	}
+	return views
 }
 
 func (v *NodeView) setting(key, value, was string) {

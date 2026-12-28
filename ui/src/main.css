@@ -746,6 +746,24 @@ main {
   color: var(--new);
 }
 
+.row select.inherited,
+.defaults ::placeholder {
+  color: var(--ink-off);
+}
+
+.defaults {
+  max-height: min(560px, calc(100vh - 150px));
+  overflow: auto;
+}
+
+.defaults .field {
+  width: 112px;
+}
+
+.defaults .below {
+  margin-right: 0;
+}
+
 .row .field.port {
   width: 64px;
 }
@@ -1128,6 +1146,12 @@ button.row:hover .mono {
   font: var(--font-figures);
   font-weight: 700;
   text-align: center;
+}
+
+.list:not(.maps) li > span:not(.mono) {
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+  white-space: normal; /* a default may reach many nodes */
 }
 
 .list em {

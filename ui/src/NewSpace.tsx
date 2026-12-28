@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import { getRecoveryKey } from './api'
-import type { RecoveryKeyResponse } from './api.gen'
+import type { RecoveryKeyResponse, View } from './api.gen'
 import { useHands } from './desk'
 import { Icon, Section, Switch } from './parts'
 import { Close } from './Windows'
@@ -96,21 +96,23 @@ export function RecoveryKey() {
   )
 }
 
-// ThisComputer asks what a machine that joins by a link is asked.
-export function ThisComputer({ close }: { close: () => void }) {
+// ThisComputer asks what a machine that joins by a link is asked. Until the admin says, it is
+// as the space has it for new nodes.
+export function ThisComputer({ view, close }: { view: View; close: () => void }) {
   const { act } = useHands()
-  const [lan, setLAN] = useState(false)
-  const [tunnel, setTunnel] = useState(true)
+  const [pressed, setPressed] = useState<{ lan?: boolean; tunnel?: boolean }>({})
+  const usual = (name: string) => view.defaults.find(({ key }) => key === name)?.value
+  const { lan = usual('lan') === 'on', tunnel = usual('tunnel') !== 'off' } = pressed
   return (
     <Frame title="This computer" icon="laptop" close={close}>
       <Section>
         <div className="row">
           <span>LAN</span>
-          <Switch label="LAN" on={lan} press={() => setLAN(!lan)} />
+          <Switch label="LAN" on={lan} press={() => setPressed({ ...pressed, lan: !lan })} />
         </div>
         <div className="row">
           <span>Tunnel</span>
-          <Switch label="Tunnel" on={tunnel} press={() => setTunnel(!tunnel)} />
+          <Switch label="Tunnel" on={tunnel} press={() => setPressed({ ...pressed, tunnel: !tunnel })} />
         </div>
       </Section>
       <footer>

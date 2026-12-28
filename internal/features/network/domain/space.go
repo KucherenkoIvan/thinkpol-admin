@@ -229,8 +229,13 @@ func (s *Space) TakeBack(change string) error {
 	return s.Edit(c.takeBack)
 }
 
+// TakeAllBack leaves the space's defaults before the first map: no line of the list has them.
 func (s *Space) TakeAllBack() error {
-	return s.Edit(s.goBack(s.Live()))
+	to := s.Live()
+	if len(s.state.Maps) == 0 {
+		to.Defaults = s.state.Draft.Defaults
+	}
+	return s.Edit(s.goBack(to))
 }
 
 // Restore makes an earlier map the draft, so what it changes is seen first.

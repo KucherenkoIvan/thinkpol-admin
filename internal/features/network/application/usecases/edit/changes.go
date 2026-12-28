@@ -1,6 +1,7 @@
 package edit
 
 import (
+	"cmp"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -107,8 +108,42 @@ func (c comparison) words(change domain.Change) (sign string, texts []string) {
 			sites = strings.Join(all, ", ")
 		}
 		return "·", []string{sites, "through", c.name(id)}
+	case domain.DefaultChange:
+		return c.option(id, change.Default)
 	}
 	return "·", []string{"spec.yaml", "other settings"}
+}
+
+// optionName makes a key what the page calls the option.
+var optionName = strings.NewReplacer("dns.upstream", "DNS", "allow_", "", "link_redial_interval_ms", "redial, ms",
+	"transports.", "", ".wakeup_limit_seconds", " wake-up, s", "_", " ", ".", " ")
+
+// option names the nodes that a default of the space reaches, by what the draft has.
+func (c comparison) option(id domain.NodeID, d domain.ChangedDefault) (sign string, texts []string) {
+	switch {
+	case d.Was == "":
+		sign = "+"
+	case d.Now == "":
+		sign = "−"
+	default:
+		sign = "·"
+	}
+	name := optionName.Replace(d.Key)
+	value := cmp.Or(d.Now, d.Was)
+	if id != "" {
+		return sign, []string{c.name(id), name, value}
+	}
+	reaches := "no node"
+	if slices.Contains(domain.SwitchNames, domain.Switch(d.Key)) {
+		reaches = "new nodes"
+	} else if all := c.now.Followers(d.Key); len(all) > 0 {
+		names := make([]string, len(all))
+		for i, id := range all {
+			names[i] = c.name(id)
+		}
+		reaches = strings.Join(names, ", ")
+	}
+	return sign, []string{name + " " + value, "for", reaches}
 }
 
 func names(switches domain.Switches) string {

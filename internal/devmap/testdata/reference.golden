@@ -14,9 +14,9 @@ ingress: on, relay: on, egress: off, lan: off, tunnel: off
 min reader: 1
 ipv4: 100.64.0.1 in 100.64.0.0/10
 ipv6: fd12:3456:789a::1 in fd12:3456:789a::/48
-default link_redial_interval_ms: 1000
+default link_redial_interval_ms: 2000
 default transports.udp.wakeup_limit_seconds: 5
-default transports.udp.idle_check: 30s to 1m0s
+default transports.udp.idle_check: 30s-1m
 listeners:
   - udp://0.0.0.0:4500
   - udp://[::]:4500
@@ -76,6 +76,9 @@ ingress: on, relay: on, egress: off, lan: off, tunnel: off
 min reader: 1
 ipv4: 100.64.0.2 in 100.64.0.0/10
 ipv6: fd12:3456:789a::2 in fd12:3456:789a::/48
+default link_redial_interval_ms: 1000
+default transports.udp.wakeup_limit_seconds: 5
+default transports.udp.idle_check: 30s-1m
 listeners:
   - udp://0.0.0.0:4500
 peers:
@@ -125,6 +128,9 @@ ingress: off, relay: off, egress: on, lan: off, tunnel: off
 min reader: 1
 ipv4: 100.64.0.3 in 100.64.0.0/10
 ipv6: fd12:3456:789a::3 in fd12:3456:789a::/48
+default link_redial_interval_ms: 1000
+default transports.udp.wakeup_limit_seconds: 5
+default transports.udp.idle_check: 30s-1m
 listeners:
   - udp://0.0.0.0:4500
 peers:
@@ -156,12 +162,13 @@ ipv4: 100.64.0.4 in 100.64.0.0/10
 ipv6: fd12:3456:789a::4 in fd12:3456:789a::/48
 overlay name: device-a.home.tpol.internal
 default kill_switch: on
+default split_tunnel: domestic-direct
 default allow_local_network: off
 default connect_on_boot: on
-default split_tunnel: domestic-direct
-default dns.upstream: [192.0.2.53:53]
+default dns.upstream: 192.0.2.53
+default link_redial_interval_ms: 1000
 default transports.udp.wakeup_limit_seconds: 5
-default transports.udp.idle_check: 30s to 1m0s
+default transports.udp.idle_check: 30s-1m
 listeners: none
 peers:
   - id: a1e2d7676663f3d4 (server-1)
@@ -235,6 +242,11 @@ min reader: 1
 ipv4: 100.64.0.5 in 100.64.0.0/10
 ipv6: fd12:3456:789a::5 in fd12:3456:789a::/48
 overlay name: device-b.home.tpol.internal
+default allow_local_network: off
+default connect_on_boot: on
+default link_redial_interval_ms: 1000
+default transports.udp.wakeup_limit_seconds: 5
+default transports.udp.idle_check: 30s-1m
 listeners: none
 peers:
   - id: a1e2d7676663f3d4 (server-1)
@@ -299,6 +311,9 @@ ingress: off, relay: off, egress: on, lan: off, tunnel: off
 min reader: 1
 ipv4: 100.64.0.6 in 100.64.0.0/10
 ipv6: fd12:3456:789a::6 in fd12:3456:789a::/48
+default link_redial_interval_ms: 1000
+default transports.udp.wakeup_limit_seconds: 5
+default transports.udp.idle_check: 30s-1m
 listeners:
   - udp://0.0.0.0:4500
 peers:

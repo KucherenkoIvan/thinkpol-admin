@@ -2,6 +2,7 @@ import { useReactFlow } from '@xyflow/react'
 import { type PointerEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { getSamples } from './api'
 import type { LinkView, NodeView, Samples, View } from './api.gen'
+import { Defaults } from './Defaults'
 import { cx, type Desk, ends, isPair, known, nameOf, type OpenWindow, useHands } from './desk'
 import { CARD, freeSpot, type Places } from './drawing'
 import { MachineWindow } from './Machine'
@@ -95,7 +96,11 @@ function Frame({ window: { key, kind, on, tab }, view, desk: { layer }, places, 
     void act({ do: link ? 'unlink' : 'remove', on })
     change(() => ({ selected: '' }))
   }
-  const live = links.length > 0
+  const tabs: Partial<Record<OpenWindow['tab'], string>> = { settings: 'Settings' }
+  if (kind === 'node' && node!.defaults.length > 0) tabs.defaults = 'Defaults'
+  if (links.length > 0) tabs.health = 'Health'
+  const paged = Object.keys(tabs).length > 1
+  const shown = tab in tabs ? tab : 'settings'
   const show = (next: OpenWindow['tab']) =>
     change(({ windows }) => ({ windows: windows.map((w) => (w.key === key ? { ...w, tab: next } : w)) }))
   return (
@@ -116,20 +121,22 @@ function Frame({ window: { key, kind, on, tab }, view, desk: { layer }, places, 
           }
         />
       </header>
-      {live && (
+      {paged && (
         <div className="tabs" role="tablist">
-          <button role="tab" aria-selected={tab === 'settings'} onClick={() => show('settings')}>
-            Settings
-          </button>
-          <button role="tab" aria-selected={tab === 'health'} onClick={() => show('health')}>
-            Health{links.some((l) => l.down) && <i aria-label="something is wrong" />}
-          </button>
+          {(Object.keys(tabs) as OpenWindow['tab'][]).map((name) => (
+            <button key={name} role="tab" aria-selected={shown === name} onClick={() => show(name)}>
+              {tabs[name]}
+              {name === 'health' && links.some((l) => l.down) && <i aria-label="something is wrong" />}
+            </button>
+          ))}
         </div>
       )}
-      <div className={live ? 'page' : undefined} role={live ? 'tabpanel' : undefined}>
-        {live && tab === 'health' ? <Health view={view} on={on} links={links} /> : !machine?.bare && children}
-        {!(live && tab === 'health') && machine && <MachineWindow machine={machine} cancel={remove} />}
-        {kind !== 'sites' && !(live && tab === 'health') && !machine && (
+      <div className={paged ? 'page' : undefined} role={paged ? 'tabpanel' : undefined}>
+        {shown === 'health' && <Health view={view} on={on} links={links} />}
+        {shown === 'defaults' && <Defaults of={node!.defaults} node={on} />}
+        {shown === 'settings' && !machine?.bare && children}
+        {shown === 'settings' && machine && <MachineWindow machine={machine} cancel={remove} />}
+        {kind !== 'sites' && shown === 'settings' && !machine && (
           <footer>
             <button className="button remove" onClick={remove}>
               Remove
