@@ -75,23 +75,31 @@ func TestWhereANewSiteGoes(t *testing.T) {
 			[]string{"domain-suffix:example -> direct", "domain-suffix:example.com -> chain:nl"},
 			[]string{site, "domain-suffix:example -> direct", "domain-suffix:example.com -> chain:nl"},
 		},
-		"in front of the same name past the space": {
+		"in place of the same name past the space": {
 			[]string{"domain-suffix:shop.example -> direct"},
-			[]string{site, "domain-suffix:shop.example -> direct"},
+			[]string{site},
 		},
 		"behind names under it": {
 			[]string{"domain-suffix:ads.shop.example -> block", "domain:www.shop.example -> direct", "domain-suffix:example -> direct"},
 			[]string{"domain-suffix:ads.shop.example -> block", "domain:www.shop.example -> direct", site, "domain-suffix:example -> direct"},
 		},
+		"in front of a rule for the name alone": {
+			[]string{"domain:shop.example -> block", "domain-suffix:example.com -> chain:nl"},
+			[]string{site, "domain:shop.example -> block", "domain-suffix:example.com -> chain:nl"},
+		},
+		"moved from behind what covers it": {
+			[]string{"domain-suffix:example -> direct", "domain-suffix:shop.example -> chain:nl"},
+			[]string{site, "domain-suffix:example -> direct"},
+		},
 	} {
-		spec := strings.Replace(editSpec, "  - domain-suffix:example.com -> chain:nl # work\n", "  - "+strings.Join(test.rules, "\n  - ")+"\n", 1)
+		spec := strings.Replace(editSpec, "  - geoip:ru -> direct\n  - domain-suffix:example.com -> chain:nl # work\n", "  - "+strings.Join(test.rules, "\n  - ")+"\n", 1)
 		s, err := newFixture(t, "spec.yaml", []byte(spec), map[string]string{"ADDR": "192.0.2.10"}).spec.SetSite("shop.example", "server-3")
 		if err != nil {
 			t.Fatal(err)
 		}
 		var got []string
 		for _, r := range s.Rules {
-			if r.Match.Kind != netmap.MatchGeoIP && r.Match.Kind != netmap.MatchDefault {
+			if r.Match.Kind != netmap.MatchDefault {
 				got = append(got, r.String())
 			}
 		}
@@ -101,6 +109,68 @@ func TestWhereANewSiteGoes(t *testing.T) {
 	}
 	if _, err := editFixture(t).SetSite("cidr:203.0.113.0/24", "server-3"); err == nil {
 		t.Error("a rule of another kind was put somewhere")
+	}
+}
+
+// What the admin sets is what a connection to the site meets first in the built map, and
+// the rules written by hand are as they were.
+func TestASiteIsMetFirst(t *testing.T) {
+	const hand = `  # mine
+  - local -> direct
+  - domain:www.shop.example -> block   # not that one
+  - geoip:ru -> chain:nl # home
+  - domain-suffix:example.org -> chain:nl
+  - 'domain-suffix:example -> chain:nl'
+  - domain:shop.example -> block
+`
+	const other = "  - domain-suffix:example.com -> chain:nl # work\n"
+	for name, rules := range map[string]string{
+		"no rule of its own":   hand + other,
+		"one that nothing met": hand + other + "  - domain-suffix:shop.example -> chain:nl # late\n",
+		"two of its own":       hand + "  - domain-suffix:shop.example -> direct\n" + other + "  - domain-suffix:shop.example -> chain:nl\n",
+	} {
+		s := newFixture(t, "spec.yaml", []byte(strings.Replace(editSpec, "  - geoip:ru -> direct\n"+other, rules, 1)), map[string]string{"ADDR": "192.0.2.10"}).spec
+		// first is where a connection to a site at an address of the list goes.
+		first := func(site string) string {
+			_, sections, _ := newFixture(t, "spec.yaml", []byte(s.Source), s.Vars).sections(t, 1)
+			for _, r := range sections["laptop"].Rules {
+				switch m := r.Match; {
+				case m.Kind == netmap.MatchGeoIP, m.Kind == netmap.MatchDefault, m.Kind == netmap.MatchDomain && m.Value == site,
+					m.Kind == netmap.MatchDomainSuffix && strings.HasSuffix("."+site, "."+m.Value):
+					return r.Action.String()
+				}
+			}
+			return ""
+		}
+		check := func(step, want string) {
+			t.Helper()
+			if a, b, www := first("shop.example"), first("a.shop.example"), first("www.shop.example"); a != want || b != want || www != "block" {
+				t.Errorf("%s, %s: %s, %s, and www %s\n%s", name, step, a, b, www, s.Source)
+			}
+			rest := slices.DeleteFunc(strings.SplitAfter(s.Source, "\n"), func(line string) bool { return strings.Contains(line, "domain-suffix:shop.example") })
+			if text := strings.Join(rest, ""); !strings.Contains(text, "rules:\n"+hand+other+"  - default -> chain:nl\n") {
+				t.Errorf("%s, %s: the others changed\n%s", name, step, text)
+			}
+		}
+		for _, step := range []struct {
+			name, want string
+			edit       func() (*Spec, error)
+		}{
+			{"direct", "direct", func() (*Spec, error) { return s.SetSite("shop.example", "") }},
+			{"through a server", "chain:server-1", func() (*Spec, error) { return s.SetSite("shop.example", "server-1") }},
+			{"direct again", "direct", func() (*Spec, error) { return s.SetSite("shop.example", "") }},
+			{"taken away", "chain:nl", func() (*Spec, error) { return s.RemoveSite("shop.example") }},
+		} {
+			next, err := step.edit()
+			if err != nil {
+				t.Fatal(err)
+			}
+			s = next
+			check(step.name, step.want)
+			if step.name == "direct" && strings.Contains(rules, "# late") != strings.Contains(s.Source, "shop.example -> direct # late") {
+				t.Errorf("its comment is gone\n%s", s.Source)
+			}
+		}
 	}
 }
 
@@ -156,7 +226,7 @@ func TestAnEditChangesOnlyItsLines(t *testing.T) {
 		"the exit it has":  {func(s *Spec) (*Spec, error) { return s.SetExit("phone", "server-3") }, ""},
 		"no exit":          {func(s *Spec) (*Spec, error) { return s.SetExit("phone", "") }, "+  tunnel: false"},
 		"a site":           {func(s *Spec) (*Spec, error) { return s.SetSite("example.org", "server-3") }, "+- domain-suffix:example.org -> chain:nl"},
-		"no site":          {func(s *Spec) (*Spec, error) { return s.SetSite("example.com", "") }, "-- domain-suffix:example.com -> chain:nl # work"},
+		"no site":          {func(s *Spec) (*Spec, error) { return s.RemoveSite("example.com") }, "-- domain-suffix:example.com -> chain:nl # work"},
 		"no talk":          {func(s *Spec) (*Spec, error) { return s.SetTalk("phone", "laptop", false) }, "-- [laptop, server-1, phone]"},
 		"a second server":  {func(s *Spec) (*Spec, error) { return s.Link("phone", "server-2") }, "+- [phone, server-2]\n+- [phone, server-2, laptop]"},
 		"a link of a list": {func(s *Spec) (*Spec, error) { return s.Unlink("laptop", "server-2") }, "-- [laptop, [server-1, server-2], server-3]  # два пути\n+- [laptop, [server-1], server-3]  # два пути"},

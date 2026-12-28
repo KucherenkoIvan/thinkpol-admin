@@ -332,10 +332,10 @@ func plain(s *devmap.Spec) map[string]any {
 		all["path "+strings.Join(path, " ")] = p.Fastest
 	}
 	var rules []string
-	for _, r := range s.Rules {
-		if devmap.IsSite(r) {
-			all["site "+r.Match.Value] = r.Action.Chain
-		} else {
+	for i, r := range s.Rules {
+		if site := "site " + r.Match.Value; devmap.IsSite(r) && all[site] == nil {
+			all[site] = []any{r.Action, s.Before(i)}
+		} else if !devmap.IsSite(r) {
 			rules = append(rules, r.String())
 		}
 	}

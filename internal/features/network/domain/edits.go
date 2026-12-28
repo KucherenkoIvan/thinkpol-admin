@@ -206,6 +206,7 @@ func SetSuspend(p Pair, to string) Edit {
 
 func (n Network) letsOut(server NodeID) error {
 	switch s := n.Node(server); {
+	case server == "": // directly
 	case s == nil:
 		return &NotFoundError{}
 	case !s.Egress:
@@ -221,10 +222,8 @@ func SetExit(device, server NodeID) Edit {
 		if d.ClosedOff {
 			return Refuse("only a device's traffic goes out")
 		}
-		if server != "" {
-			if err := n.letsOut(server); err != nil {
-				return err
-			}
+		if err := n.letsOut(server); err != nil {
+			return err
 		}
 		d.ExitNode = server
 		return nil
@@ -258,23 +257,21 @@ func (n *Network) talk(p Pair) {
 	n.Node(p.A).LAN, n.Node(p.B).LAN = true, true
 }
 
+// AddSite sends a site through a server, or with an empty one directly.
 func AddSite(server NodeID, site string) Edit {
-	return onServer(server, func(n *Network, _ *Node) error {
+	return func(n *Network) error {
 		site = strings.ToLower(strings.TrimSpace(site))
 		if !siteName.MatchString(site) {
 			return Refuse("a site is a name like example.com")
 		}
-		if r := find(n.Rules, func(r Rule) bool { return r.Site == site }); r != nil {
+		if r := n.rule(site); r != nil && r.Server != "" && server != "" {
 			return Refuse("it already goes through " + n.Node(r.Server).Name)
 		}
-		n.Rules = append(n.Rules, Rule{site, server})
+		n.setRule(Rule{site, server})
 		return n.letsOut(server)
-	})
+	}
 }
 
-func RemoveSite(server NodeID, site string) Edit {
-	return onNode(server, func(n *Network, _ *Node) error {
-		n.Rules = slices.DeleteFunc(n.Rules, func(r Rule) bool { return r.Site == site })
-		return nil
-	})
+func RemoveSite(site string) Edit {
+	return edit(func(n *Network) { n.removeRule(site) })
 }
