@@ -113,6 +113,9 @@ func (s *Secrets) stage(path string) (staged, error) {
 	if err != nil {
 		return staged{}, err
 	}
+	if err := MakePrivate(filepath.Dir(path)); err != nil {
+		return staged{}, err
+	}
 	return stage(path, append(data, '\n'))
 }
 

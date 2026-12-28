@@ -101,12 +101,27 @@ func GenerateSpace(dir, recoveryDir string) (SpaceKeys, error) {
 	if err != nil {
 		return SpaceKeys{}, err
 	}
+	if err := makePrivateDir(dir); err != nil {
+		return SpaceKeys{}, err
+	}
 	return k, keyfile.Write(append(spaceFiles(dir, k), recoveryFile(recoveryDir, k))...)
+}
+
+func makePrivateDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return MakePrivate(dir)
 }
 
 // WriteSpace is GenerateSpace for keys that are there already, without the recovery
 // key: whoever has that keeps it elsewhere.
-func WriteSpace(dir string, k SpaceKeys) error { return keyfile.Write(spaceFiles(dir, k)...) }
+func WriteSpace(dir string, k SpaceKeys) error {
+	if err := makePrivateDir(dir); err != nil {
+		return err
+	}
+	return keyfile.Write(spaceFiles(dir, k)...)
+}
 
 // RecoveryText is the recovery key's file, for one that isn't written here.
 func (k SpaceKeys) RecoveryText() []byte {

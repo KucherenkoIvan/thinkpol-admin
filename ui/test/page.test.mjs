@@ -382,7 +382,7 @@ describe('the page', { concurrency: 3 }, () => {
 
   scenario('an invite is declined, and only its machine goes out with Approve', async (o) => {
     await o.addDevice('tablet')
-    await o.pull('tablet', 'nas', 'only to a server')
+    await o.pull('tablet', 'nas', 'nas lets no devices in')
     await o.card('tablet').getByText('no link').waitFor()
     await o.pull('tablet', 'relay')
     await o.window('tablet').getByText('works once').waitFor()
