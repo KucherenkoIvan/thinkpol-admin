@@ -66,7 +66,7 @@ func (i *installed) WatchStatus(ctx context.Context, req *localapiv1.WatchStatus
 			return nil, ctx.Err()
 		}
 		return &localapiv1.WatchStatusResponse{Status: &localapiv1.Status{SpaceId: "home", MapVersion: 7, DataPlane: &localapiv1.DataPlane{
-			Interface: "tun0", Peers: []*localapiv1.Peer{{NodeId: "relay"}}, Neighbors: []*localapiv1.Neighbor{{NodeId: "relay", Up: true, Rtt: durationpb.New(time.Millisecond)}},
+			Interface: "tun0", Peers: []*localapiv1.Peer{{NodeId: "relay"}}, Neighbors: []*localapiv1.Neighbor{{NodeId: "relay", State: localapiv1.NeighborState_NEIGHBOR_STATE_UP, Rtt: durationpb.New(time.Millisecond)}},
 		}}}, nil
 	}}, nil
 }
@@ -168,4 +168,30 @@ func TestTheNodesAreAskedForAPageOnly(t *testing.T) {
 		stop()
 		<-ended
 	})
+}
+
+func TestOnlyALinkThatIsDownIsWrong(t *testing.T) {
+	const relay = domain.NodeID("relay")
+	for state, want := range map[localapiv1.NeighborState]struct {
+		up   bool
+		told domain.LinkState // empty: nothing
+	}{
+		localapiv1.NeighborState_NEIGHBOR_STATE_UP:         {true, domain.LinkUp},
+		localapiv1.NeighborState_NEIGHBOR_STATE_SUSPENDED:  {true, domain.LinkSuspended},
+		localapiv1.NeighborState_NEIGHBOR_STATE_NEVER_USED: {true, ""},
+		localapiv1.NeighborState_NEIGHBOR_STATE_CONNECTING: {true, ""},
+		localapiv1.NeighborState_NEIGHBOR_STATE_DOWN:       {false, domain.LinkDown},
+	} {
+		m := New(nil, nil, func() {})
+		m.self = "laptop"
+		m.status = &localapiv1.Status{DataPlane: &localapiv1.DataPlane{Neighbors: []*localapiv1.Neighbor{{NodeId: string(relay), State: state}}}}
+		links := map[domain.Pair]domain.LinkHealth{}
+		m.links(links)
+		if up := links[domain.Between(m.self, relay)].Up; up != want.up {
+			t.Errorf("%v: well %v, want %v", state, up, want.up)
+		}
+		if told := m.own(domain.Telemetry{}, links).Latest.Links[relay].State; told != want.told {
+			t.Errorf("%v: told as %q, want %q", state, told, want.told)
+		}
+	}
 }
