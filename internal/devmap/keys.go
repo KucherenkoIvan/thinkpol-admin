@@ -102,21 +102,36 @@ func GenerateSpace(dir, recoveryDir string) (SpaceKeys, error) {
 	if err != nil {
 		return SpaceKeys{}, err
 	}
-	return k, keyfile.Write(spaceFiles(dir, recoveryDir, k)...)
+	return k, keyfile.Write(append(spaceFiles(dir, k), recoveryFile(recoveryDir, k))...)
+}
+
+// WriteSpace is GenerateSpace for keys that are there already, without the recovery
+// key: whoever has that keeps it elsewhere.
+func WriteSpace(dir string, k SpaceKeys) error { return keyfile.Write(spaceFiles(dir, k)...) }
+
+// RecoveryText is the recovery key's file, for one that isn't written here.
+func (k SpaceKeys) RecoveryText() []byte {
+	f := recoveryFile("", k)
+	return f.Layout.Text(f.Comment, f.Values)
 }
 
 // Key files are a few `field: "value"` lines (YAML), laid out as
 // keyfile's File says. Values are written quoted, as the node's reader
 // expects them; this reader takes them unquoted too.
 
-func spaceFiles(dir, recoveryDir string, k SpaceKeys) []keyfile.Contents {
+func recoveryFile(dir string, k SpaceKeys) keyfile.Contents {
+	return keyfile.Contents{
+		Path: filepath.Join(dir, RecoveryKeyFile), Comment: "Space recovery key: private, keep it offline", Layout: keyfile.RecoveryKey(),
+		Values: map[keyfile.Field]string{keyfile.SpaceID(): k.ID.String(), keyfile.RecoveryPrivateKey(): hex.EncodeToString(k.Recovery.Seed())},
+	}
+}
+
+func spaceFiles(dir string, k SpaceKeys) []keyfile.Contents {
 	t := k.Trust()
 	id := k.ID.String()
 	return []keyfile.Contents{
 		{Path: filepath.Join(dir, SpaceKeyFile), Comment: "Space signing key: private, keep it where maps are built", Layout: keyfile.SpaceKey(),
 			Values: map[keyfile.Field]string{keyfile.SpaceID(): id, keyfile.IPv6Network(): k.IPv6Network.String(), keyfile.SigningPrivateKey(): hex.EncodeToString(k.Signing.Seed())}},
-		{Path: filepath.Join(recoveryDir, RecoveryKeyFile), Comment: "Space recovery key: private, keep it offline", Layout: keyfile.RecoveryKey(),
-			Values: map[keyfile.Field]string{keyfile.SpaceID(): id, keyfile.RecoveryPrivateKey(): hex.EncodeToString(k.Recovery.Seed())}},
 		{Path: filepath.Join(dir, TrustFile), Comment: "Space public keys: every node verifies its maps with them", Layout: keyfile.SpacePublic(),
 			Values: map[keyfile.Field]string{keyfile.SpaceID(): id, keyfile.SigningPublicKey(): hex.EncodeToString(t.SigningKey), keyfile.RecoveryPublicKey(): hex.EncodeToString(t.RecoveryKey)}},
 	}

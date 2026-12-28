@@ -421,7 +421,7 @@ func (b *builder) withPlace(now time.Time) (*Published, *Place) {
 	t := b.t
 	t.Helper()
 	b.build(day0)
-	if err := keyfile.Write(spaceFiles(b.opts.KeysDir, b.opts.KeysDir, b.f.space)...); err != nil {
+	if err := WriteSpace(b.opts.KeysDir, b.f.space); err != nil {
 		t.Fatal(err)
 	}
 	p, err := OpenPublished(b.opts.KeysDir, b.opts.Out, now)

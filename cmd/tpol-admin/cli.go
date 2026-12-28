@@ -21,7 +21,7 @@ func commands() []command {
 		{"space keygen", "[-out dir] [-recovery-out dir]", "make a space's id, networks, signing and recovery keys", runSpaceKeygen},
 		{"map build", "[-keys dir] [-out file] [-version n] [-force] <spec.yaml>", "build and sign a map from a spec (format: map spec)", runMapBuild},
 		{"map rotate", "[-keys dir] [-out file] [-force] <spec.yaml>", "rebuild the deployed map with new link secrets and a version past it", runMapRotate},
-		{"map send", "[-out file] [-socket path]", "give the built map to the thinkpol on this machine, from where it spreads", runMapSend},
+		{"map send", "[-out file] [-socket path]", "give the built map to the thinkpol on this computer, from where it spreads", runMapSend},
 		{"map inspect", "[-keys dir] [-node-key file] <map.bin>", "verify a map and print its header, and a node's section", runMapInspect},
 		{"map spec", "", "print the map spec format, annotated", runMapSpec},
 		{"link new", "<name> -via <server>", "make a join link for one machine, and print it", runLinkNew},

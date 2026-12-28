@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/KucherenkoIvan/thinkpol-vpn/keyfile"
 )
 
 func build(b *builder, now time.Time) {
@@ -55,7 +53,7 @@ func TestWhichLinksReconnect(t *testing.T) {
 func TestAPublishedSpecThatIsNotReadTellsHowToGoOn(t *testing.T) {
 	b := newBuilder(t)
 	dir := b.opts.KeysDir
-	if err := keyfile.Write(spaceFiles(dir, dir, b.f.space)...); err != nil {
+	if err := WriteSpace(dir, b.f.space); err != nil {
 		t.Fatal(err)
 	}
 	build(b, day0)
@@ -83,7 +81,7 @@ func TestAPublishedSpecThatIsNotReadTellsHowToGoOn(t *testing.T) {
 func TestEveryMapIsKept(t *testing.T) {
 	b := newBuilder(t)
 	dir := b.opts.KeysDir
-	if err := keyfile.Write(spaceFiles(dir, dir, b.f.space)...); err != nil {
+	if err := WriteSpace(dir, b.f.space); err != nil {
 		t.Fatal(err)
 	}
 	versions := func(want ...time.Time) []PastMap {

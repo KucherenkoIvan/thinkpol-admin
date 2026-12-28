@@ -75,8 +75,8 @@ type Machine struct {
 	Picked Switches
 	// Allows are those that its config.json allowed when it was last reached.
 	Allows Switches
-	// HasMap: it was given its first one.
-	HasMap bool
+	// HasMap is the builder's version of the last map that it was given over SSH.
+	HasMap uint64
 	// Address, Port and Site are where devices reach it and what it looks like there.
 	Address netip.Addr
 	Port    uint16
@@ -267,7 +267,9 @@ func SwitchOff(id NodeID, name Switch) Edit {
 // the map: coming back, they need a first one again.
 func (n Network) machinesOf(all map[NodeID]Machine) map[NodeID]Machine {
 	for id, m := range all {
-		m.HasMap = m.HasMap && n.Node(id) != nil
+		if n.Node(id) == nil {
+			m.HasMap = 0
+		}
 		all[id] = m
 	}
 	return all

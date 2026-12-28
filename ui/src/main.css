@@ -981,6 +981,10 @@ button.row:hover .mono {
   margin-right: auto;
 }
 
+.window footer .main:only-child {
+  margin: 0 0 0 auto;
+}
+
 .section > p {
   margin: 0;
 }
@@ -1045,6 +1049,42 @@ button.row:hover .mono {
 .chart .silence {
   stroke: var(--broken);
   stroke-width: var(--line-strong);
+}
+
+/* before there is a canvas */
+
+.middle {
+  top: 44%;
+  left: 50%;
+  width: 330px;
+  transform: translate(-50%, -50%);
+}
+
+.key {
+  margin: 8px 9px;
+  padding: 9px 11px;
+  background: var(--paper);
+  box-shadow: var(--sunk);
+  font: var(--font-figures);
+  overflow-wrap: anywhere;
+  user-select: text;
+  white-space: pre-wrap;
+}
+
+@media print {
+  .top,
+  .window:has(.key) :is(header .icon, footer) {
+    display: none;
+  }
+
+  .window:has(.key),
+  .window .key {
+    box-shadow: none;
+  }
+
+  .window > header {
+    color: var(--ink);
+  }
 }
 
 /* what is published and what will be */

@@ -307,6 +307,16 @@ func TestRebuildKeepsIdentities(t *testing.T) {
 	}
 }
 
+func TestASpecWithoutNodesMakesNoMap(t *testing.T) {
+	s, err := ParseSpec("spec.yaml", []byte(NewSpecText("home")), nil)
+	if err != nil || s.SpaceName != "home" {
+		t.Fatalf("%+v, %v", s, err)
+	}
+	if _, _, err := Plan(s, labFixture(t).keys, 1, nil); err == nil || err.Error() != "spec.yaml: no nodes" {
+		t.Error(err)
+	}
+}
+
 func TestPlanNeedsEveryNodesKeys(t *testing.T) {
 	f := labFixture(t)
 	delete(f.keys.Nodes, "device-b")

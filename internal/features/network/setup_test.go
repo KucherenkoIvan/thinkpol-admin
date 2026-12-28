@@ -46,6 +46,8 @@ type admin struct {
 	views  *setup.Queries
 	told   chan struct{}
 	out    *outside
+	// published is the last event of a map.
+	published ddd.DomainEvent
 }
 
 // The network where a machine is: nothing keeps its port from others.
@@ -76,8 +78,9 @@ func (o alone) Health(context.Context) (domain.Health, error) {
 func (alone) Samples(context.Context, domain.Pair) ([]float64, error) {
 	return nil, nil
 }
-func (alone) Send(context.Context) error { return nil }
-func (alone) Sent()                      {}
+func (alone) MakeKeys(context.Context) ([]byte, error) { return nil, nil }
+func (alone) Send(context.Context) error               { return nil }
+func (alone) Sent()                                    {}
 
 // tell has until look again.
 func (a *admin) tell() {
@@ -88,18 +91,29 @@ func (a *admin) tell() {
 }
 
 // Publish is where the space's changes are told.
-func (a *admin) Publish(ctx context.Context, tx ddd.Transaction, _ ...ddd.DomainEvent) error {
+func (a *admin) Publish(ctx context.Context, tx ddd.Transaction, events ...ddd.DomainEvent) error {
+	for _, e := range events {
+		if e.EventName() == domain.MapPublishedEventName {
+			a.published = e
+		}
+	}
 	ddd.AfterCommit(ctx, tx, func(context.Context) { a.tell() })
 	return nil
 }
 
 func newAdmin(t *testing.T, shell func(dir string) ports.Shell) *admin {
 	t.Helper()
-	a := &admin{t: t, dir: t.TempDir(), told: make(chan struct{}, 1), out: &outside{}}
-	if err := example.New(a.dir, example.Spec); err != nil {
+	dir := t.TempDir()
+	if err := example.New(dir, example.Spec); err != nil {
 		t.Fatal(err)
 	}
-	db, err := storage.Open(t.Context(), filepath.Join(a.dir, "db"))
+	return newAdminIn(t, dir, shell, func(a *admin) ports.Machines { return alone{a} })
+}
+
+func newAdminIn(t *testing.T, dir string, shell func(dir string) ports.Shell, here func(*admin) ports.Machines) *admin {
+	t.Helper()
+	a := &admin{t: t, dir: dir, told: make(chan struct{}, 1), out: &outside{}}
+	db, err := storage.Open(t.Context(), filepath.Join(a.dir, "tpol-admin.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +121,7 @@ func newAdmin(t *testing.T, shell func(dir string) ports.Shell) *admin {
 	if a.Folder, err = folder.New(a.dir, sqliteadapter.New(db), nil); err != nil {
 		t.Fatal(err)
 	}
-	a.edits = edit.NewCommands(db, a, a, alone{a}, a)
+	a.edits = edit.NewCommands(db, a, a, here(a), a)
 	a.setups = setup.NewCommands(a, a.edits, shell(a.dir), a, binaries{}, a.out, a.tell)
 	a.views = setup.NewQueries(a, a.setups)
 	ctx, stop := context.WithCancel(context.Background())
@@ -128,6 +142,10 @@ func reason(err error) string {
 	var r *domain.Refusal
 	if errors.As(err, &r) {
 		return r.Reason
+	}
+	var f *domain.Failure
+	if errors.As(err, &f) {
+		return f.Reason
 	}
 	return fmt.Sprint(err)
 }
@@ -209,7 +227,7 @@ func (a *admin) asked(address string) domain.NodeID {
 func (a *admin) publish() {
 	a.t.Helper()
 	a.ok(a.edits.Publish(a.t.Context(), true))
-	a.ok(a.setups.Published(a.t.Context(), nil))
+	a.ok(a.setups.Published(a.t.Context(), a.published))
 }
 
 // link has a device reach the node.
@@ -427,7 +445,7 @@ func TestAFirstMapThatWasCutOff(t *testing.T) {
 	a.ok(a.setups.SetUp(t.Context(), a.asked("root@rented")))
 	v := a.until(func(v setup.MachineView) bool { return v.Card == "ready" })
 	a.out.asked = func() {
-		if !a.space().Machines[v.Node].HasMap {
+		if a.space().Machines[v.Node].HasMap == 0 {
 			t.Error("it isn't kept that the map is there until the machine is reached from here")
 		}
 	}
@@ -443,7 +461,7 @@ func TestAFirstMapThatWasCutOff(t *testing.T) {
 		if c.ran < cut {
 			break
 		}
-		if a.space().Machines[v.Node].HasMap && !strings.Contains(c.Changes(), "runs-map") {
+		if a.space().Machines[v.Node].HasMap > 0 && !strings.Contains(c.Changes(), "runs-map") {
 			t.Fatalf("cut off at command %d, it is taken for one with a map", cut-1)
 		}
 		if v.Card == "" && !strings.Contains(c.Changes(), "runs-map") {

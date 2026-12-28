@@ -101,6 +101,9 @@ func rewrite(s source, want domain.Network, before []source) (source, error) {
 		return s, err
 	}
 	names := map[string]string{}
+	if len(before) == 0 {
+		return s, s.check(want)
+	}
 	for name, id := range s.ids {
 		names[name] = before[0].name(id)
 	}

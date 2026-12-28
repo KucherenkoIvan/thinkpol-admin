@@ -30,11 +30,13 @@ import (
 // as soon as it has one, unless they are down.
 type Thinkpol struct {
 	localapiv1.UnimplementedLocalServiceServer
-	dir   string
-	trust netmap.Trust
-	began time.Time
+	dir    string
+	socket string
+	began  time.Time
 
 	mu      sync.Mutex
+	trust   netmap.Trust // of no space: it is in none yet
+	me      keyfile.NodeKeys
 	changed chan struct{} // closed on a change
 	header  uint64
 	own     netmap.Section
@@ -43,6 +45,7 @@ type Thinkpol struct {
 	down    map[string]bool   // servers, by id
 	waiting map[string]map[string][]byte
 	off     bool
+	refuses bool
 	Handed  int // maps
 }
 
@@ -53,22 +56,28 @@ type refusal struct {
 
 func (r *refusal) Error() string { return r.code }
 
-// Listen serves the local API of the machine whose folder dir is.
+// Listen serves the local API of the machine whose folder dir is. Without a space there it
+// is in none.
 func Listen(dir, socket string) (*Thinkpol, *grpc.Server, error) {
-	trust, err := devmap.ReadTrust(filepath.Join(dir, "keys", devmap.TrustFile))
-	if err != nil {
-		return nil, nil, err
-	}
 	t := &Thinkpol{
-		dir: dir, trust: trust, began: time.Now(), changed: make(chan struct{}),
+		dir: dir, socket: socket, began: time.Now(), changed: make(chan struct{}),
 		has: map[string]uint64{}, down: map[string]bool{}, waiting: map[string]map[string][]byte{},
 	}
-	env, err := os.ReadFile(filepath.Join(dir, "map.bin"))
-	if err != nil {
-		return nil, nil, err
-	}
-	if _, err := t.HandInMap(context.Background(), &localapiv1.HandInMapRequest{Map: env}); err != nil {
-		return nil, nil, err
+	keys := filepath.Join(dir, "keys")
+	if _, err := os.Stat(keys); err == nil {
+		env, err := os.ReadFile(filepath.Join(dir, "map.bin"))
+		if err == nil {
+			t.trust, err = devmap.ReadTrust(filepath.Join(keys, devmap.TrustFile))
+		}
+		if err == nil {
+			t.me, err = devmap.ReadNodeKey(filepath.Join(keys, keyfile.NodeKeyFile("laptop")))
+		}
+		if err == nil {
+			_, err = t.HandInMap(context.Background(), &localapiv1.HandInMapRequest{Map: env})
+		}
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 	lis, err := net.Listen("unix", socket)
 	if err != nil {
@@ -104,6 +113,9 @@ func (t *Thinkpol) open(env []byte, name string) (netmap.Section, error) {
 	m, err := netmap.Verify(env, t.trust)
 	if err != nil {
 		return netmap.Section{}, err
+	}
+	if name == "" {
+		return m.Open(t.me.Map)
 	}
 	k, err := devmap.ReadNodeKey(filepath.Join(t.dir, "keys", keyfile.NodeKeyFile(name)))
 	if err != nil {
@@ -153,12 +165,62 @@ func (t *Thinkpol) Ask(text string) (code string, err error) {
 	return "", errors.New("no server has a place for it")
 }
 
+func (t *Thinkpol) inSpace() bool { return t.trust.SigningKey != nil }
+
+func (t *Thinkpol) MakeKeys(context.Context, *localapiv1.MakeKeysRequest) (*localapiv1.MakeKeysResponse, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.inSpace() {
+		return nil, &refusal{code: "already_in_space"}
+	}
+	if t.me.ID.IsZero() {
+		t.me = keyfile.NewNodeKeys()
+	}
+	public := keyfile.NodePublic().Text("Id and public keys", map[keyfile.Field]string{
+		keyfile.NodeID(): t.me.ID.String(), keyfile.MapPublicKey(): t.me.Map.Public().String(), keyfile.WireGuardPublicKey(): t.me.WireGuard.Public().String(),
+	})
+	return &localapiv1.MakeKeysResponse{NodePublic: public}, nil
+}
+
+// Refuse has it take no map.
+func (t *Thinkpol) Refuse(maps bool) { t.change(func() { t.refuses = maps }) }
+
+// Forget is what a new installation of thinkpol is like.
+func (t *Thinkpol) Forget() {
+	t.change(func() { t.trust, t.me, t.header, t.own = netmap.Trust{}, keyfile.NodeKeys{}, 0, netmap.Section{} })
+}
+
+func (t *Thinkpol) HandInFirstMap(ctx context.Context, req *localapiv1.HandInFirstMapRequest) (*localapiv1.HandInFirstMapResponse, error) {
+	file := t.socket + ".space.pub"
+	if err := os.WriteFile(file, req.GetSpacePublic(), 0o600); err != nil {
+		return nil, err
+	}
+	trust, err := devmap.ReadTrust(file)
+	t.mu.Lock()
+	switch in := t.inSpace(); {
+	case in:
+		t.mu.Unlock()
+		return nil, &refusal{code: "already_in_space"}
+	case err != nil, t.refuses:
+		t.mu.Unlock()
+		return nil, &refusal{code: "map_refused"}
+	}
+	t.trust = trust
+	t.mu.Unlock()
+	resp, err := t.HandInMap(ctx, &localapiv1.HandInMapRequest{Map: req.GetMap()})
+	if err != nil {
+		t.change(func() { t.trust = netmap.Trust{} })
+		return nil, err
+	}
+	return &localapiv1.HandInFirstMapResponse{Version: resp.GetVersion()}, nil
+}
+
 func (t *Thinkpol) HandInMap(_ context.Context, req *localapiv1.HandInMapRequest) (*localapiv1.HandInMapResponse, error) {
 	m, err := netmap.Verify(req.GetMap(), t.trust)
 	if err != nil {
 		return nil, &refusal{code: "map_refused"}
 	}
-	own, err := t.open(req.GetMap(), "laptop")
+	own, err := t.open(req.GetMap(), "")
 	version := m.Header().Version
 	if err != nil {
 		return nil, &refusal{code: "map_refused"}
@@ -180,6 +242,9 @@ func (t *Thinkpol) HandInMap(_ context.Context, req *localapiv1.HandInMapRequest
 }
 
 func (t *Thinkpol) status() *localapiv1.Status {
+	if !t.inSpace() {
+		return &localapiv1.Status{Mode: localapiv1.Mode_MODE_TUNNEL}
+	}
 	st := &localapiv1.Status{Mode: localapiv1.Mode_MODE_TUNNEL, SpaceId: t.trust.SpaceID.String(), MapVersion: t.header}
 	if t.off {
 		return st

@@ -9,12 +9,14 @@ import (
 	"github.com/KucherenkoIvan/go-kernel/httpapi"
 	"github.com/gin-gonic/gin"
 
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/begin"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/edit"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/setup"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
 )
 
 type Handlers struct {
+	begin    *begin.Commands
 	act      *edit.Commands
 	queries  *edit.Queries
 	setups   *setup.Commands
@@ -22,8 +24,8 @@ type Handlers struct {
 	changes  *Changes
 }
 
-func NewHandlers(act *edit.Commands, queries *edit.Queries, setups *setup.Commands, machines *setup.Queries, changes *Changes) *Handlers {
-	return &Handlers{act: act, queries: queries, setups: setups, machines: machines, changes: changes}
+func NewHandlers(begin *begin.Commands, act *edit.Commands, queries *edit.Queries, setups *setup.Commands, machines *setup.Queries, changes *Changes) *Handlers {
+	return &Handlers{begin: begin, act: act, queries: queries, setups: setups, machines: machines, changes: changes}
 }
 
 // View is what the page draws.
@@ -38,6 +40,7 @@ func (h *Handlers) RegisterRoutes(r gin.IRouter) {
 	r.GET("/pulls/:layer/:from", h.Pulls)
 	r.GET("/samples/:link", h.Samples)
 	r.GET("/addresses", h.Addresses)
+	r.GET("/recovery-key", h.RecoveryKey)
 }
 
 // StreamView sends the view at once and again after every change.
@@ -102,6 +105,17 @@ func (h *Handlers) Samples(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, samples)
+}
+
+// RecoveryKey is asked by the window that shows it. No cache may keep the answer.
+func (h *Handlers) RecoveryKey(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	key, err := h.begin.RecoveryKey()
+	if err != nil {
+		httpapi.Fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, RecoveryKeyResponse{Space: key.Space, File: key.File, Text: string(key.Text)})
 }
 
 // Addresses are the names of machines that the admin's own ssh knows.

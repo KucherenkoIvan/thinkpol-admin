@@ -38,7 +38,7 @@ func dialSpace(fs *flag.FlagSet, args []string, min, max int) (_ links.Space, do
 }
 
 func socketFlag(fs *flag.FlagSet) *string {
-	return fs.String("socket", links.DefaultSocket(), "local API socket of the thinkpol on this machine, which must be one of the space's devices")
+	return fs.String("socket", links.DefaultSocket(), "local API socket of the thinkpol on this computer, which must be one of the space's devices")
 }
 
 // spread reports a sent map, on stderr: stdout is for what a script reads.
@@ -102,7 +102,7 @@ func describeLink(l links.Link, now time.Time) string {
 	case links.Asked:
 		fmt.Fprintf(&b, "a machine asks to join, answer by %s", until)
 	case links.Approved:
-		b.WriteString("approved, not seen from this machine yet")
+		b.WriteString("approved, not seen from this computer yet")
 		if now.Before(l.Until) {
 			fmt.Fprintf(&b, "; it can connect for the first time until %s", until)
 		} else {

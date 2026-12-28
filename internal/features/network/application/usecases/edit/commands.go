@@ -95,19 +95,49 @@ func (c *Commands) Publish(ctx context.Context, anyway bool) error {
 	if err != nil {
 		return err
 	}
-	health, err := c.machines.Health(ctx)
+	health, err := c.health(ctx, space)
 	if err != nil {
 		return err
 	}
 	if err := space.CheckPublish(health, time.Now(), anyway); err != nil {
 		return err
 	}
-	if !space.Unsent(health, time.Now()) {
+	// Cut off, a build may have left its map only in the history.
+	_, built, _ := c.builder.LastMap()
+	if !space.Unsent(health, time.Now()) || built < space.Snapshot().Last().Last {
 		if err := c.builder.Build(ctx, space, anyway); err != nil {
 			return ports.Meant(err)
 		}
 	}
-	return errors.Join(ports.Meant(c.machines.Send(ctx)), c.change(ctx, (*domain.Space).Published))
+	if health.NoSpace {
+		return errors.Join(c.change(ctx, domain.Published(domain.MapPublished{First: true})), c.sendFirst(ctx))
+	}
+	return errors.Join(ports.Meant(c.machines.Send(ctx)), c.change(ctx, domain.Published(domain.MapPublished{})))
+}
+
+func (c *Commands) health(ctx context.Context, space *domain.Space) (domain.Health, error) {
+	h, err := c.machines.Health(ctx)
+	state := space.Snapshot()
+	return h.WithComputer(state.Computer, state.Last()), err
+}
+
+// SendFirst gives this computer its first map once every machine set up over SSH has it.
+func (c *Commands) SendFirst(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.sendFirst(ctx)
+}
+
+func (c *Commands) sendFirst(ctx context.Context) error {
+	space, err := c.spaces.Get(ctx, ddd.NoTransaction)
+	if err != nil {
+		return ports.Meant(err)
+	}
+	health, err := c.health(ctx, space)
+	if err != nil || !space.CanSendFirst(health, time.Now()) {
+		return err
+	}
+	return ports.Meant(c.machines.Send(ctx))
 }
 
 // Pull draws a line, and makes an invite where one links a device that waits.

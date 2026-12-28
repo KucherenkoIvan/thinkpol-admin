@@ -1,4 +1,4 @@
-// Package thinkpol is the thinkpol installed on this machine: what it knows of
+// Package thinkpol is the thinkpol installed on this computer: what it knows of
 // the live network, and the way for a new map to go out.
 package thinkpol
 
@@ -75,11 +75,28 @@ func (m *Machines) Send(ctx context.Context) error {
 	if err != nil {
 		return &ports.FailedError{Reason: "not sent: there is no map.bin"}
 	}
-	if _, err := links.HandIn(ctx, m.api, env); err != nil {
+	if h, _ := m.Health(ctx); h.NoSpace {
+		var trust []byte
+		if trust, err = m.folder.Trust(); err != nil {
+			return err
+		}
+		err = links.HandInFirst(ctx, m.api, trust, env)
+	} else {
+		_, err = links.HandIn(ctx, m.api, env)
+	}
+	if err != nil {
 		return &ports.FailedError{Reason: "not sent: " + short(err)}
 	}
 	m.Sent()
 	return nil
+}
+
+func (m *Machines) MakeKeys(ctx context.Context) ([]byte, error) {
+	public, err := links.MakeKeys(ctx, m.api)
+	if err != nil {
+		return nil, &ports.RefusedError{Reason: short(err)}
+	}
+	return public, nil
 }
 
 func (m *Machines) Sent() {
@@ -120,7 +137,7 @@ type question struct {
 	tun, servers string
 }
 
-// follow reads the status until that fails, and beside it asks who this machine
+// follow reads the status until that fails, and beside it asks who this computer
 // is and how the servers are, anew when the question is another.
 func (m *Machines) follow(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
@@ -171,7 +188,7 @@ func (m *Machines) follow(ctx context.Context) error {
 	}
 }
 
-// reachable are the space's servers that this machine has a path to: about
+// reachable are the space's servers that this computer has a path to: about
 // another one thinkpol answers nothing at all.
 func reachable(st *localapiv1.Status, live ports.Live) []string {
 	var ids []string
@@ -221,7 +238,7 @@ func (m *Machines) ask(ctx context.Context, q question, servers []string) {
 	}
 }
 
-// whoAmI finds this machine in the map by its overlay addresses.
+// whoAmI finds this computer in the map by its overlay addresses.
 func (m *Machines) whoAmI(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, answerTime)
 	defer cancel()
@@ -268,7 +285,7 @@ func (m *Machines) took(st *localapiv1.Status) {
 // show makes what Health says from all that is known, and unlocks.
 func (m *Machines) show(live ports.Live) {
 	h := domain.Health{Self: m.self, Problem: problem(m.status, live), Codes: m.codes, Sent: m.sent}
-	if m.status.GetSpaceId() == live.Space {
+	if h.NoSpace = h.Problem == "" && m.status.GetSpaceId() == ""; !h.NoSpace && m.status.GetSpaceId() == live.Space {
 		h.Builds, h.Links = map[domain.NodeID]uint64{}, map[domain.Pair]domain.LinkHealth{}
 		for id, r := range m.servers {
 			h.Builds[domain.NodeID(id)] = r.GetMapVersion()
@@ -291,14 +308,16 @@ func problem(st *localapiv1.Status, live ports.Live) string {
 	switch {
 	case st.GetIsolation() != "":
 		return "thinkpol here runs closed off"
+	case st.GetSpaceId() == "":
+		return ""
 	case st.GetSpaceId() != live.Space:
-		return "this machine is in another space"
+		return "this computer is in another space"
 	case st.GetMapVersion() > live.Version:
 		return "there is a newer map than this folder's"
 	case st.GetRemoved():
-		return "this machine isn't in the space"
+		return "this computer isn't in the space"
 	case st.GetDataPlane() == nil:
-		return "thinkpol is off on this machine"
+		return "thinkpol is off on this computer"
 	}
 	return ""
 }

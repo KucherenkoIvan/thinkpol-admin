@@ -158,6 +158,7 @@ func (c *Commands) bringMap(ctx context.Context, id domain.NodeID) {
 			}
 		})
 		if !again {
+			_ = c.editor.SendFirst(ctx) // the page says that it isn't sent, and Send says why
 			return
 		}
 	}
@@ -414,39 +415,38 @@ fi`
 )
 
 func (c *Commands) firstMap(id domain.NodeID, m domain.Machine, closedOff bool) step {
-	version := func() ([]byte, string, error) {
-		sealed, version, err := c.files.LastMap()
-		return sealed, strconv.FormatUint(version, 10), err
-	}
+	number := func(v uint64) string { return strconv.FormatUint(v, 10) }
 	is := "member"
 	if closedOff {
 		is = "closed-off"
 	}
+	var has uint64
 	given := step{
 		done: func(ctx context.Context) (bool, error) {
-			_, v, err := version()
+			_, v, err := c.files.LastMap()
 			if err != nil {
 				return false, err
 			}
-			return c.isDone(ctx, m, runsMapScript, v, is)
+			has = v
+			return c.isDone(ctx, m, runsMapScript, number(v), is)
 		},
 		do: func(ctx context.Context) error {
-			sealed, v, err := version()
+			sealed, v, err := c.files.LastMap()
 			if err != nil {
 				return err
 			}
 			if err := c.put(ctx, m, mapFile, "600", sealed); err != nil {
 				return err
 			}
-			_, err = c.run(ctx, m, slow, nil, readMapScript, v, is)
+			_, err = c.run(ctx, m, slow, nil, readMapScript, number(v), is)
 			return err
 		},
 	}
 	return step{name: "Its map", do: func(ctx context.Context) error {
-		if err := given.take(ctx); err != nil || m.HasMap {
+		if err := given.take(ctx); err != nil || m.HasMap >= has {
 			return err
 		}
-		return c.editor.Act(ctx, domain.SetMachine(id, func(m *domain.Machine) error { m.HasMap = true; return nil }))
+		return c.editor.Act(ctx, domain.SetMachine(id, func(m *domain.Machine) error { m.HasMap = has; return nil }))
 	}}
 }
 
