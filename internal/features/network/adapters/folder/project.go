@@ -53,6 +53,10 @@ func project(s *devmap.Spec, ids ids) domain.Network {
 		}
 		n.Nodes = append(n.Nodes, node)
 	}
+	n.Defaults = defaults(s.SpaceOptions())
+	for i, options := range s.NodeOptions() {
+		n.Nodes[i].Defaults = defaults(options)
+	}
 	links, _ := devmap.Links(s) // the look ahead tells what is wrong
 	for _, l := range links {
 		link := domain.Link{Pair: domain.Between(id(l.From), id(l.To))}
@@ -80,6 +84,14 @@ func project(s *devmap.Spec, ids ids) domain.Network {
 		}
 	}
 	return n
+}
+
+func defaults(options []devmap.Option) []domain.Default {
+	all := make([]domain.Default, len(options))
+	for i, o := range options {
+		all[i] = domain.Default(o)
+	}
+	return all
 }
 
 func known(all []devmap.Address) []devmap.Address {

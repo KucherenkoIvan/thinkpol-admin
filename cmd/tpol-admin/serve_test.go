@@ -6,21 +6,25 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"google.golang.org/grpc"
 
+	"github.com/KucherenkoIvan/thinkpol-vpn/keyfile"
 	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
 
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/devmap"
@@ -449,6 +453,96 @@ func TestPublish(t *testing.T) {
 	}
 	if h.Handed != 4 {
 		t.Errorf("%d maps were sent", h.Handed)
+	}
+}
+
+func TestTheSpacesDefaultsReachTheMaps(t *testing.T) {
+	h := newHome(t)
+	link, _ := start(t, h.cfg)
+	b := open(t, link)
+	next := b.tab()
+	until(t, next, func(v edit.View) bool { return v.Known == 3 && v.Problem == "" })
+	nodes := slices.Sorted(maps.Keys(h.ids))
+	sections := func() map[string]netmap.NodeSettings {
+		t.Helper()
+		all := map[string]netmap.NodeSettings{}
+		for _, name := range nodes {
+			s, err := h.Section(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			all[name] = s.Node
+		}
+		return all
+	}
+	publish := func(version int) map[string]netmap.NodeSettings {
+		t.Helper()
+		b.ok(`{"do":"publish"}`)
+		until(t, next, func(v edit.View) bool { return v.Version == version && v.UpToDate == 3 && !v.Publishing })
+		return sections()
+	}
+	idle := func(n netmap.NodeSettings) string {
+		if i := n.Defaults.Links["udp"].IdleCheck; i != nil {
+			return i.Min.String()
+		}
+		return ""
+	}
+	killSwitch := func(n netmap.NodeSettings) string {
+		if on := n.Defaults.KillSwitch; on != nil {
+			return strconv.FormatBool(*on)
+		}
+		return ""
+	}
+	want := func(all map[string]netmap.NodeSettings, what func(netmap.NodeSettings) string, want map[string]string) {
+		t.Helper()
+		for name, n := range all {
+			if what(n) != want[name] {
+				t.Errorf("%s has %q, want %q", name, what(n), want[name])
+			}
+		}
+	}
+
+	b.ok(`{"do":"default","option":"kill_switch","to":"on"}`)
+	b.ok(h.say(`{"do":"default","on":"<nas>","option":"kill_switch","to":"off"}`))
+	b.ok(`{"do":"default","option":"transports.udp.idle_check","to":"30s-1m"}`)
+	b.ok(h.say(`{"do":"default","on":"<relay>","option":"transports.udp.idle_check","to":"20s-1m"}`))
+	all := publish(2)
+	want(all, killSwitch, map[string]string{"laptop": "true", "desktop": "true", "nas": "false"})
+	want(all, idle, map[string]string{"laptop": "30s", "desktop": "30s", "nas": "30s", "relay": "20s", "relay-home": "30s"})
+
+	// one that is set back follows the space again
+	b.ok(h.say(`{"do":"default","on":"<nas>","option":"kill_switch","to":""}`))
+	want(publish(3), killSwitch, map[string]string{"laptop": "true", "desktop": "true", "nas": "true"})
+	b.ok(`{"do":"default","option":"kill_switch","to":"off"}`)
+	was := publish(4)
+	want(was, killSwitch, map[string]string{"laptop": "false", "desktop": "false", "nas": "false"})
+
+	// those of the switches are for nodes to come
+	for _, name := range domain.SwitchNames {
+		b.ok(`{"do":"default","option":"` + string(name) + `","to":"on"}`)
+	}
+	for name, n := range publish(5) {
+		if n.Switches != was[name].Switches {
+			t.Errorf("%s had %+v and has %+v", name, was[name].Switches, n.Switches)
+		}
+	}
+
+	// the file alone builds the same map
+	keys, spec := filepath.Join(h.cfg.dir, "keys"), filepath.Join(h.cfg.dir, "spec.yaml")
+	file := filepath.Join(h.cfg.dir, "map.bin")
+	mustRunCLI(t, "map", "build", "-keys", keys, "-out", file, spec)
+	m, err := netmap.Verify(readTestFile(t, file), devmapTrust(t, keys))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, n := range sections() {
+		k, err := devmap.ReadNodeKey(filepath.Join(keys, keyfile.NodeKeyFile(name)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if built, err := m.Open(k.Map); err != nil || !reflect.DeepEqual(built.Node, n) {
+			t.Errorf("%s: %v, by the command\n%+v\nand by the app\n%+v", name, err, built.Node, n)
+		}
 	}
 }
 

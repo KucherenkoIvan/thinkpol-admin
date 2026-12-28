@@ -6,6 +6,8 @@ import "slices"
 type Change struct {
 	What What
 	On   string // a node or a pair
+	// Default has which option of the node, or of the space, for an DefaultChange.
+	Default ChangedDefault
 
 	takeBack Edit
 }
@@ -23,10 +25,17 @@ const (
 	TalkChange      What = "talk"
 	SitesChange     What = "sites"
 	SwitchesChange  What = "switches"
+	DefaultChange   What = "default"
 	SpecChange      What = "spec" // in what the canvas doesn't show
 )
 
-func (c Change) ID() string { return string(c.What) + ":" + c.On }
+func (c Change) ID() string {
+	id := string(c.What) + ":" + c.On
+	if c.Default.Key != "" {
+		id += ":" + c.Default.Key
+	}
+	return id
+}
 
 func edit(change func(n *Network)) Edit {
 	return func(n *Network) error {
@@ -49,6 +58,20 @@ func Changes(old, now Network) []Change {
 		all = append(all, Change{What: what, On: on, takeBack: takeBack})
 	}
 
+	options := func(id NodeID, was, now []Default) {
+		for _, c := range ChangedDefaults(was, now) {
+			all = append(all, Change{What: DefaultChange, On: string(id), Default: c, takeBack: func(n *Network) error {
+				if of := n.defaultsOf(id); of != nil {
+					putDefault(of, c.Key, c.Was)
+				}
+				return nil
+			}})
+		}
+	}
+	if len(old.Nodes) > 0 { // the first map has the space's anyway
+		options("", old.Defaults, now.Defaults)
+	}
+
 	for _, o := range now.Nodes {
 		if skip(o.ID) {
 			continue
@@ -64,6 +87,7 @@ func Changes(old, now Network) []Change {
 		if o.Name != was.Name {
 			add(NameChange, on, Rename(o.ID, was.Name))
 		}
+		options(o.ID, was.Defaults, o.Defaults)
 		endpoints := restore(func(node *Node) { node.Endpoints = was.Endpoints })
 		before := len(all)
 		if o.ToAllow() != was.ToAllow() {

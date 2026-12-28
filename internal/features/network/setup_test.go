@@ -192,7 +192,7 @@ func (a *admin) stage(want setup.Stage) setup.MachineView {
 func (a *admin) bare() domain.NodeID {
 	a.t.Helper()
 	var id domain.NodeID
-	a.ok(a.edits.Act(a.t.Context(), edit.AddMachine(nil, &id)))
+	a.ok(a.edits.Act(a.t.Context(), edit.AddMachine(nil, &id, a.setups.CanRun)))
 	return id
 }
 
@@ -308,7 +308,8 @@ func TestAMachineBecomesANodeOverSSH(t *testing.T) {
 	node := a.space().Draft.Node(v.Node)
 	at := netip.MustParseAddr("203.0.113.5")
 	want := domain.Node{ID: v.Node, Name: "rented", IPv4: node.IPv4, ClosedOff: true, Icon: "server", Switches: domain.Switches{Ingress: true, Relay: true, Egress: true},
-		Endpoints: []domain.Endpoint{{Transport: "reality", Addr: at, Port: 443}}, Camouflage: "www.example.net", Target: netip.MustParseAddrPort("192.0.2.80:443")}
+		Endpoints: []domain.Endpoint{{Transport: "reality", Addr: at, Port: 443}}, Camouflage: "www.example.net", Target: netip.MustParseAddrPort("192.0.2.80:443"),
+		Defaults: node.Defaults}
 	if fmt.Sprintf("%+v", *node) != fmt.Sprintf("%+v", want) {
 		t.Errorf("the draft has\n%+v\nand not\n%+v", *node, want)
 	}

@@ -19,7 +19,7 @@ func TestPageTypes(t *testing.T) {
 	const file = "../../../../../ui/src/api.gen.ts"
 	want := "// Written by `make types` from the Go types. Don't edit.\n"
 	for _, v := range []any{
-		View{}, setup.MachineView{}, setup.SwitchView{}, setup.CheckView{}, setup.StepView{}, edit.Alarm{}, edit.NodeView{}, edit.Setting{}, edit.LinkView{}, edit.TransportView{},
+		View{}, setup.MachineView{}, setup.SwitchView{}, setup.CheckView{}, setup.StepView{}, edit.Alarm{}, edit.NodeView{}, edit.Setting{}, edit.DefaultView{}, edit.LinkView{}, edit.TransportView{},
 		edit.TalkView{}, edit.Route{}, edit.ExitNode{}, edit.Change{}, edit.Word{}, edit.MapSummary{}, edit.Pull{},
 		edit.Samples{}, ActionRequest{}, PlaceRequest{}, ActionResponse{}, RecoveryKeyResponse{},
 	} {

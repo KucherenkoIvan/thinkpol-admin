@@ -89,13 +89,20 @@ const (
 	bareName  = "node"
 )
 
-// AddMachine puts one on the canvas that isn't set up yet.
-func (s *Space) AddMachine(at Position) (NodeID, error) {
+// AddMachine puts one on the canvas that isn't set up yet. The switches that are on by
+// default are picked, but for one that can't run beside those before it.
+func (s *Space) AddMachine(at Position, canRun func(Switches) error) (NodeID, error) {
 	id := s.nextID()
 	if err := s.put(id, at); err != nil {
 		return "", err
 	}
-	s.state.Machines[id] = Machine{Port: usualPort}
+	m := Machine{Port: usualPort}
+	for _, name := range s.state.Draft.SwitchDefaults(Switches{}).Names() {
+		if on := m.Picked.With(name, true); canRun(on) == nil {
+			m.Picked = on
+		}
+	}
+	s.state.Machines[id] = m
 	node := Node{ID: id, Bare: true, ClosedOff: true, Icon: "server", Name: s.freeName(bareName)}
 	return id, s.Edit(edit(func(n *Network) { n.Nodes = append(n.Nodes, node) }))
 }

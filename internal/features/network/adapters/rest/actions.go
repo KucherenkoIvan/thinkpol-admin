@@ -21,6 +21,8 @@ type ActionRequest struct {
 	// LAN and Tunnel are what this computer is to do.
 	LAN    bool `json:"lan"`
 	Tunnel bool `json:"tunnel"`
+	// Option is the key of a default. On is a node, or empty for the space.
+	Option string `json:"option"`
 }
 
 type PlaceRequest struct {
@@ -79,14 +81,14 @@ func (h *Handlers) do(ctx context.Context, r ActionRequest) (added domain.NodeID
 	case "decline":
 		return "", h.act.Decline(ctx, node)
 	}
-	action, known := r.action(&added)
+	action, known := r.action(&added, h.setups.CanRun)
 	if !known {
 		return "", httpapi.BadRequest("unknown_action", nil)
 	}
 	return added, h.act.Act(ctx, action)
 }
 
-func (r ActionRequest) action(added *domain.NodeID) (domain.Action, bool) {
+func (r ActionRequest) action(added *domain.NodeID, canRun func(domain.Switches) error) (domain.Action, bool) {
 	node, pair := domain.NodeID(r.On), domain.ParsePair(r.On)
 	var at *domain.Position
 	if r.Place != nil {
@@ -103,6 +105,7 @@ func (r ActionRequest) action(added *domain.NodeID) (domain.Action, bool) {
 		"switch-talk":      domain.SwitchTalk(pair),
 		"add-site":         domain.AddSite(node, r.To),
 		"remove-site":      domain.RemoveSite(node, r.To),
+		"default":          domain.SetDefault(node, r.Option, r.To),
 	}
 	if e, ok := edits[r.Do]; ok {
 		return domain.Do(e), true
@@ -119,7 +122,7 @@ func (r ActionRequest) action(added *domain.NodeID) (domain.Action, bool) {
 			return s.Restore(version)
 		},
 		"add":         edit.Add(at, added),
-		"add-machine": edit.AddMachine(at, added),
+		"add-machine": edit.AddMachine(at, added, canRun),
 	}
 	if at != nil {
 		actions["move"] = func(s *domain.Space) error { return s.Move(node, *at) }

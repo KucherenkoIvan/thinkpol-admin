@@ -135,7 +135,7 @@ function App() {
           <Canvas view={view} desk={desk} places={places} refused={refusal?.count ?? 0} showMenu={(id, at) => setMenu({ id, ...at })} />
           <Tools view={view} add={add} addComputer={() => setAddsComputer(true)} />
           <Windows view={view} desk={desk} places={places} />
-          {view.lacks === 'computer' && (addsComputer ?? !view.nodes.length) && <ThisComputer close={() => setAddsComputer(false)} />}
+          {view.lacks === 'computer' && (addsComputer ?? !view.nodes.length) && <ThisComputer view={view} close={() => setAddsComputer(false)} />}
           <Panel view={view} desk={desk} />
         </main>
       )}

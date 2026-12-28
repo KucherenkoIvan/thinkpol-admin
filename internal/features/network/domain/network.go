@@ -22,6 +22,9 @@ type Network struct {
 	Talks []Pair // devices that may talk to each other
 	// Default is the exit node of a device that has none of its own.
 	Default NodeID
+	// Defaults are the space's, and of each node. The two have all options that there are,
+	// or none in a network that was kept without them.
+	Defaults []Default
 	// Source is the spec that says all this, but for the nodes that aren't in the
 	// space yet. Empty after an edit, until it is written.
 	Source string
@@ -50,6 +53,8 @@ type Node struct {
 	Invite *Invite
 	// Bare is a machine that has to be set up over SSH first.
 	Bare bool
+	// Defaults are the options that it can have, none before it is in the space.
+	Defaults []Default
 }
 
 // InSpace is not so for a node that only the canvas has yet.

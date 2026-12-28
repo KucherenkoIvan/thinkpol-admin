@@ -1,5 +1,6 @@
 import { type PointerEvent, useEffect, useRef, useState } from 'react'
 import type { View } from './api.gen'
+import { Defaults } from './Defaults'
 import { cx, type Desk, ends, isPair, known, type Layer, useHands } from './desk'
 import type { Point } from './drawing'
 import { Age, Icon, Mark, when } from './parts'
@@ -38,6 +39,9 @@ export function TopBar({ view, desk, connected }: { view: View; desk: Desk; conn
         ))}
       </div>
       <div>
+        <button className="flat" aria-pressed={desk.panel === 'defaults'} onClick={() => toggle('defaults')}>
+          Defaults
+        </button>
         {view.version > 0 && (
           <button className="flat" aria-pressed={desk.panel === 'maps'} onClick={() => toggle('maps')}>
             Map {view.version}
@@ -93,14 +97,14 @@ export function Panel({ view, desk }: { view: View; desk: Desk }) {
   const publishing = desk.panel === 'publish'
   const goingOut = isPublishing(view)
   if (publishing && !goingOut && !toPublish(view)) return null
-  const title = publishing ? `Map ${view.version + (goingOut || view.unsent ? 0 : 1)}` : 'Maps'
+  const title = publishing ? `Map ${view.version + (goingOut || view.unsent ? 0 : 1)}` : desk.panel === 'maps' ? 'Maps' : 'Defaults'
   return (
     <section className="window panel" role="dialog" aria-label={title}>
       <header>
         <b>{title}</b>
         <Close close={() => change(() => ({ panel: '', selected: '' }))} />
       </header>
-      {!publishing ? <Maps view={view} /> : goingOut ? <Holders view={view} /> : view.unsent ? <Unsent /> : <Changes view={view} />}
+      {desk.panel === 'defaults' ? <Defaults of={view.defaults} /> : !publishing ? <Maps view={view} /> : goingOut ? <Holders view={view} /> : view.unsent ? <Unsent /> : <Changes view={view} />}
     </section>
   )
 }
