@@ -68,13 +68,12 @@
 //
 // # Switches
 //
-// Egress, endpoints and listen need a node that runs closed off, which one with
-// LAN or tunnel on can't, so the spec is refused: such a node lets others in by p2p
-// alone, and may relay. Whether a node with both off runs closed off is
-// for its config.json; where the map depends on it, one that the space has a use for
-// (ingress, relay, egress or a listener) counts as closed off and any other as a member's
-// machine ([Node.RunsClosedOff]): who sleeps, who picks entry nodes, who dials
-// whom by p2p.
+// Egress needs a node that runs closed off, which one with LAN or tunnel on can't, so
+// the spec is refused: such a node may let others in and relay. Whether a node with both
+// off runs closed off is for its config.json; where the map depends on it, one that the
+// space has a use for (ingress, relay, egress or a listener) counts as closed off and
+// any other as a member's machine ([Node.RunsClosedOff]): who sleeps, who picks entry
+// nodes, who dials whom by p2p.
 //
 // # Derivation
 //
@@ -145,6 +144,10 @@
 //     chains' exit nodes are left out before anything is derived from them, so
 //     neither section knows of the other node; an exit node that is also inside
 //     a path the node keeps stays visible as what it is there.
+//   - Telemetry: a node with ingress, relay or egress on gets the public half of the app's
+//     key. The admin's computer keeps all its paths and gets one, over the links there are,
+//     to each of those nodes that runs closed off, as a node answers its peers only: none
+//     where a relay would send anything another way for it.
 //   - Overlay MTU: both ends of a path get the smallest budget of the links
 //     between relays, or to a node that runs closed off, further on, over all their endpoints: the ends can't
 //     see those links, and a relay drops what is too long for one.
@@ -185,6 +188,9 @@
 // key, and a link added in between has its first secret for less than 30 days.
 // Without new maps nothing is replaced.
 //
+// The file also has the app's key, which opens join requests and the nodes' telemetry and
+// is never replaced, and which node is the admin's computer.
+//
 // The file is written before the map. A crash in between leaves secrets no node
 // has as the current ones and the nodes' own as the previous ones, and the next
 // build makes a map of them.
@@ -194,7 +200,7 @@
 // A backup ([Backup]) is one file of what the next map is made of on another computer:
 // the space's id and network, the link secrets, the last map's spec with the nodes'
 // public keys, the lists in the space's folder, and what the admin app adds. The signing
-// key isn't in it: a restore makes another. Nor is a private key of a node, which no map
+// key and the app's key aren't in it: a restored space makes others. Nor is a private key of a node, which no map
 // is built from. A line that names the format is followed by JSON in an anonymous NaCl box
 // to the X25519 form of the recovery key's public half, so the builder can make one
 // without the recovery key, and only that opens it. Nothing in it says who made it.

@@ -145,9 +145,9 @@ func ReadPublished(keysDir string, now time.Time) (*Published, error) {
 	return p, nil
 }
 
-func (p *Published) Version() uint64                   { return p.secrets.published.Version }
-func (p *Published) Space() netmap.SpaceID             { return p.keys.Space }
-func (p *Published) RequestKey() netmap.NodePrivateKey { return p.secrets.requestKey }
+func (p *Published) Version() uint64               { return p.secrets.published.Version }
+func (p *Published) Space() netmap.SpaceID         { return p.keys.Space }
+func (p *Published) AppKey() netmap.NodePrivateKey { return p.secrets.appKey }
 
 // Places are the links' that haven't been over for long, the oldest first.
 func (p *Published) Places() []Place { return slices.Clone(p.secrets.places) }
@@ -241,14 +241,12 @@ func (p *Published) AddPlace(name, server string) (join.Link, error) {
 		}
 	}
 	fresh := keyfile.NewNodeKeys()
-	if p.secrets.requestKey == (netmap.NodePrivateKey{}) {
-		p.secrets.requestKey = fresh.Map
-	}
 	p.secrets.places = append(p.secrets.places, Place{
 		Name: name, Node: fresh.ID.String(), Server: id, Transport: e.Transport, Credential: e.Credential, Until: link.Until,
 	})
-	link.Server, link.Admin = e, p.secrets.requestKey.Public()
-	return link, nil
+	link.Server = e
+	link.Admin, err = p.secrets.app()
+	return link, err
 }
 
 // Approve has the machine in the next map as a node, beside its place.

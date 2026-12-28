@@ -45,8 +45,11 @@ export function keep<T>(old: T, now: T): T {
   return now
 }
 
-// known are the links at a node, or the link itself, that have their health told.
-export const known = (view: View, on: string): LinkView[] =>
-  view.links.filter((l) => l.known && l.state !== 'new' && [l.id, l.from, l.to].includes(on))
+// published are the links of the live map at a node, or the link itself.
+export const published = (view: View, on: string): LinkView[] =>
+  view.links.filter((l) => l.state !== 'new' && [l.id, l.from, l.to].includes(on))
+
+// hasHealth: this computer is in the space, and so is what it is about.
+export const hasHealth = (view: View, on: string) => view.known > 0 && published(view, on).length > 0
 
 export const nameOf = (view: View, id: string) => view.nodes.find((node) => node.id === id)?.name ?? ''

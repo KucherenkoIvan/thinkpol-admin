@@ -76,7 +76,8 @@ func (e *FailedError) Error() string { return e.Reason }
 // Builder makes maps of the space, of the one that was read only. A device that
 // joins has a map made for it alone. The servers are named as in the last map.
 type Builder interface {
-	Build(ctx context.Context, space *domain.Space, anyway bool) error
+	// Build gives the computer, the admin's node, a way to ask every server how it is.
+	Build(ctx context.Context, space *domain.Space, computer domain.NodeID, anyway bool) error
 	// LastMap is as it was sent to the nodes.
 	LastMap() (sealed []byte, version uint64, err error)
 	// Invite may return an invite with an error: then only its map wasn't sent.
@@ -90,6 +91,9 @@ type Builder interface {
 // Machines say how the live network is doing, and take its last map.
 type Machines interface {
 	Health(ctx context.Context) (domain.Health, error)
+	// Watch has every node asked how it is while a page is open, until stop. Closely: the
+	// admin looks at one, so they say it again and again, with figures.
+	Watch(closely bool) (stop func())
 	// Samples are the last hour's delays in milliseconds, the newest last, 0 where
 	// nothing came through.
 	Samples(ctx context.Context, link domain.Pair) ([]float64, error)
@@ -108,7 +112,8 @@ type Live struct {
 	Name    string // the space's
 	Version uint64
 	Nodes   map[netip.Addr]domain.NodeID // by their overlay addresses
-	Servers []domain.NodeID              // and the computers that let devices in
+	Telling []domain.NodeID              // how they are
+	Servers []domain.NodeID
 }
 
 type LiveMap interface {
@@ -119,6 +124,9 @@ type LiveMap interface {
 	// Codes are the join codes of the machines that ask to join, by the places they ask for:
 	// sealed is what they left at the servers.
 	Codes(sealed map[string][]byte) (map[string]string, error)
+	// Records opens what a node said of itself, and leaves out what this app has no key for.
+	// Unreadable: the last one is such.
+	Records(node domain.NodeID, sealed [][]byte) (records []domain.Record, unreadable bool, err error)
 }
 
 // SpaceFiles are what a machine that is set up needs of the space. Nothing in them is secret.

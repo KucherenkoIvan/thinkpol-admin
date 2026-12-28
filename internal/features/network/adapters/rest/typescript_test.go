@@ -22,7 +22,7 @@ func TestPageTypes(t *testing.T) {
 	for _, v := range []any{
 		View{}, setup.MachineView{}, setup.SwitchView{}, setup.CheckView{}, setup.StepView{}, edit.Alarm{}, edit.NodeView{}, edit.HereSwitch{}, edit.Setting{}, edit.DefaultView{}, edit.LinkView{}, edit.TransportView{},
 		edit.TalkView{}, edit.Route{}, edit.ExitNode{}, edit.Change{}, edit.Word{}, edit.MapSummary{}, edit.Pull{},
-		edit.Samples{}, backup.BackupView{}, ActionRequest{}, PlaceRequest{}, ActionResponse{}, RecoveryKeyResponse{},
+		edit.Samples{}, edit.NodeHealth{}, edit.Happened{}, edit.LinkTold{}, backup.BackupView{}, ActionRequest{}, PlaceRequest{}, ActionResponse{}, RecoveryKeyResponse{},
 	} {
 		want += typescript(t, reflect.TypeOf(v))
 	}

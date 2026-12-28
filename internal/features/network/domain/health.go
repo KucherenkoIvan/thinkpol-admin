@@ -17,6 +17,11 @@ type Health struct {
 	// Builds are of the maps that this computer and the servers it asks run.
 	Builds map[NodeID]uint64
 	Links  map[Pair]LinkHealth // this computer's
+	// Telemetry is by who told it, this computer among them.
+	Telemetry map[NodeID]Telemetry
+	// Asked is since when the nodes are asked again and again: silence says something then.
+	// Zero while they only tell what changes.
+	Asked time.Time
 	// Codes are the join codes of the machines that ask to join, by their invites' places:
 	// both screens show the same.
 	Codes map[string]string

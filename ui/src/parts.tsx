@@ -71,7 +71,8 @@ export function Age({ since }: { since: number }) {
     return () => clearInterval(timer)
   }, [])
   const seconds = Math.max(0, Math.round((now - since) / 1000))
-  return <>{seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min`}</>
+  const minutes = Math.floor(seconds / 60)
+  return <>{seconds < 60 ? `${seconds} s` : minutes < 120 ? `${minutes} min` : minutes < 2880 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 1440)} d`}</>
 }
 
 export function when(at: number) {

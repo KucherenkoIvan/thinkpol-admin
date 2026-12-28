@@ -36,6 +36,9 @@ func DescribeSection(w io.Writer, s netmap.Section, names Names) error {
 	if s.SpaceName != "" || n.Name != "" {
 		p.line(0, "overlay name: %s.%s", n.Name, netmap.Zones(s.SpaceName)[0])
 	}
+	if !s.TelemetryKey.IsZero() {
+		p.line(0, "tells the admin app how it is, sealed to %v", s.TelemetryKey)
+	}
 	p.defaults(n.Defaults)
 	p.list(0, "listeners", len(n.Listeners), func(i int) {
 		l := n.Listeners[i]

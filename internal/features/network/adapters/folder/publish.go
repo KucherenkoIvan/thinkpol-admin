@@ -3,7 +3,11 @@ package folder
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
+
+	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
+	"github.com/KucherenkoIvan/thinkpol-vpn/telemetry"
 
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/devmap"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
@@ -13,15 +17,19 @@ import (
 const takeTime = 10 * time.Second
 
 // Build makes the next map of the space as it was read.
-func (f *Folder) Build(_ context.Context, space *domain.Space, anyway bool) error {
+func (f *Folder) Build(_ context.Context, space *domain.Space, computer domain.NodeID, anyway bool) error {
 	r, err := f.readFor(space)
 	if err != nil {
 		return err
 	}
+	id, err := netmap.ParseNodeID(string(computer))
+	if err != nil {
+		return f.outcome(err)
+	}
 	keys, err := devmap.LoadKeys(f.links.KeysDir, r.draft.Spec)
 	if err == nil {
 		_, err = devmap.BuildFile(r.draft.Spec, keys, devmap.BuildOptions{
-			KeysDir: f.links.KeysDir, Out: f.links.Map, Now: time.Now(), AllowCutOff: anyway,
+			KeysDir: f.links.KeysDir, Out: f.links.Map, Now: time.Now(), AllowCutOff: anyway, Computer: id,
 		})
 	}
 	return f.outcome(err)
@@ -87,4 +95,39 @@ func (f *Folder) unsent(err error) error {
 // Codes are the join codes of the machines that ask to join.
 func (f *Folder) Codes(sealed map[string][]byte) (map[string]string, error) {
 	return f.links.Codes(sealed, time.Now())
+}
+
+func (f *Folder) Records(node domain.NodeID, sealed [][]byte) (records []domain.Record, unreadable bool, err error) {
+	sealed = slices.DeleteFunc(slices.Clone(sealed), func(b []byte) bool { return len(b) == 0 })
+	if len(sealed) == 0 {
+		return nil, false, nil
+	}
+	id, err := netmap.ParseNodeID(string(node))
+	if err != nil {
+		return nil, false, err
+	}
+	published, err := devmap.ReadPublished(f.links.KeysDir, time.Now())
+	if err != nil {
+		return nil, false, err
+	}
+	for _, b := range sealed {
+		r, err := telemetry.Open(published.AppKey(), id, b)
+		if unreadable = err != nil; !unreadable {
+			records = append(records, recordOf(r))
+		}
+	}
+	return records, unreadable, nil
+}
+
+func recordOf(r telemetry.Record) domain.Record {
+	states := map[telemetry.State]domain.LinkState{telemetry.Up: domain.LinkUp, telemetry.Down: domain.LinkDown, telemetry.Suspended: domain.LinkSuspended}
+	of := domain.Record{At: r.At, Links: map[domain.NodeID]domain.LinkRecord{}, Problems: r.Problems}
+	for _, l := range r.Links {
+		to := domain.LinkRecord{State: states[l.State], Since: l.Since, Transport: l.Transport, Failure: l.LastFailure}
+		if l.Figures != nil {
+			to.Delay, to.Bytes = l.Figures.RoundTrip, l.Figures.BytesIn+l.Figures.BytesOut
+		}
+		of.Links[domain.NodeID(l.Neighbor.String())] = to
+	}
+	return of
 }

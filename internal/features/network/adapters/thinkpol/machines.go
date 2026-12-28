@@ -47,6 +47,10 @@ type Machines struct {
 	came    time.Time // the status
 	rates   map[string]float64
 	servers map[string]*localapiv1.WatchServersResponse
+	told    map[domain.NodeID]domain.Telemetry
+	pages   int       // that are open
+	close   int       // of them, those that look at one node
+	asked   time.Time // since when the nodes say it again and again
 	codes   map[string]string
 	self    domain.NodeID
 }
@@ -69,6 +73,20 @@ func (m *Machines) Samples(_ context.Context, link domain.Pair) ([]float64, erro
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return append([]float64{}, m.samples[link]...), nil
+}
+
+// Watch counts: the next status, in two seconds at most, has the nodes asked or left alone.
+// One that stops counts for a status more, as a page that turns to a Health tab comes back.
+func (m *Machines) Watch(closely bool) (stop func()) {
+	count := func(by int) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.pages += by; closely {
+			m.close += by
+		}
+	}
+	count(1)
+	return sync.OnceFunc(func() { time.AfterFunc(statusEvery, func() { count(-1) }) })
 }
 
 // Send gives thinkpol the last map, from where it spreads by itself.
@@ -121,7 +139,7 @@ func (m *Machines) Run(ctx context.Context) error {
 			return nil
 		}
 		m.mu.Lock()
-		m.status, m.servers, m.codes, m.self = nil, nil, nil, ""
+		m.status, m.servers, m.told, m.codes, m.self, m.asked = nil, nil, nil, nil, "", time.Time{}
 		m.health = domain.Health{Problem: short(links.Explain(err)), Sent: m.sent}
 		m.mu.Unlock()
 		m.changed()
@@ -137,10 +155,11 @@ func (m *Machines) Run(ctx context.Context) error {
 type question struct {
 	version      uint64
 	tun, servers string
+	now          bool
 }
 
 // follow reads the status until that fails, and beside it asks who this computer
-// is and how the servers are, anew when the question is another.
+// is and, while a page is open, how the servers are, anew when the question is another.
 func (m *Machines) follow(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -160,8 +179,13 @@ func (m *Machines) follow(ctx context.Context) error {
 		st, live := r.GetStatus(), m.folder.Live()
 		m.mu.Lock()
 		servers := reachable(st, live, m.self)
+		var ask []string
+		if m.pages > 0 {
+			ask = servers
+		}
+		closely := len(ask) > 0 && (m.close > 0 || m.health.Suspicious(live.Servers))
 		m.mu.Unlock()
-		now := question{st.GetMapVersion(), st.GetDataPlane().GetInterface(), strings.Join(servers, " ")}
+		now := question{st.GetMapVersion(), st.GetDataPlane().GetInterface(), strings.Join(ask, " "), closely}
 		again := now != asked
 		select {
 		case <-ended: // it failed, or nothing was asked yet
@@ -174,9 +198,15 @@ func (m *Machines) follow(ctx context.Context) error {
 		}
 		m.mu.Lock()
 		if now.tun != asked.tun {
-			m.self, m.servers, m.codes = "", nil, nil
+			m.self, m.servers, m.told, m.codes = "", nil, nil, nil
 		}
 		maps.DeleteFunc(m.servers, func(id string, _ *localapiv1.WatchServersResponse) bool { return !slices.Contains(servers, id) })
+		// After a sleep it takes the nodes a while to answer again.
+		if slept := wall().Sub(m.came).Abs() > 5*statusEvery; !closely {
+			m.asked = time.Time{}
+		} else if !asked.now || slept || now.tun != asked.tun {
+			m.asked = wall()
+		}
 		m.took(st)
 		m.show(live)
 		if !again {
@@ -187,20 +217,20 @@ func (m *Machines) follow(ctx context.Context) error {
 		stop = enough
 		go func() {
 			defer close(ended)
-			m.ask(asking, now, servers)
+			m.ask(asking, now, ask)
 		}()
 	}
 }
 
-// reachable are the space's servers that this computer has a path to, itself among
+// reachable are the space's nodes that tell and that this computer has a path to, itself among
 // them: about another one thinkpol answers nothing at all.
 func reachable(st *localapiv1.Status, live ports.Live, self domain.NodeID) []string {
 	var ids []string
-	if slices.Contains(live.Servers, self) {
+	if slices.Contains(live.Telling, self) {
 		ids = append(ids, string(self))
 	}
 	for _, p := range st.GetDataPlane().GetPeers() {
-		if slices.Contains(live.Servers, domain.NodeID(p.GetNodeId())) && !slices.Contains(ids, p.GetNodeId()) {
+		if slices.Contains(live.Telling, domain.NodeID(p.GetNodeId())) && !slices.Contains(ids, p.GetNodeId()) {
 			ids = append(ids, p.GetNodeId())
 		}
 	}
@@ -216,18 +246,32 @@ func (m *Machines) ask(ctx context.Context, q question, servers []string) {
 		<-ctx.Done()
 		return
 	}
-	stream, err := m.api.WatchServers(ctx, &localapiv1.WatchServersRequest{Servers: servers})
+	stream, err := m.api.WatchServers(ctx, &localapiv1.WatchServersRequest{Servers: servers, Now: q.now})
 	var asking map[string][]byte
 	for err == nil {
 		var r *localapiv1.WatchServersResponse
 		if r, err = stream.Recv(); err != nil {
 			return
 		}
+		id, came := domain.NodeID(r.GetServer()), wall()
+		records, locked, err := m.folder.Records(id, r.GetRecords())
+		made, madeLocked, madeErr := m.folder.Records(id, [][]byte{r.GetNow()})
 		m.mu.Lock()
 		if m.servers == nil {
-			m.servers = map[string]*localapiv1.WatchServersResponse{}
+			m.servers, m.told = map[string]*localapiv1.WatchServersResponse{}, map[domain.NodeID]domain.Telemetry{}
 		}
 		m.servers[r.GetServer()] = r
+		if err == nil && madeErr == nil { // or it is the folder's trouble, not the node's
+			var latest *domain.Record
+			if len(made) > 0 {
+				latest = &made[0]
+			}
+			told := m.told[id].With(records, latest, came)
+			if madeLocked || locked && latest == nil {
+				told = told.Locked()
+			}
+			m.told[id] = told
+		}
 		sealed := map[string][]byte{}
 		for _, r := range m.servers {
 			for _, w := range r.GetWaiting() {
@@ -268,7 +312,7 @@ func (m *Machines) whoAmI(ctx context.Context) error {
 // took counts what went over each link since the status before, and samples them.
 func (m *Machines) took(st *localapiv1.Status) {
 	m.rates = map[string]float64{}
-	now := time.Now()
+	now := wall()
 	bytes := func(st *localapiv1.Status, id string) (sum uint64) {
 		for _, n := range st.GetDataPlane().GetNeighbors() {
 			for _, l := range n.GetLinks() {
@@ -309,18 +353,51 @@ func (m *Machines) show(live ports.Live) {
 		for id, r := range m.servers {
 			h.Builds[domain.NodeID(id)] = r.GetMapVersion()
 		}
+		h.Asked, h.Telemetry = m.asked, maps.Clone(m.told)
 		if m.self != "" {
 			h.Builds[m.self] = m.status.GetMapVersion()
 			m.links(h.Links)
+			if h.Telemetry == nil {
+				h.Telemetry = map[domain.NodeID]domain.Telemetry{}
+			}
+			h.Telemetry[m.self] = m.own(h.Telemetry[m.self], h.Links)
 		}
 	}
-	// A map on its way is shown for a time.
-	other := !reflect.DeepEqual(h, m.health) || time.Since(m.sent) < domain.SpreadTime+2*statusEvery
+	// A map on its way is shown for a time, and what the nodes said gets old.
+	other := !reflect.DeepEqual(h, m.health) || time.Since(m.sent) < domain.SpreadTime+2*statusEvery || !m.asked.IsZero()
 	m.health = h
 	m.mu.Unlock()
 	if other {
 		m.changed()
 	}
+}
+
+// wall is the time that goes on while this computer sleeps.
+func wall() time.Time { return time.Now().Round(0) }
+
+// own is this computer's word, which is in the status, with the figures while they are looked at.
+func (m *Machines) own(t domain.Telemetry, links map[domain.Pair]domain.LinkHealth) domain.Telemetry {
+	now := domain.Record{Links: map[domain.NodeID]domain.LinkRecord{}, Problems: m.status.GetHealth().GetProblems()}
+	for _, n := range m.status.GetDataPlane().GetNeighbors() {
+		id := domain.NodeID(n.GetNodeId())
+		l := links[domain.Between(m.self, id)]
+		r := domain.LinkRecord{State: domain.LinkUp, Since: l.Since, Transport: l.Transport, Failure: n.GetLastFailure()}
+		if !m.asked.IsZero() {
+			r.Delay, r.Speed = n.GetRtt().AsDuration(), l.Traffic
+		}
+		switch {
+		case n.GetSuspended():
+			r.State = domain.LinkSuspended
+		case !n.GetUp():
+			r.State = domain.LinkDown
+		}
+		now.Links[id] = r
+	}
+	if !m.asked.IsZero() {
+		now.At = m.came
+	}
+	t.Heard, t.Unreadable, t.Latest, t.Ahead = now.At, false, &now, new(time.Duration)
+	return t
 }
 
 // allow is for config.json, which thinkpol reads when it starts. The plus keeps what this
@@ -366,14 +443,8 @@ func (m *Machines) links(all map[domain.Pair]domain.LinkHealth) {
 	for _, n := range m.status.GetDataPlane().GetNeighbors() {
 		pair := domain.Between(m.self, domain.NodeID(n.GetNodeId()))
 		l := domain.LinkHealth{Up: n.GetUp() || n.GetSuspended(), Traffic: m.rates[n.GetNodeId()]}
-		was, known := m.health.Links[pair]
-		switch {
-		case n.GetUp():
-			l.Since = n.GetUpSince().AsTime()
-		case known && was.Up:
-			l.Since = now
-		case known:
-			l.Since = was.Since
+		if since := cmp.Or(n.GetUpSince(), n.GetDownSince()); since != nil {
+			l.Since = since.AsTime()
 		}
 		for _, t := range n.GetLinks() {
 			if t.GetActive() {

@@ -158,7 +158,7 @@ func (s Space) Codes(sealed map[string][]byte, now time.Time) (map[string]string
 		if !asks || pl.Decision != devmap.Undecided {
 			continue
 		}
-		if r, err := join.OpenRequest(p.RequestKey(), request); err == nil {
+		if r, err := join.OpenRequest(p.AppKey(), request); err == nil {
 			codes[pl.Node] = codeOf(p, pl, r)
 		}
 	}
@@ -184,7 +184,7 @@ func (s Space) seen(ctx context.Context) map[string]bool {
 func requestAt(p *devmap.Published, pl devmap.Place, waiting []*localapiv1.WaitingJoinRequest) (r join.Request, asked bool, err error) {
 	for _, w := range waiting {
 		if w.GetPlace() == pl.Node {
-			r, err = join.OpenRequest(p.RequestKey(), w.GetSealed())
+			r, err = join.OpenRequest(p.AppKey(), w.GetSealed())
 			return r, true, err
 		}
 	}

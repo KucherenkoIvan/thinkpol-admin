@@ -37,8 +37,11 @@ type Secrets struct {
 	// now is when the map is built.
 	now    time.Time
 	places []Place
-	// requestKey opens what machines with a link ask; zero before the first link.
-	requestKey netmap.NodePrivateKey
+	// appKey opens what is sealed to the admin app: join requests and the nodes' telemetry.
+	// It is zero until something needs it.
+	appKey netmap.NodePrivateKey
+	// computer is the admin's node, zero while no map was told.
+	computer netmap.NodeID
 	// published is nil in a file older than links; before is what the file had.
 	published, before *published
 	// last is nil if the file has none; next is the map's being built.
@@ -51,14 +54,15 @@ type secret struct {
 }
 
 type secretsJSON struct {
-	Comment    string            `json:"comment"`
-	Space      string            `json:"space-id"`
-	Made       time.Time         `json:"made"`
-	Secrets    map[string]secret `json:"secrets"`
-	RequestKey []byte            `json:"request-key,omitempty"`
-	Places     []Place           `json:"places,omitempty"`
-	Published  *published        `json:"published,omitempty"`
-	LastMap    *mapShape         `json:"last-map,omitempty"`
+	Comment   string            `json:"comment"`
+	Space     string            `json:"space-id"`
+	Made      time.Time         `json:"made"`
+	Secrets   map[string]secret `json:"secrets"`
+	AppKey    []byte            `json:"request-key,omitempty"` // as in the files there are
+	Computer  string            `json:"computer,omitempty"`
+	Places    []Place           `json:"places,omitempty"`
+	Published *published        `json:"published,omitempty"`
+	LastMap   *mapShape         `json:"last-map,omitempty"`
 }
 
 // NewSecrets reads crypto/rand when random is nil.
@@ -83,7 +87,7 @@ func readSecrets(path string, space netmap.SpaceID, now time.Time) (*Secrets, er
 	var f secretsJSON
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
-	if d.Decode(&f) != nil || f.Made.IsZero() || !f.LastMap.wellFormed() || f.RequestKey != nil && len(f.RequestKey) != len(netmap.NodePrivateKey{}) {
+	if d.Decode(&f) != nil || f.Made.IsZero() || !f.LastMap.wellFormed() || f.AppKey != nil && len(f.AppKey) != len(netmap.NodePrivateKey{}) {
 		return nil, fmt.Errorf("%s: not a file of link secrets; restore it, or remove it to give every link a new secret, which cuts off every node until it has the next map", path)
 	}
 	if f.Space != space.String() {
@@ -92,7 +96,12 @@ func readSecrets(path string, space netmap.SpaceID, now time.Time) (*Secrets, er
 	s := NewSecrets(space, f.Made, nil)
 	s.kept, s.last, s.now, s.places, s.published = f.Secrets, f.LastMap, now, f.Places, f.Published
 	s.before = f.Published
-	copy(s.requestKey[:], f.RequestKey)
+	copy(s.appKey[:], f.AppKey)
+	if f.Computer != "" {
+		if s.computer, err = netmap.ParseNodeID(f.Computer); err != nil {
+			return nil, fmt.Errorf("%s: computer: %w", path, err)
+		}
+	}
 	return s, nil
 }
 
@@ -101,8 +110,11 @@ func (s *Secrets) stage(path string) (staged, error) {
 		Comment: "thinkpol keys. Link secrets of the last map built: private, keep it where maps are built.",
 		Space:   s.space.String(), Made: s.made.UTC(), Secrets: s.used, Published: s.published, LastMap: s.next,
 	}
-	if s.requestKey != (netmap.NodePrivateKey{}) {
-		f.RequestKey = s.requestKey[:]
+	if s.appKey != (netmap.NodePrivateKey{}) {
+		f.AppKey = s.appKey[:]
+	}
+	if !s.computer.IsZero() {
+		f.Computer = s.computer.String()
 	}
 	for _, p := range s.places {
 		if s.now.Before(p.Until.Add(LinkLife)) { // shown as ended until then
@@ -155,6 +167,16 @@ func (s *Secrets) get(from, to netmap.NodeID, what string, size int) (secret, er
 	return v, nil
 }
 
+// app is the public half of the app's key, which it makes if there is none.
+func (s *Secrets) app() (netmap.NodePublicKey, error) {
+	if s.appKey == (netmap.NodePrivateKey{}) {
+		if _, err := io.ReadFull(s.random, s.appKey[:]); err != nil {
+			return netmap.NodePublicKey{}, err
+		}
+	}
+	return s.appKey.Public(), nil
+}
+
 type BuildOptions struct {
 	KeysDir string
 	Out     string
@@ -167,6 +189,9 @@ type BuildOptions struct {
 	Force bool
 	// AllowCutOff builds a map that cuts nodes off from the network.
 	AllowCutOff bool
+	// Computer is the admin's node, which gets paths to all servers; zero:
+	// that of the last map.
+	Computer netmap.NodeID
 	// Lookup nil: the system's DNS.
 	Lookup Lookup
 }
@@ -213,6 +238,9 @@ func BuildFile(s *Spec, k Keys, o BuildOptions) (Built, error) {
 	secrets, b, err := nextSecrets(path, k, o, verr == nil)
 	if err != nil {
 		return Built{}, err
+	}
+	if !o.Computer.IsZero() {
+		secrets.computer = o.Computer
 	}
 	if b.Version = o.Version; b.Version == 0 {
 		b.Version = NextVersion(o.Now, deployed, k.Trust())

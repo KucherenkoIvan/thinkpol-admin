@@ -77,6 +77,7 @@ type alone struct{ a *admin }
 func (o alone) Health(context.Context) (domain.Health, error) {
 	return domain.Health{Self: o.a.node("laptop")}, nil
 }
+func (alone) Watch(bool) func() { return func() {} }
 func (alone) Samples(context.Context, domain.Pair) ([]float64, error) {
 	return nil, nil
 }

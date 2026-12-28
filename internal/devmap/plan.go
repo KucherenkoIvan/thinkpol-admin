@@ -171,7 +171,7 @@ func Plan(s *Spec, k Keys, version uint64, secrets *Secrets) (netmap.Contents, N
 	if len(s.Nodes) == 0 {
 		return netmap.Contents{}, nil, &Error{File: s.File, Msg: "no nodes"}
 	}
-	s = s.withNeededPaths()
+	s = s.of(k.nameOf(secrets.computer)).withNeededPaths()
 	p := &planner{s: s, k: k, secrets: secrets}
 	// Each phase needs what the one before it built.
 	if err := p.resolveNodes(); err != nil {
@@ -212,6 +212,12 @@ func Plan(s *Spec, k Keys, version uint64, secrets *Secrets) (netmap.Contents, N
 
 	c := netmap.Contents{SpaceID: k.Space, Version: version, RecoveryKey: k.RecoveryKey, Recovery: k.Recovery, Blobs: p.header}
 	for i, n := range s.Nodes {
+		if n.tells() {
+			var err error
+			if p.sections[i].TelemetryKey, err = secrets.app(); err != nil {
+				return netmap.Contents{}, nil, err
+			}
+		}
 		if err := checkWithTransports(p.sections[i]); err != nil {
 			return netmap.Contents{}, nil, p.fail(n, "%v", err)
 		}
@@ -303,7 +309,7 @@ func (s *Spec) chainsOf(n Node) []Chain {
 func (s *Spec) withNeededPaths() *Spec {
 	hidden := func(node, peer int) bool {
 		endsAtPeer := func(ch Chain) bool { return ch.ExitNode == peer }
-		return s.Nodes[node].Tunnel && slices.ContainsFunc(s.Chains, endsAtPeer) &&
+		return node != s.node(s.computer) && s.Nodes[node].Tunnel && slices.ContainsFunc(s.Chains, endsAtPeer) &&
 			!slices.ContainsFunc(s.chainsOf(s.Nodes[node]), endsAtPeer)
 	}
 	out := *s
@@ -311,7 +317,70 @@ func (s *Spec) withNeededPaths() *Spec {
 		a, b := p.Nodes[0], p.Nodes[len(p.Nodes)-1]
 		return hidden(a, b) || hidden(b, a)
 	})
+	return out.withPathsToTelemetry()
+}
+
+// of has the admin's computer in it.
+func (s *Spec) of(computer string) *Spec {
+	out := *s
+	out.computer = computer
 	return &out
+}
+
+// tells: it tells the admin app how it is.
+func (n Node) tells() bool { return n.Ingress || n.Relay || n.Egress }
+
+// withPathsToTelemetry adds the paths over which the admin's computer hears from the nodes
+// that run closed off: thinkpol asks only a peer. They go over links that are there, and
+// only as far as no relay sends anything another way for them; a node without such a path
+// stays out of reach.
+func (s *Spec) withPathsToTelemetry() *Spec {
+	computer := s.node(s.computer)
+	if computer < 0 {
+		return s
+	}
+	before, err := s.routes()
+	if err != nil {
+		return s
+	}
+	out := s
+	add := func(nodes ...int) {
+		p := Path{Nodes: nodes}
+		next := *out
+		next.Paths = append(slices.Clone(out.Paths), p)
+		if routes, err := next.routes(); err == nil && s.opens(p) && before.stayIn(routes) {
+			out = &next
+		}
+	}
+	for to, n := range s.Nodes {
+		if to == computer || !n.RunsClosedOff() || !n.tells() || s.pathTo(computer, to) {
+			continue
+		}
+		if s.linked(computer, to) {
+			add(computer, to)
+		}
+		if out.pathTo(computer, to) {
+			continue
+		}
+		for via := range s.Nodes {
+			if via == to || !s.linked(computer, via) {
+				continue
+			}
+			for _, way := range s.ways(via, to) {
+				if !slices.Contains(way, computer) {
+					add(append([]int{computer, via}, way...)...)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// stayIn: now has each route as it was.
+func (f forwarding) stayIn(now forwarding) bool {
+	return !slices.ContainsFunc(f, func(r route) bool {
+		return !slices.Equal(r.next, now[now.find(r.at, r.dest)].next)
+	})
 }
 
 func (p *planner) resolveNodes() error {

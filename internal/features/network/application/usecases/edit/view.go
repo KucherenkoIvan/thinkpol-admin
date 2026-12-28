@@ -69,6 +69,7 @@ func state(before, now, same bool) State {
 type Alarm struct {
 	On      string   `json:"on"` // a node or a pair
 	Name    string   `json:"name"`
+	Says    string   `json:"says"`
 	Since   int64    `json:"since"`
 	Affects []string `json:"affects"`
 }
@@ -99,6 +100,24 @@ type NodeView struct {
 	InviteURL  string        `json:"inviteUrl"`
 	Expires    int64         `json:"expires"`
 	JoinCode   string        `json:"joinCode"`
+	Wrong      string        `json:"wrong"` // what is, as the card says it
+	Health     NodeHealth    `json:"health"`
+}
+
+// NodeHealth is known while the admin looks, and what is wrong at any time.
+type NodeHealth struct {
+	Says     string     `json:"says"`     // why nothing comes from it
+	Since    int64      `json:"since"`    // 0 where it isn't known
+	Problems []string   `json:"problems"` // as it tells them
+	Happened []Happened `json:"happened"` // in the last minutes, the newest first
+}
+
+// Happened is on the link to a node, or a problem of the node's own.
+type Happened struct {
+	At    int64  `json:"at"`
+	Link  string `json:"link"`
+	Says  string `json:"says"`
+	Wrong bool   `json:"wrong"`
 }
 
 // HereSwitch can be pressed unless Cant says why not.
@@ -137,10 +156,22 @@ type LinkView struct {
 	InUse      string          `json:"inUse"`
 	Traffic    float64         `json:"traffic"`
 	Transports []TransportView `json:"transports"`
+	Told       []LinkTold      `json:"told"`
 
 	Suspend        string `json:"suspend"` // "true", "false", or empty: as the nodes say
 	SuspendChanged bool   `json:"suspendChanged"`
 	MaySuspend     bool   `json:"maySuspend"`
+}
+
+// LinkTold is one end's word on a link.
+type LinkTold struct {
+	By        domain.NodeID    `json:"by"`
+	State     domain.LinkState `json:"state"`
+	Since     int64            `json:"since"` // 0 where it isn't known, as Delay and Speed
+	Transport string           `json:"transport"`
+	Failure   string           `json:"failure"` // the last
+	Delay     float64          `json:"delay"`   // milliseconds
+	Speed     float64          `json:"speed"`   // Mbit/s
 }
 
 type TransportView struct {
@@ -210,6 +241,7 @@ type drawing struct {
 	domain.CanvasReadModel
 	comparison
 	health domain.Health
+	news   domain.News
 }
 
 // current is the draft as the space would have it by now. Somebody else may write
@@ -235,7 +267,7 @@ func NewView(m domain.CanvasReadModel, health domain.Health, now time.Time) View
 	m = current(m, now)
 	last := m.Last()
 	health = health.WithComputer(m.Computer, last, m.Restored)
-	d := drawing{CanvasReadModel: m, comparison: compare(last.Network, m.Draft), health: health}
+	d := drawing{CanvasReadModel: m, comparison: compare(last.Network, m.Draft), health: health, news: domain.NewNews(last.Network, health, now)}
 	v := View{
 		Lacks: m.Lacks, Name: m.Name, Problem: health.Problem, Allow: health.Allow, Version: last.Version, Publishing: last.OnItsWay(health, now), NodeCount: len(d.old.Nodes),
 		Alarms: d.alarms(), Nodes: []NodeView{}, Links: []LinkView{}, Talks: []TalkView{}, Routes: d.routes(),
@@ -300,22 +332,44 @@ func (d drawing) number(build uint64) int {
 	return 0
 }
 
+// down is not so for a link of this computer's with a member's machine, which may be off.
 func (d drawing) down(p domain.Pair) bool {
 	l, known := d.health.Links[p]
-	return known && !l.Up && d.old.Link(p) != nil
+	_, broken := d.news.Broken[p]
+	return d.old.Link(p) != nil && (broken || known && !l.Up && d.old.Node(p.Other(d.health.Self)).Serves())
+}
+
+func (d drawing) downSince(p domain.Pair) int64 {
+	if l, known := d.health.Links[p]; known && !l.Up {
+		return millis(l.Since)
+	}
+	return millis(d.news.Broken[p].Since)
+}
+
+// wrong is what the card of a node says is.
+func (d drawing) wrong(id domain.NodeID) string {
+	if d.news.Unheard[id] == domain.Lost {
+		return words("lost")
+	}
+	return words(d.news.Ails(id))
 }
 
 func (d drawing) alarms() []Alarm {
 	alarms := []Alarm{}
+	for _, n := range d.old.Nodes {
+		if says := d.wrong(n.ID); says != "" {
+			alarms = append(alarms, Alarm{On: string(n.ID), Name: d.name(n.ID), Says: says, Affects: []string{}})
+		}
+	}
 	for _, l := range d.old.Links {
 		if !d.down(l.Pair) {
 			continue
 		}
 		affects := []string{}
-		if device, _ := d.all.Ends(l.Pair); !d.old.Node(device).ClosedOff {
+		if device, _ := d.all.Ends(l.Pair); l.Has(d.health.Self) && !d.old.Node(device).ClosedOff {
 			affects = append(affects, d.name(device)+" "+d.wayAround(device))
 		}
-		alarms = append(alarms, Alarm{On: l.String(), Name: d.names(l.Pair, " – "), Since: millis(d.health.Links[l.Pair].Since), Affects: affects})
+		alarms = append(alarms, Alarm{On: l.String(), Name: d.names(l.Pair, " – "), Says: "no answer", Since: d.downSince(l.Pair), Affects: affects})
 	}
 	return alarms
 }
@@ -337,6 +391,7 @@ func (d drawing) node(n domain.Node) NodeView {
 		Hostname: n.Name, Switches: []HereSwitch{}, Settings: []Setting{}, Defaults: []DefaultView{}, ExitNode: d.now.ExitNodeFor(n.ID), Waiting: n.Invite != nil,
 	}
 	v.UpToDate = v.Has == d.Last().Version
+	v.Wrong, v.Health = d.wrong(n.ID), d.told(n.ID)
 	if d.Name != "" {
 		v.Hostname += "." + d.Name + ".tpol.internal"
 	}
@@ -451,6 +506,8 @@ func (d drawing) says(n domain.Node, v NodeView) (network, overlay string) {
 		return both("waiting")
 	case v.State == New: // somebody wrote it in the spec
 		return both("new")
+	case v.Wrong != "":
+		return both(v.Wrong)
 	case n.ID == d.health.Self && d.health.Allow != "":
 		return both("doesn't allow " + string(d.health.Refuses.Names()[0]))
 	case !n.ClosedOff && v.ExitNode == "":
@@ -482,11 +539,17 @@ func (d drawing) link(l domain.Link) LinkView {
 	health, known := d.health.Links[l.Pair]
 	v := LinkView{
 		ID: l.String(), From: from, To: to, State: state(was != nil, now != nil, was != nil && l.Equal(*was)),
-		Known: known, Down: d.down(l.Pair), InUse: cmp.Or(health.Transport, l.First()), Traffic: health.Traffic, Transports: []TransportView{},
+		Known: known, Down: d.down(l.Pair), InUse: cmp.Or(health.Transport, l.First()), Traffic: health.Traffic, Transports: []TransportView{}, Told: []LinkTold{},
 		Suspend: l.Suspend, SuspendChanged: was != nil && l.Suspend != was.Suspend, MaySuspend: d.all.MaySuspend(l.Pair),
 	}
 	if v.Down {
-		v.Since = millis(health.Since)
+		v.Since = d.downSince(l.Pair)
+	}
+	for _, t := range d.news.Told(l.Pair) {
+		v.Told = append(v.Told, LinkTold{
+			By: t.By, State: t.State, Since: millis(t.Since), Transport: t.Transport, Failure: words(t.Failure),
+			Delay: float64(t.Delay.Microseconds()) / 1000, Speed: t.Speed,
+		})
 	}
 	for _, t := range l.Transports {
 		view := TransportView{Name: t.Name, On: !t.Off}
@@ -495,7 +558,7 @@ func (d drawing) link(l domain.Link) LinkView {
 		}
 		switch {
 		case t.Off || was == nil || !known:
-		case v.Down:
+		case v.Down, !health.Up:
 			view.Says = "no answer"
 		case t.Name == health.Transport:
 			view.Says = "in use"
