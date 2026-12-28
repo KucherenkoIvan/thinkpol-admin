@@ -225,6 +225,12 @@ func (s *source) setLinks(want domain.Network, _ []source) error {
 				return err
 			}
 		}
+		if now := s.network().Link(l.Pair); now != nil && now.Suspend != l.Suspend {
+			a, b := ends(want, l.Pair)
+			if err := s.take(s.SetSuspend(a.Name, b.Name, l.Suspend)); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

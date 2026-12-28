@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -341,7 +342,7 @@ func TestPlanNeedsEveryNodesKeys(t *testing.T) {
 func TestReferenceIsTheFormat(t *testing.T) {
 	// Every field the parser knows appears in the reference spec.
 	for _, field := range []string{"space:", "ipv4:", "ipv6:", "stun:", "nostr:", "lists:", "file:", "nodes:", "name:", "lan:", "tunnel:", "endpoints:", "listen:", "reality:", "target:", "server_names:", "ingress:", "relay:", "egress:", "paths:", "rules:", "chains: [", "chains:", "exit:", "exits:", "links:", "between:", "transports:", "fallback:", "by_egress_interface:", "presets:", "domestic:", "chain:",
-		"defaults:", "kill_switch:", "split_tunnel:", "allow_local_network:", "connect_on_boot:", "dns:", "link_redial_interval_ms:", "wakeup_limit_seconds:", "idle_check:"} {
+		"defaults:", "kill_switch:", "split_tunnel:", "allow_local_network:", "connect_on_boot:", "dns:", "link_redial_interval_ms:", "suspend_idle_links:", "wakeup_limit_seconds:", "idle_check:"} {
 		if !bytes.Contains([]byte(Reference), []byte("\n"+field)) && !bytes.Contains([]byte(Reference), []byte(" "+field)) {
 			t.Errorf("reference spec lacks %s", field)
 		}
@@ -768,12 +769,27 @@ func TestAP2PLink(t *testing.T) {
 		"no other path to what is behind it":    {behind, "paths: a and b need another path"},
 		"nothing else in the link":              {pairSpec + fmt.Sprintf(between, "p2p"), "a and s find a p2p link"},
 		"no path to the server itself":          {strings.NewReplacer("  - [a, home]\n", "", "[a, home], transports: [p2p]", "[a, relay], transports: [p2p, udp]").Replace(homeSpec), "a and relay find a p2p link"},
+		"a suspended link of two relays":        {strings.Replace(loop, "home], transports: [p2p]}", "home], transports: [p2p]}\n  - {between: [relay, home], suspend: true}", 1), "relay and home can't suspend their link"},
 		"each needs the other":                  {loop, "a and relay find a p2p link"},
 		"a server without endpoints and no p2p": {strings.Replace(homeSpec, "links:\n  - {between: [a, home], transports: [p2p]}\n", "", 1), "neither a nor home has endpoints"},
 	} {
 		f := newFixture(t, "spec.yaml", []byte(test.spec), nil)
 		if _, _, err := Plan(f.spec, f.keys, 1, nil); err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestALinksSuspendIsItsDialers(t *testing.T) {
+	const links = "  - {between: [phone, s2], suspend: false}\n  - {between: [s1, a], transports: [udp], suspend: true}\n  - {between: [b, s1], transports: [udp]}\n"
+	_, secs, _ := newFixture(t, "spec.yaml", []byte(cutSpec+"links:\n"+links), nil).sections(t, 1)
+	for node, want := range map[string]string{"phone": "false", "a": "true", "b": "none"} {
+		got, l := "none", secs[node].Links[0]
+		if l.Suspend != nil {
+			got = strconv.FormatBool(*l.Suspend)
+		}
+		if got != want || len(l.Endpoints) != 1 {
+			t.Errorf("%s: %s, want %s, by %+v", node, got, want, l.Endpoints)
 		}
 	}
 }

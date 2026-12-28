@@ -2,6 +2,7 @@ package folder
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/devmap"
@@ -60,6 +61,9 @@ func project(s *devmap.Spec, ids ids) domain.Network {
 	links, _ := devmap.Links(s) // the look ahead tells what is wrong
 	for _, l := range links {
 		link := domain.Link{Pair: domain.Between(id(l.From), id(l.To))}
+		if suspend := s.SuspendOf(l); suspend != nil {
+			link.Suspend = strconv.FormatBool(*suspend)
+		}
 		order := s.TransportsOf(l)
 		for _, t := range order {
 			link.Transports = append(link.Transports, domain.Transport{Name: t})

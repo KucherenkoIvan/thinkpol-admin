@@ -81,6 +81,7 @@ type Pair struct{ A, B NodeID }
 type Link struct {
 	Pair
 	Transports []Transport // tried in this order
+	Suspend    string      // "true" or "false", or empty: as the nodes say
 }
 
 type Transport struct {
@@ -126,7 +127,17 @@ func (l Link) First() string {
 	return l.Transports[0].Name
 }
 
-func (l Link) Equal(o Link) bool { return slices.Equal(l.Transports, o.Transports) }
+func (l Link) Equal(o Link) bool {
+	return slices.Equal(l.Transports, o.Transports) && l.Suspend == o.Suspend
+}
+
+// MaySuspend is not so between two that others get through.
+func (n Network) MaySuspend(p Pair) bool {
+	return slices.ContainsFunc([]NodeID{p.A, p.B}, func(id NodeID) bool {
+		o := n.Node(id)
+		return o != nil && !o.ClosedOff && !o.Ingress && !o.Relay && !o.Egress
+	})
+}
 
 // Addresses has the one used first, and those of its family beside it.
 func (n Node) Addresses() []netip.Addr {

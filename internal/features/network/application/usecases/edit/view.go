@@ -125,6 +125,10 @@ type LinkView struct {
 	InUse      string          `json:"inUse"`
 	Traffic    float64         `json:"traffic"`
 	Transports []TransportView `json:"transports"`
+
+	Suspend        string `json:"suspend"` // "true", "false", or empty: as the nodes say
+	SuspendChanged bool   `json:"suspendChanged"`
+	MaySuspend     bool   `json:"maySuspend"`
 }
 
 type TransportView struct {
@@ -454,6 +458,7 @@ func (d drawing) link(l domain.Link) LinkView {
 	v := LinkView{
 		ID: l.String(), From: from, To: to, State: state(was != nil, now != nil, was != nil && l.Equal(*was)),
 		Known: known, Down: d.down(l.Pair), InUse: cmp.Or(health.Transport, l.First()), Traffic: health.Traffic, Transports: []TransportView{},
+		Suspend: l.Suspend, SuspendChanged: was != nil && l.Suspend != was.Suspend, MaySuspend: d.all.MaySuspend(l.Pair),
 	}
 	if v.Down {
 		v.Since = millis(health.Since)

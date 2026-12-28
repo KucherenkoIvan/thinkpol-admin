@@ -210,6 +210,45 @@ func TestAnEditChangesOnlyItsLines(t *testing.T) {
 	}
 }
 
+// The order of a link's transports and whether it suspends share an entry, and each
+// comes and goes without the other.
+func TestALinksEntryKeepsWhatElseItSays(t *testing.T) {
+	first := editFixture(t)
+	suspend := func(s *Spec, to string) (*Spec, error) { return s.SetSuspend("server-1", "laptop", to) }
+	order := func(s *Spec, to string) (*Spec, error) {
+		return s.SetTransports("laptop", "server-1", strings.Fields(to))
+	}
+	s := first
+	for i, step := range []struct {
+		edit     func(*Spec, string) (*Spec, error)
+		to, want string
+	}{
+		{suspend, "", ""},
+		{suspend, "true", "suspend: true"},
+		{order, "reality udp", "suspend: true, transports: [reality, udp]"},
+		{suspend, "false", "suspend: false, transports: [reality, udp]"},
+		{order, "udp reality", "suspend: false"},
+		{order, "reality", "suspend: false, transports: [reality]"},
+		{suspend, "", "transports: [reality]"},
+		{suspend, "true", "transports: [reality], suspend: true"},
+		{order, "udp reality", "suspend: true"},
+		{suspend, "", ""},
+	} {
+		next, err := step.edit(s, step.to)
+		if err != nil {
+			t.Fatalf("step %d: %v", i, err)
+		}
+		s = next
+		_, entry, _ := strings.Cut(diff(first.Source, s.Source), "]\n+  ")
+		if got := strings.ReplaceAll(entry, "\n+  ", ", "); got != step.want {
+			t.Errorf("step %d: %q, want %q", i, got, step.want)
+		}
+	}
+	if len(s.Orders) > 0 {
+		t.Errorf("left: %+v", s.Orders)
+	}
+}
+
 func TestTheSwitchesOfANodeThatWasAdded(t *testing.T) {
 	s := editFixture(t)
 	at := Listening{[]Address{{Transport: "reality", AddrPort: ap("[2001:db8::7]:443")}}, ap("[2001:db8::80]:443"), "www.example.net"}

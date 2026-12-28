@@ -137,7 +137,7 @@ func LookAhead(s *Spec, k Keys, keysDir string, now time.Time) (Preview, error) 
 		for _, l := range r.Section.Links {
 			ends := [2]netmap.NodeID{r.Section.Node.ID, l.Peer}
 			// what thinkpol compares to keep a connection (path.Node.Update)
-			if old, both := before[ends]; both && !reflect.DeepEqual(old, l) {
+			if old, both := before[ends]; both && !reflect.DeepEqual(old.Endpoints, l.Endpoints) {
 				p.Reconnect = append(p.Reconnect, ends)
 			}
 		}
