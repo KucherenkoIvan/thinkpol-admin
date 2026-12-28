@@ -460,7 +460,7 @@ describe('the page', { concurrency: 3 }, () => {
     await page.getByRole('alert').waitFor()
     await type(o.panel, 'udp idle check', '30s-1m')
     await pick(o.panel, 'Egress', 'on')
-    await type(o.panel, 'Phone apps', 'org.example.browser')
+    await type(o.panel, 'Apps on phones', 'org.example.browser')
     await o.changes(4)
 
     await o.open('nas')
@@ -477,7 +477,7 @@ describe('the page', { concurrency: 3 }, () => {
     await o.gone(nas.getByRole('button', { name: /^Drop/ }))
     assert.equal(await nas.getByRole('combobox', { name: 'Kill switch' }).locator('option:checked').textContent(), 'on')
     assert.equal(await nas.getByRole('textbox', { name: 'udp idle check' }).getAttribute('placeholder'), '30s-1m')
-    assert.equal(await nas.getByRole('textbox', { name: 'Phone apps' }).getAttribute('placeholder'), 'org.example.browser')
+    assert.equal(await nas.getByRole('textbox', { name: 'Apps on phones' }).getAttribute('placeholder'), 'org.example.browser')
 
     const window = await o.addNode('root@rented')
     await window.getByRole('switch', { name: 'Egress', checked: true }).waitFor()

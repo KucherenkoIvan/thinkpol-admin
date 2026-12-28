@@ -9,7 +9,7 @@ const options: Record<string, string> = {
   allow_local_network: 'Local network',
   connect_on_boot: 'Connect on boot',
   'dns.upstream': 'DNS',
-  apps: 'Phone apps',
+  apps: 'Apps on phones',
 }
 
 const timings: Record<string, string> = { wakeup_limit_seconds: 'wake-up, s', idle_check: 'idle check' }
