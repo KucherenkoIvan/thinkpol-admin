@@ -28,7 +28,7 @@ func small() *Space {
 		return n
 	}
 	device := func(id string) Node {
-		return Node{ID: NodeID(id), Name: id, Switches: Switches{Tunnel: true}, Icon: "laptop", ExitNode: "relay-home"}
+		return Node{ID: NodeID(id), Name: id, Switches: Switches{LAN: true, Tunnel: true}, Icon: "laptop", ExitNode: "relay-home"}
 	}
 	n := Network{
 		Nodes: []Node{device("laptop"), device("desktop"), device("nas"), server("relay-home", "192.0.2.10"), server("relay", "198.51.100.7")},
@@ -304,7 +304,10 @@ func TestWhatALineWouldDo(t *testing.T) {
 	}
 	// a computer that lets devices in takes one that waits, and no other
 	home := reread(t, s)
-	home = with(t, home, func(f *Folder) { f.Shown = f.Shown.Clone(); f.Shown.Node("nas").Switches = Switches{Ingress: true, LAN: true} })
+	home = with(t, home, func(f *Folder) {
+		f.Shown = f.Shown.Clone()
+		f.Shown.Node("nas").Switches = Switches{Ingress: true, LAN: true}
+	})
 	if err := reread(t, home).Pull(Physical, "nas", id); err == nil {
 		t.Error("a line to a computer that nobody finds")
 	}
@@ -328,6 +331,22 @@ func TestWhatALineWouldDo(t *testing.T) {
 	wantLines(t, s)
 	if _, err := edit.NewPulls(canvas(s), Overlay, "x", now); err == nil {
 		t.Error("a line from nowhere")
+	}
+}
+
+// Two devices that talk have LAN, which stays on until they don't.
+func TestTalksNeedLAN(t *testing.T) {
+	s := small()
+	if err := s.Edit(SwitchHere("laptop", "lan")); reason(err) != "devices still talk to laptop" {
+		t.Errorf("LAN off under a talk: %v", err)
+	}
+	do(t, s, Do(SwitchTalk(Between("laptop", "nas"))), Do(SwitchTalk(Between("laptop", "desktop"))), Do(SwitchHere("laptop", "lan")))
+	if s.Snapshot().Draft.Node("laptop").LAN {
+		t.Error("LAN stays on")
+	}
+	do(t, s, Do(SwitchTalk(Between("laptop", "nas"))))
+	if !s.Snapshot().Draft.Node("laptop").LAN {
+		t.Error("a talk without LAN")
 	}
 }
 

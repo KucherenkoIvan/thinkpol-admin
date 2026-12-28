@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KucherenkoIvan/go-kernel/ddd"
+
 	localapiv1 "github.com/KucherenkoIvan/thinkpol-vpn/proto/gen/thinkpol/localapi/v1"
 
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/devmap"
@@ -68,7 +70,7 @@ func newNobody(t *testing.T) *beginner {
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 	b.here = here
-	b.admin = newAdminIn(t, dir, func(string) ports.Shell { return b.there }, func(a *admin) ports.Machines {
+	b.admin = newAdminIn(t, dir, localapiv1.NewLocalServiceClient(conn), func(string) ports.Shell { return b.there }, func(a *admin) ports.Machines {
 		b.Machines = thinkpol.New(localapiv1.NewLocalServiceClient(conn), a, a.tell)
 		return b.Machines
 	})
@@ -304,4 +306,80 @@ func TestABuildThatWasCutOff(t *testing.T) {
 	b.ok(os.Remove(filepath.Join(b.dir, "map.bin")))
 	b.publish()
 	b.healthy(inSpace)
+}
+
+// Nothing here is a server: a second computer comes in through this one.
+func TestASpaceWithoutAServer(t *testing.T) {
+	b := newBeginner(t)
+	b.here.Allow(false)
+	act := func(says string, a domain.Action) {
+		t.Helper()
+		if err := b.edits.Act(t.Context(), a); err != nil && reason(err) != says || err == nil && says != "" {
+			t.Fatalf("%v, not %q", err, says)
+		}
+	}
+	pull := func(says string, device domain.NodeID) {
+		t.Helper()
+		if err := b.edits.Pull(t.Context(), domain.Physical, device, b.node("laptop")); err != nil && !strings.Contains(reason(err), says) || err == nil && says != "" {
+			t.Fatalf("%v, not %q", err, says)
+		}
+	}
+	b.ok(b.begins.AddComputer(t.Context(), domain.Switches{Tunnel: true}))
+	me := b.node("laptop")
+	press := func(name domain.Switch) domain.Action { return domain.Do(domain.SwitchHere(me, name)) }
+	act("ingress needs lan", press("ingress"))
+	act("", press("lan"))
+	act("relay needs ingress", press("relay"))
+	act("", press("ingress"))
+	act("ingress needs lan", press("lan"))
+	var device domain.NodeID
+	act("", edit.Add(nil, &device))
+	pull("turn both on", device)
+	act("", domain.Do(domain.SetDefault("", "stun", "on")))
+	pull("turn both on", device)
+	act("", domain.Do(domain.SetDefault("", "nostr", "on")))
+	pull("publish", device) // nobody has the ingress yet
+	b.publish()
+	b.healthy(func(h domain.Health) bool { return inSpace(h) && h.Refuses.Ingress })
+	if h, _ := b.Health(t.Context()); !strings.Contains(h.Allow, "tpol config allow ingress") || strings.Contains(h.Allow, "relay") {
+		t.Errorf("to run here: %q", h.Allow)
+	}
+	pull("doesn't allow ingress", device)
+	b.here.Allow(true)
+	b.healthy(func(h domain.Health) bool { return h.Allow == "" })
+	pull("", device)
+	act("laptop-2 is still to join by it", domain.Do(domain.SetDefault("", "stun", "")))
+	act("devices are still linked to laptop", press("ingress"))
+	canvas, err := b.Canvas(t.Context(), ddd.NoTransaction)
+	b.ok(err)
+	for _, s := range edit.NewView(canvas, domain.Health{}, time.Now()).Nodes[0].Switches {
+		if s.Name == "ingress" && (!s.On || s.Cant != "devices are still linked to laptop") {
+			t.Errorf("%+v", s)
+		}
+	}
+	invite := b.space().Draft.Node(device).Invite
+	if invite == nil || invite.URL == "" {
+		t.Fatalf("no link: %+v", invite)
+	}
+	code, err := b.here.Ask(invite.URL) // as its own thinkpol would
+	b.ok(err)
+	b.healthy(func(h domain.Health) bool { return h.Codes[string(invite.Place)] == code })
+	b.ok(b.edits.Approve(t.Context(), device, code))
+	own, err := b.here.Section("")
+	if err != nil || len(own.Inbound) != 1 {
+		t.Fatalf("the map here: %v, %+v", err, own)
+	}
+	// it asked for the tunnel, and the space has no way out for it
+	if n := b.space().Draft.Node(b.node("laptop-2")); n.Tunnel || !n.LAN {
+		t.Errorf("the second computer has %+v", n.Switches)
+	}
+}
+
+func TestThisComputerRunsAnotherSpace(t *testing.T) {
+	b := newBeginner(t)
+	b.drawn()
+	b.publish()
+	b.healthy(inSpace)
+	b.here.Elsewhere()
+	b.healthy(func(h domain.Health) bool { return strings.HasSuffix(h.Problem, "switch to home") })
 }

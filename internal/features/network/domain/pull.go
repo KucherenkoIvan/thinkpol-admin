@@ -63,8 +63,19 @@ func (n Network) LetsIn(to *Node) error {
 	switch {
 	case !to.Ingress, !to.ClosedOff && !to.LAN:
 		return Refuse(to.Name + " lets no devices in")
-	case len(to.Endpoints) == 0 && !(outside("stun") && outside("nostr")): // it has no address
+	case len(to.Endpoints) == 0 && (!outside("stun") || !outside("nostr")): // it has no address
 		return Refuse("devices find " + to.Name + " by public STUN servers and Nostr relays: turn both on")
+	}
+	return nil
+}
+
+// CheckInvite refuses a link that no machine could join by while n is the last map.
+func (n Network) CheckInvite(server NodeID, h Health) error {
+	if live := n.Node(server); live != nil && n.LetsIn(live) != nil {
+		return publishFirst(live.Name)
+	}
+	if server == h.Self && h.Refuses.Ingress {
+		return Refuse("thinkpol on this computer doesn't allow ingress yet")
 	}
 	return nil
 }

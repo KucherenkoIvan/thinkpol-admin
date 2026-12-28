@@ -264,7 +264,7 @@ func (n *Network) giveTies(from Network, was, to NodeID) {
 	}
 	for _, talk := range from.Talks {
 		if p := Between(to, talk.Other(was)); talk.Has(was) && n.both(p) && !slices.Contains(n.Talks, p) {
-			n.Talks = append(n.Talks, p)
+			n.talk(p)
 		}
 	}
 }

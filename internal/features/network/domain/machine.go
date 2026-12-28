@@ -250,10 +250,14 @@ func (m Machine) becomes(node Node, as NodeID) Edit {
 	})
 }
 
-// SwitchHere turns a switch of a node that people sit at on or off. Each needs the one before.
+// HereSwitches are those of a node that people sit at which its admin turns on and off. Each
+// needs the one before.
+var HereSwitches = []Switch{"lan", "ingress", "relay"}
+
+// SwitchHere turns one of HereSwitches on or off.
 func SwitchHere(id NodeID, name Switch) Edit {
 	return onNode(id, func(n *Network, node *Node) error {
-		all := []Switch{"lan", "ingress", "relay"}
+		all := HereSwitches
 		i := slices.Index(all, name)
 		switch on := node.Has(name); {
 		case node.ClosedOff || i < 0:
@@ -262,6 +266,8 @@ func SwitchHere(id NodeID, name Switch) Edit {
 			return Refuse(string(name) + " needs " + string(all[i-1]))
 		case on && i < len(all)-1 && node.Has(all[i+1]):
 			return Refuse(string(all[i+1]) + " needs " + string(name))
+		case on && name == "lan" && slices.ContainsFunc(n.Talks, func(p Pair) bool { return p.Has(id) }):
+			return Refuse("devices still talk to " + node.Name)
 		case on:
 			return SwitchOff(id, name)(n)
 		}

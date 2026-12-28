@@ -1,7 +1,7 @@
 import type { DefaultView } from './api.gen'
 import { cx, useHands } from './desk'
 import { switches } from './Machine'
-import { Field, Section } from './parts'
+import { Field, Section, Switch } from './parts'
 
 const options: Record<string, string> = {
   kill_switch: 'Kill switch',
@@ -22,6 +22,29 @@ const labelOf = (key: string) => {
 const choices = (key: string) =>
   key === 'split_tunnel' ? ['space', 'domestic-direct', 'off'] : key in switches || (key in options && key !== 'dns.upstream' && key !== 'apps') ? ['on', 'off'] : undefined
 
+// asked are the servers of others that a space without one of its own is found by. Off is the
+// space's own choice of none.
+const asked: Record<string, string> = { stun: 'Public STUN servers', nostr: 'Public Nostr relays' }
+
+export function Outside({ of }: { of: DefaultView[] }) {
+  const { act } = useHands()
+  return (
+    <Section title="Asked by all · see their addresses">
+      {of
+        .filter(({ key }) => key in asked)
+        .map(({ key, value, changed }) => (
+          <div key={key}>
+            <div className="row">
+              <span>{asked[key]}</span>
+              <Switch label={asked[key]!} on={value !== ''} changed={changed} press={() => act({ do: 'default', option: key, to: value ? '' : 'on' })} />
+            </div>
+            {value && value !== 'on' && <div className="mono below">{value}</div>}
+          </div>
+        ))}
+    </Section>
+  )
+}
+
 // Defaults are the space's, or with a node those that it has. What it has from the space, or
 // from thinkpol itself, is grey.
 export function Defaults({ of, node = '' }: { of: DefaultView[]; node?: string }) {
@@ -41,7 +64,8 @@ export function Defaults({ of, node = '' }: { of: DefaultView[]; node?: string }
     <div className="defaults">
       {section('New nodes', (key) => key in switches)}
       {section(node ? '' : 'Devices', (key) => key in options)}
-      {section('Links', (key) => !(key in switches || key in options))}
+      {section('Links', (key) => !(key in switches || key in options || key in asked))}
+      {!node && <Outside of={of} />}
     </div>
   )
 }

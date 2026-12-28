@@ -192,6 +192,9 @@ func (t *Thinkpol) Forget() {
 	t.change(func() { t.trust, t.me, t.header, t.own = netmap.Trust{}, keyfile.NodeKeys{}, 0, netmap.Section{} })
 }
 
+// Elsewhere has it run another space.
+func (t *Thinkpol) Elsewhere() { t.change(func() { t.trust.SpaceID[0]++ }) }
+
 func (t *Thinkpol) HandInFirstMap(ctx context.Context, req *localapiv1.HandInFirstMapRequest) (*localapiv1.HandInFirstMapResponse, error) {
 	dir, err := os.MkdirTemp("", "tp")
 	if err != nil {

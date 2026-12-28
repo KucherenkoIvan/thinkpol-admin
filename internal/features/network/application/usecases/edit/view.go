@@ -2,6 +2,7 @@ package edit
 
 import (
 	"cmp"
+	"errors"
 	"maps"
 	"slices"
 	"strconv"
@@ -76,9 +77,7 @@ type NodeView struct {
 	ID        domain.NodeID `json:"id"`
 	Name      string        `json:"name"`
 	ClosedOff bool          `json:"closedOff"` // shown as a server, not a device
-	Here      bool          `json:"here"`      // this computer
-	Ingress   bool          `json:"ingress"`
-	Relay     bool          `json:"relay"`
+	Switches  []HereSwitch  `json:"switches"`  // of this computer
 	Icon      string        `json:"icon"`
 	X         float64       `json:"x"`
 	Y         float64       `json:"y"`
@@ -100,6 +99,14 @@ type NodeView struct {
 	InviteURL  string        `json:"inviteUrl"`
 	Expires    int64         `json:"expires"`
 	JoinCode   string        `json:"joinCode"`
+}
+
+// HereSwitch can be pressed unless Cant says why not.
+type HereSwitch struct {
+	Name    domain.Switch `json:"name"`
+	On      bool          `json:"on"`
+	Changed bool          `json:"changed"`
+	Cant    string        `json:"cant"`
 }
 
 // Setting has Was when the published value is another.
@@ -325,9 +332,9 @@ func (d drawing) wayAround(device domain.NodeID) string {
 func (d drawing) node(n domain.Node) NodeView {
 	was, now := d.old.Node(n.ID), d.now.Node(n.ID)
 	v := NodeView{
-		ID: n.ID, Name: n.Name, ClosedOff: n.ClosedOff, Here: n.ID == cmp.Or(d.health.Self, d.Computer), Ingress: n.Ingress, Relay: n.Relay, Icon: n.Icon, X: d.Positions[n.ID].X, Y: d.Positions[n.ID].Y,
+		ID: n.ID, Name: n.Name, ClosedOff: n.ClosedOff, Icon: n.Icon, X: d.Positions[n.ID].X, Y: d.Positions[n.ID].Y,
 		State: state(was != nil, now != nil, true), Has: d.number(d.health.Builds[n.ID]),
-		Hostname: n.Name, Settings: []Setting{}, Defaults: []DefaultView{}, ExitNode: d.now.ExitNodeFor(n.ID), Waiting: n.Invite != nil,
+		Hostname: n.Name, Switches: []HereSwitch{}, Settings: []Setting{}, Defaults: []DefaultView{}, ExitNode: d.now.ExitNodeFor(n.ID), Waiting: n.Invite != nil,
 	}
 	v.UpToDate = v.Has == d.Last().Version
 	if d.Name != "" {
@@ -351,6 +358,17 @@ func (d drawing) node(n domain.Node) NodeView {
 	}
 	if now != nil {
 		v.Defaults = d.defaults(was, *now)
+	}
+	if now != nil && !n.ClosedOff && n.ID == cmp.Or(d.health.Self, d.Computer) {
+		var refused *domain.Refusal
+		for _, name := range domain.HereSwitches {
+			s := HereSwitch{Name: name, On: n.Has(name), Changed: was != nil && was.Has(name) != n.Has(name)}
+			tried := d.now.Clone()
+			if err := domain.SwitchHere(n.ID, name)(&tried); errors.As(err, &refused) {
+				s.Cant = refused.Reason
+			}
+			v.Switches = append(v.Switches, s)
+		}
 	}
 	if len(n.Endpoints) > 0 {
 		if was == nil || len(was.Endpoints) == 0 {
@@ -433,6 +451,8 @@ func (d drawing) says(n domain.Node, v NodeView) (network, overlay string) {
 		return both("waiting")
 	case v.State == New: // somebody wrote it in the spec
 		return both("new")
+	case n.ID == d.health.Self && d.health.Allow != "":
+		return both("doesn't allow " + string(d.health.Refuses.Names()[0]))
 	case !n.ClosedOff && v.ExitNode == "":
 		return "", "direct"
 	case !n.ClosedOff:

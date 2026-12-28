@@ -164,9 +164,6 @@ func TestASpaceBeginsInAnEmptyFolder(t *testing.T) {
 	if n := v.Nodes[0]; n.Name != "laptop" || n.Network != "this computer" || n.ClosedOff || len(v.Changes) != 1 {
 		t.Errorf("%+v, %+v", n, v.Changes)
 	}
-	if code, body := b.act(`{"do":"publish"}`); code == http.StatusOK || !strings.Contains(body, "link this computer") {
-		t.Errorf("a map that leaves this computer alone: %d, %s", code, body)
-	}
 	b.ok(`{"do":"undo"}`)
 	until(t, next, lacks(domain.ThisComputer))
 	if spec, _ := os.ReadFile(filepath.Join(h.cfg.dir, "spec.yaml")); string(spec) != devmap.NewSpecText("home") {

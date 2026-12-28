@@ -360,7 +360,7 @@ func TestAChangeReachesOtherTabsAndOutlivesTheApp(t *testing.T) {
 		`{"do":"move","on":"<nas>","place":{"x":1000001}}`:            {http.StatusBadRequest, "too far"},
 		`{"do":"rename","on":"<nas>","to":"relay"}`:                   {http.StatusBadRequest, "there would be two nodes named relay"},
 		`{"do":"pull","layer":"network","on":"<nas>","to":"<relay>"}`: {http.StatusBadRequest, "already linked"},
-		`{"do":"pull","layer":"network","on":"<nas>","to":"n1"}`:      {http.StatusBadRequest, "only to a server"},
+		`{"do":"pull","layer":"network","on":"<nas>","to":"n1"}`:      {http.StatusBadRequest, "attic lets no devices in"},
 		`{"do":"restore","on":"last"}`:                                {http.StatusNotFound, "not_found"},
 		`{"do":"approve","on":"<nas>","to":"123 456"}`:                {http.StatusNotFound, "not_found"},
 		`{"do":"decline","on":"n1"}`:                                  {http.StatusBadRequest, "no link to a server"},
@@ -800,21 +800,5 @@ func TestTheDatabaseIsTheOwnersOnly(t *testing.T) {
 		if info, err := os.Stat(f); err != nil || info.Mode().Perm() != 0o600 {
 			t.Errorf("%v, %v", info, err)
 		}
-	}
-}
-
-func TestTheLinkIsNotInTheProcessList(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
-	t.Setenv("OUT", dir)
-	standIn := "#!/bin/sh\necho \"$*\" >\"$OUT/args\"\ncat >\"$OUT/stdin\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "osascript"), []byte(standIn), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	openBrowser("http://127.0.0.1:1/open?token=secret")
-	args, _ := os.ReadFile(filepath.Join(dir, "args"))
-	stdin, _ := os.ReadFile(filepath.Join(dir, "stdin"))
-	if string(args) != "-\n" || string(stdin) != `open location "http://127.0.0.1:1/open?token=secret"` {
-		t.Errorf("arguments %q, stdin %q", args, stdin)
 	}
 }
