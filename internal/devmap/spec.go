@@ -192,6 +192,8 @@ type Path struct {
 	Pos   Pos
 	// Fastest: the first node picks the fastest second one.
 	Fastest bool
+	// ExitOnly: no line has it, one end goes out through the other (withPathsToExits).
+	ExitOnly bool
 }
 
 // Pos is 1-based; zero when unknown.

@@ -423,7 +423,7 @@ func (s *Spec) Unlink(node, other string) (*Spec, error) {
 	})
 }
 
-// Reach adds the ways from a device to a node, through each server the device is
+// Reach adds the ways from a device to a node, through each one the device is
 // linked to, if it has none.
 func (s *Spec) Reach(device, node string) (*Spec, error) {
 	from, to := s.node(device), s.node(node)
@@ -431,8 +431,28 @@ func (s *Spec) Reach(device, node string) (*Spec, error) {
 		return s, nil
 	}
 	out, found := s, false
-	for i, n := range s.Nodes {
-		if !n.RunsClosedOff() || !s.linked(from, i) {
+	for _, nodes := range s.pathsTo(from, to) {
+		next, err := out.addPath(nodes)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := next.routes(); err == nil {
+			out, found = next, true
+		}
+	}
+	if !found {
+		return nil, noWay(device, node)
+	}
+	return out, nil
+}
+
+func noWay(device, node string) error { return fmt.Errorf("no way from %s to %s", device, node) }
+
+// pathsTo are those from a node to another: their link, and through each node it is linked to
+// that relays.
+func (s *Spec) pathsTo(from, to int) (paths [][]int) {
+	for i := range s.Nodes {
+		if !s.linked(from, i) {
 			continue
 		}
 		ways := s.ways(i, to)
@@ -440,22 +460,25 @@ func (s *Spec) Reach(device, node string) (*Spec, error) {
 			ways = [][]int{nil}
 		}
 		for _, way := range ways {
-			if slices.Contains(way, from) {
-				continue
-			}
-			next, err := out.addPath(append([]int{from, i}, way...))
-			if err != nil {
-				return nil, err
-			}
-			if _, err := next.routes(); err == nil {
-				out, found = next, true
+			if !slices.Contains(way, from) {
+				paths = append(paths, append([]int{from, i}, way...))
 			}
 		}
 	}
-	if !found {
-		return nil, fmt.Errorf("no way from %s to %s", device, node)
+	return paths
+}
+
+// ReachExit is Reach for a device that goes out through exit. To a member's machine the map
+// has a way of its own, and a path in the spec would say that the two talk.
+func (s *Spec) ReachExit(device, exit string) (*Spec, error) {
+	from, to := s.node(device), s.node(exit)
+	if s.Nodes[to].RunsClosedOff() {
+		return s.Reach(device, exit)
 	}
-	return out, nil
+	if from != to && !s.withPathsToExits().pathTo(from, to) {
+		return nil, noWay(device, exit)
+	}
+	return s, nil
 }
 
 // SetExit sends a device's traffic out through a server, or with an empty one
@@ -485,7 +508,7 @@ func (s *Spec) SetExit(device, server string) (*Spec, error) {
 	if err != nil || server == "" || s.alone(node) {
 		return out, err
 	}
-	return out.Reach(device, server)
+	return out.ReachExit(device, server)
 }
 
 // alone says that no path has the node: nothing goes anywhere from it.
@@ -506,7 +529,7 @@ func (s *Spec) KeepLinks(live *Spec, names map[string]string) (*Spec, error) {
 	for i := range bare.Nodes {
 		bare.Nodes[i].Chains = nil
 	}
-	liveMapped := live.withNeededPaths()
+	liveMapped, withExits := live.withNeededPaths(), s.withPathsToExits()
 	out := s
 	for i, n := range s.Nodes {
 		if n.RunsClosedOff() {
@@ -521,18 +544,18 @@ func (s *Spec) KeepLinks(live *Spec, names map[string]string) (*Spec, error) {
 				now = append(now, ch.Name)
 			}
 			used := !n.Tunnel || slices.ContainsFunc(bare.chainsOf(bare.Nodes[i]), func(o Chain) bool { return o.ExitNode == ch.ExitNode })
-			dropped := !used && !slices.Contains(seen, exit) && s.linked(i, ch.ExitNode)
+			dropped := !used && s.Nodes[ch.ExitNode].RunsClosedOff() && !slices.Contains(seen, exit) && s.linked(i, ch.ExitNode)
 			if there := live.node(names[exit]); dropped && was >= 0 && there >= 0 {
 				dropped = !live.pathTo(was, there) || liveMapped.pathTo(was, there)
 			}
 			seen = append(seen, exit)
-			if s.pathTo(i, ch.ExitNode) && (has || dropped) {
+			if withExits.pathTo(i, ch.ExitNode) && (has || dropped) {
 				keep = append(keep, ch.Name)
 			}
 		}
 		var err error
 		for j, c := range slices.Backward(n.Exits) {
-			if !n.Tunnel || s.pathTo(i, s.Chains[c].ExitNode) {
+			if !n.Tunnel || withExits.pathTo(i, s.Chains[c].ExitNode) {
 				continue
 			}
 			if out, err = out.edit(func(t *specText) { t.remove("nodes", i, "exits", j) }); err != nil {
@@ -651,7 +674,7 @@ func (s *Spec) SetSite(site, server string) (*Spec, error) {
 	})
 	for i, n := range s.Nodes {
 		if err == nil && server != "" && n.Tunnel && !s.alone(i) {
-			out, err = out.Reach(n.Name, server)
+			out, err = out.ReachExit(n.Name, server)
 		}
 	}
 	return out, err

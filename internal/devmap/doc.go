@@ -145,6 +145,9 @@
 //     chains' exit nodes are left out before anything is derived from them, so
 //     neither section knows of the other node; an exit node that is also inside
 //     a path the node keeps stays visible as what it is there.
+//   - Ways to a member's exit: a path between two members' machines says that they talk, so
+//     the spec needs none to one that is an exit node. The map gets them, over the links there
+//     are, and tells the exit node that such a peer only comes for its exit.
 //   - Telemetry: a node with ingress, relay or egress on gets the public half of the app's
 //     key. The admin's computer keeps all its paths and gets one, over the links there are,
 //     to each of those nodes that runs closed off, as a node answers its peers only: none

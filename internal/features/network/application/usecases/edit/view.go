@@ -589,7 +589,7 @@ func (d drawing) routes() []Route {
 			continue
 		}
 		for _, n := range d.now.Nodes {
-			if n.Tunnel && d.now.Linked(n.ID) {
+			if n.Tunnel && n.ID != s.ID && d.now.Linked(n.ID) {
 				routes = append(routes, Route{Device: n.ID, Server: s.ID, Sites: true,
 					State: state(len(was) > 0 && d.old.Node(n.ID) != nil, len(sites) > 0, true)})
 			}

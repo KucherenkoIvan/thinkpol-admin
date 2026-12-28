@@ -62,6 +62,9 @@ func DescribeSection(w io.Writer, s netmap.Section, names Names) error {
 		if peer.Follow {
 			p.line(2, "the peer picks the fastest first hop")
 		}
+		if peer.ExitOnly {
+			p.line(2, "only goes out through this node: the two don't talk")
+		}
 		p.line(2, "first hops:")
 		for _, path := range peer.Paths {
 			p.line(3, "- %s", names.Of(path.FirstHop))

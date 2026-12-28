@@ -355,7 +355,7 @@ func TestTalksNeedLAN(t *testing.T) {
 	}
 }
 
-// This computer may let traffic out if it runs Linux, and as long as it has LAN.
+// This computer may let traffic out if it runs Linux, with LAN off as well.
 func TestThisComputerAsAnExitNode(t *testing.T) {
 	s := small()
 	shown := func(h Health) (names []Switch) {
@@ -369,15 +369,22 @@ func TestThisComputerAsAnExitNode(t *testing.T) {
 		t.Errorf("elsewhere it has %q, on Linux %q", mac, linux)
 	}
 	do(t, s, Do(SwitchHere("laptop", "egress")))
-	if err := s.Edit(SwitchHere("laptop", "lan")); reason(err) != "egress needs lan" {
-		t.Errorf("LAN off: %v", err)
-	}
+	do(t, s, Do(SwitchTalk(Between("laptop", "nas"))), Do(SwitchTalk(Between("laptop", "desktop"))), Do(SwitchHere("laptop", "lan")))
 	if !slices.Contains(shown(Health{}), "egress") {
 		t.Error("egress is on and can't be turned off")
 	}
 	do(t, s, Do(SetExit("nas", "laptop")))
 	if err := s.Edit(SwitchHere("laptop", "egress")); reason(err) != "traffic still goes out through laptop" {
 		t.Errorf("egress off: %v", err)
+	}
+	if n := s.Snapshot().Draft; slices.Contains(n.Talks, Between("laptop", "nas")) || n.Node("laptop").LAN {
+		t.Errorf("nas goes out there, and they talk: %v", n.Talks)
+	}
+	do(t, s, Do(AddSite("laptop", "example.net")))
+	for _, r := range view(s).Routes {
+		if r.Sites && r.Server == "laptop" && r.Device == "laptop" {
+			t.Error("its own sites go through itself")
+		}
 	}
 }
 

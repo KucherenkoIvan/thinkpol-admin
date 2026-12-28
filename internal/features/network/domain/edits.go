@@ -228,9 +228,6 @@ func SetExit(device, server NodeID) Edit {
 		if err := n.letsOut(server); err != nil {
 			return err
 		}
-		if s, p := n.Node(server), Between(device, server); s != nil && !s.ClosedOff && !slices.Contains(n.Talks, p) {
-			n.talk(p) // a way to a member's machine is one to all of it
-		}
 		d.ExitNode = server
 		return nil
 	})
@@ -249,11 +246,6 @@ func SwitchTalk(p Pair) Edit {
 			return Refuse("it hasn't joined")
 		}
 		if i := slices.Index(n.Talks, p); i >= 0 {
-			for _, d := range []*Node{a, b} {
-				if d.ExitNode == p.Other(d.ID) {
-					return Refuse(d.Name + "'s traffic goes out through " + n.Node(d.ExitNode).Name)
-				}
-			}
 			n.Talks = slices.Delete(n.Talks, i, i+1)
 		} else {
 			n.talk(p)
@@ -274,9 +266,6 @@ func AddSite(server NodeID, site string) Edit {
 		site = strings.ToLower(strings.TrimSpace(site))
 		if !siteName.MatchString(site) {
 			return Refuse("a site is a name like example.com")
-		}
-		if s := n.Node(server); s != nil && s.Egress && !s.ClosedOff {
-			return Refuse("a site goes through a server: not every device talks to " + s.Name)
 		}
 		if r := n.rule(site); r != nil && r.Server != "" && server != "" {
 			return Refuse("it already goes through " + n.Node(r.Server).Name)

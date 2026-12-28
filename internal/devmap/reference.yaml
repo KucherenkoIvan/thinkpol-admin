@@ -281,7 +281,8 @@ rules:
 
 # Chains: a name and the exit node, one with egress on. A node with tunnel on gets the
 # chains the rules and presets use and those in its own `chains` and `exits`, and needs a
-# path to the exit node of each. Its paths to other chains' exit nodes are left out of
+# path to the exit node of each; to a member's machine the map has them, and a path here
+# says that the two talk. Its paths to other chains' exit nodes are left out of
 # the map, so its section doesn't tell that they exist.
 chains:
   - name: nl

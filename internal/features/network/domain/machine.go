@@ -254,7 +254,7 @@ var HereSwitches = []Switch{"lan", "ingress", "relay", "egress"}
 
 // needs is the switch that has to be on for one of HereSwitches: without LAN no other
 // member's machine has a way to it.
-var needs = map[Switch]Switch{"ingress": "lan", "relay": "ingress", "egress": "lan"}
+var needs = map[Switch]Switch{"ingress": "lan", "relay": "ingress"}
 
 // SwitchHere turns one of HereSwitches on or off.
 func SwitchHere(id NodeID, name Switch) Edit {

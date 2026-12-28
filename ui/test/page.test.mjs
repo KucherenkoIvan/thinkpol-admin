@@ -369,11 +369,14 @@ describe('the page', { concurrency: 3 }, () => {
     window = o.window('laptop')
     await window.getByLabel('everything else').selectOption('rented')
     await o.card('laptop').getByText('via rented').waitFor()
-    await window.getByRole('switch', { name: 'rented', checked: true }).waitFor()
+    await window.getByRole('switch', { name: 'rented', checked: false }).waitFor() // they don't talk
     await o.page.keyboard.press('Escape')
     await o.open('rented')
     await o.window('rented').getByText('Traffic out').waitFor()
-    await o.window('rented').getByText('Add sites').waitFor({ state: 'detached' })
+    await o.window('rented').getByText('Add sites').click()
+    await o.page.getByLabel('Add a site').fill('example.net')
+    await o.page.keyboard.press('Enter')
+    await o.button('Remove example.net').waitFor()
   })
 
   scenario('a machine joins, its exit node is set, undone, taken back; a restart keeps it all', async (o, restart) => {

@@ -64,7 +64,8 @@ func (s *Spec) AddDevice(d Device) (_ *Spec, unreachable []string, err error) {
 		}
 		node = append(node, settings...)
 		for _, exit := range exits {
-			if !addPaths(exit) {
+			member := !s.Nodes[exit].RunsClosedOff() // the map has the way (withPathsToExits)
+			if member && len(s.ways(server, exit)) == 0 || !member && !addPaths(exit) {
 				return nil, nil, fmt.Errorf("%s: no way from %s to the exit node %s", s.File, d.Server, s.Nodes[exit].Name)
 			}
 		}
