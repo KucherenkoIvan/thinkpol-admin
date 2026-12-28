@@ -9,6 +9,7 @@ const options: Record<string, string> = {
   allow_local_network: 'Local network',
   connect_on_boot: 'Connect on boot',
   'dns.upstream': 'DNS',
+  apps: 'Apps on phones',
 }
 
 const timings: Record<string, string> = { wakeup_limit_seconds: 'wake-up, s', idle_check: 'idle check' }
@@ -19,7 +20,7 @@ const labelOf = (key: string) => {
 }
 
 const choices = (key: string) =>
-  key === 'split_tunnel' ? ['space', 'domestic-direct', 'off'] : key in switches || (key in options && key !== 'dns.upstream') ? ['on', 'off'] : undefined
+  key === 'split_tunnel' ? ['space', 'domestic-direct', 'off'] : key in switches || (key in options && key !== 'dns.upstream' && key !== 'apps') ? ['on', 'off'] : undefined
 
 // Defaults are the space's, or with a node those that it has. What it has from the space, or
 // from thinkpol itself, is grey.

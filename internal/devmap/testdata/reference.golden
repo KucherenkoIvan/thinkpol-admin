@@ -166,6 +166,7 @@ default split_tunnel: domestic-direct
 default allow_local_network: off
 default connect_on_boot: on
 default dns.upstream: 192.0.2.53
+default apps: org.example.browser, org.example.mail
 default link_redial_interval_ms: 1000
 default transports.udp.wakeup_limit_seconds: 5
 default transports.udp.idle_check: 30s-1m

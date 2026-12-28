@@ -13,6 +13,7 @@ defaults:
   kill_switch: true
   split_tunnel: off
   dns: {upstream: [192.0.2.53]}
+  apps: [org.example.a, org.example.b]
   link_redial_interval_ms: 0
   transports:
     udp: {wakeup_limit_seconds: 5, idle_check: {min: 30s, max: 1m}}
@@ -43,7 +44,7 @@ func TestANodeHasItsOwnDefaultsAndTheSpacesForTheRest(t *testing.T) {
 	const udp = "link_redial_interval_ms=0\ntransports.udp.wakeup_limit_seconds=5\ntransports.udp.idle_check=30s-1m"
 	options := f.spec.NodeOptions()
 	for node, want := range map[string]string{
-		"laptop": "kill_switch=off*\nsplit_tunnel=off\ndns.upstream=192.0.2.53\nlink_redial_interval_ms=0\n" +
+		"laptop": "kill_switch=off*\nsplit_tunnel=off\ndns.upstream=192.0.2.53\napps=org.example.a, org.example.b\nlink_redial_interval_ms=0\n" +
 			"transports.reality.wakeup_limit_seconds=6\ntransports.reality.idle_check=5s-10s*\ntransports.udp.wakeup_limit_seconds=5\ntransports.udp.idle_check=30s-1m",
 		// no member's, and only of the transports that its links have
 		"server-1": "link_redial_interval_ms=0\ntransports.reality.wakeup_limit_seconds=6\ntransports.udp.wakeup_limit_seconds=5\ntransports.udp.idle_check=30s-1m",
@@ -98,6 +99,7 @@ func TestSetOption(t *testing.T) {
 		"a node's": {[]set{{"phone", "split_tunnel", "domestic-direct"}, {"phone", "link_redial_interval_ms", "0"}}, `
 +  defaults: {split_tunnel: domestic-direct, link_redial_interval_ms: 0}`},
 		"a node's in flow":             {[]set{{"server-3", "transports.udp.wakeup_limit_seconds", "5"}}, "\n-- {name: server-3, lan: false, tunnel: false, endpoints: [\"udp://203.0.113.3:4500\"], egress: true}\n+- {name: server-3, lan: false, tunnel: false, endpoints: [\"udp://203.0.113.3:4500\"], egress: true, defaults: {transports: {udp: {wakeup_limit_seconds: 5}}}}"},
+		"apps":                         {[]set{{"", "apps", "org.example.a,Org.example.b_2"}, {"phone", "apps", "org.example.c"}, {"", "apps", ""}}, "\n+  defaults: {apps: [\"org.example.c\"]}"},
 		"set twice":                    {[]set{{"phone", "kill_switch", "on"}, {"phone", "kill_switch", "off"}}, "\n+  defaults: {kill_switch: false}"},
 		"set and taken away":           {[]set{{"", "transports.udp.idle_check", "30s-1m"}, {"server-3", "transports.udp.idle_check", "5s-10s"}, {"server-3", "transports.udp.idle_check", ""}, {"", "transports.udp.idle_check", ""}}, ""},
 		"one of two taken away":        {[]set{{"", "dns.upstream", "192.0.2.53"}, {"", "lan", "on"}, {"", "dns.upstream", ""}}, "\n+defaults:\n+lan: true"},
@@ -128,6 +130,7 @@ func TestSetOptionRefusesWhatNoNodeTakes(t *testing.T) {
 		{"link_redial_interval_ms", "-1"}, {"link_redial_interval_ms", "3600001"}, {"link_redial_interval_ms", "null"}, {"tunnel", "~"},
 		{"transports.udp.wakeup_limit_seconds", "31"}, {"transports.udp.wakeup_limit_seconds", "5 # five"}, {"transports.udp.idle_check", "30s"}, {"transports.udp.idle_check", "1m-30s"},
 		{"dns.upstream", "${ADDR}"}, {"split_tunnel", "off\nnodes: []"}, {"dns.upstream", `"], x: ["`},
+		{"apps", "browser"}, {"apps", ","}, {"apps", "org.example.a org.example.b"}, {"apps", `org.example.a"], x: ["`},
 	} {
 		out, err := s.SetOption("phone", o.key, o.value)
 		if o.key == "tunnel" {
