@@ -19,7 +19,7 @@ const (
 // Telemetry is what a node told this app of itself. Its times are by the node's clock.
 type Telemetry struct {
 	Heard time.Time // by this computer's clock, as Ahead is
-	// Unreadable: this app has no key for it, and nothing else is known.
+	// Unreadable: this app has no key for the last answer, so there is no Latest.
 	Unreadable bool
 	// Records are from when something changed, oldest first, and Latest is how it is now.
 	Records []Record
@@ -77,6 +77,12 @@ func (t Telemetry) With(records []Record, made *Record, now time.Time) Telemetry
 	if t.Latest != nil {
 		t.Records = slices.DeleteFunc(t.Records, func(r Record) bool { return t.Latest.At.Sub(r.At) > recordsFor })
 	}
+	return t
+}
+
+// Locked is for an answer whose last record this app has no key for.
+func (t Telemetry) Locked() Telemetry {
+	t.Unreadable, t.Latest = true, nil
 	return t
 }
 
@@ -230,16 +236,17 @@ func (n News) toldOf(id NodeID) (down, there bool) {
 	return down, there
 }
 
-// mayBeHeard: a node next to it is there for others, and this app has no word of that one.
+// mayBeHeard: a node next to it has a link with somebody, and this app doesn't have that
+// one's word on it, as where only this computer has lost the way to both.
 func (n News) mayBeHeard(id NodeID) bool {
 	return slices.ContainsFunc(n.net.Links, func(l Link) bool {
-		if !l.Has(id) || !n.tells(l.Other(id)) {
+		next := l.Other(id)
+		if !l.Has(id) || !n.tells(next) {
 			return false
 		}
-		by, heard := n.fresh[l.Other(id)]
-		_, says := by.of(id)
-		_, there := n.toldOf(l.Other(id))
-		return !says && (heard || there || n.mine(l.Other(id)).there())
+		_, says := n.fresh[next].of(id)
+		_, there := n.toldOf(next)
+		return !says && (there || n.mine(next).there())
 	})
 }
 

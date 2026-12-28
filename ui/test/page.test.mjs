@@ -557,6 +557,44 @@ describe('the page', { concurrency: 3 }, () => {
     await page.getByText('3 online', { exact: true }).waitFor()
   })
 
+  scenario('wrong is told by the servers: a cut link between two, and a problem', async (o) => {
+    const { page } = o
+    const broken = page.locator('.wire.broken')
+    await o.open('relay')
+    await o.window('relay').getByRole('tab', { name: 'Health' }).click()
+    await o.window('relay').getByText(/^udp · \d+ ms/).first().waitFor() // which it tells only while the admin looks
+    await page.keyboard.press('Escape')
+    o.say('cut relay-home relay')
+    await page.locator('.alarm', { hasText: 'no answer' }).click()
+    assert.equal(await broken.count(), 1)
+    await o.window(/^relay(-home)? – relay(-home)?$/).getByText('Last failure').first().waitFor()
+    assert.equal(await page.locator('.card.broken').count(), 0)
+    o.say('cut desktop relay') // which is off, and no trouble
+    await o.open('relay')
+    const window = o.window('relay')
+    await window.getByRole('tab', { name: 'Health' }).click()
+    await window.getByRole('button', { name: /^desktop down/ }).waitFor()
+    await window.getByText('down · no answer').first().waitFor()
+    assert.equal(await broken.count(), 1)
+    await o.open('desktop')
+    await o.window('desktop').getByRole('tab', { name: 'Health' }).click()
+    await o.window('desktop').getByRole('button', { name: /^relay down/ }).waitFor() // by the server's word
+    await o.window('desktop').getByRole('button', { name: /^relay-home up/ }).waitFor()
+    o.say('up')
+    await o.gone(broken)
+    await o.gone(page.locator('.alarm'))
+
+    o.say('ails relay apply_failed')
+    await o.card('relay').getByText('map not applied').waitFor()
+    assert.equal(await page.locator('.card.broken').count(), 1)
+    await o.open('relay')
+    await window.getByRole('tab', { name: 'Health' }).click()
+    await window.getByText('Problems').waitFor()
+    o.say('ails relay ')
+    await o.gone(page.locator('.card.broken'))
+    await window.getByText('map not applied · over').waitFor()
+  })
+
   scenario('the spec is written by somebody else while the page is open', async (o) => {
     o.say('spec - {name: camera}')
     await o.card('camera').waitFor()

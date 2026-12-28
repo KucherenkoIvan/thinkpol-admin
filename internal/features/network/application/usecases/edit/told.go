@@ -33,7 +33,7 @@ func (d drawing) told(id domain.NodeID) NodeHealth {
 // words are for a code of thinkpol's. One that this app doesn't know is shown as it is.
 func words(code string) string {
 	return cmp.Or(map[string]string{
-		"lost":       "nobody hears from it",
+		"lost":       "nobody hears it",
 		"unreached":  "this app can't reach it",
 		"unreadable": "another version or key",
 

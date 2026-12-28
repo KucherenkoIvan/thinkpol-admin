@@ -253,21 +253,23 @@ func (m *Machines) ask(ctx context.Context, q question, servers []string) {
 			return
 		}
 		id, came := domain.NodeID(r.GetServer()), wall()
-		records, none, err := m.folder.Records(id, r.GetRecords())
-		made, noneNow, errNow := m.folder.Records(id, [][]byte{r.GetNow()})
+		records, locked, err := m.folder.Records(id, r.GetRecords())
+		made, madeLocked, madeErr := m.folder.Records(id, [][]byte{r.GetNow()})
 		m.mu.Lock()
 		if m.servers == nil {
 			m.servers, m.told = map[string]*localapiv1.WatchServersResponse{}, map[domain.NodeID]domain.Telemetry{}
 		}
 		m.servers[r.GetServer()] = r
-		switch {
-		case err != nil || errNow != nil: // the folder's trouble, not the node's
-		case none && len(made) == 0 || noneNow:
-			m.told[id] = domain.Telemetry{Heard: came, Unreadable: true}
-		case len(made) > 0:
-			m.told[id] = m.told[id].With(records, &made[0], came)
-		default:
-			m.told[id] = m.told[id].With(records, nil, came)
+		if err == nil && madeErr == nil { // or it is the folder's trouble, not the node's
+			var latest *domain.Record
+			if len(made) > 0 {
+				latest = &made[0]
+			}
+			told := m.told[id].With(records, latest, came)
+			if madeLocked || locked && latest == nil {
+				told = told.Locked()
+			}
+			m.told[id] = told
 		}
 		sealed := map[string][]byte{}
 		for _, r := range m.servers {

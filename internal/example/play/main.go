@@ -1,5 +1,6 @@
 // Command play runs the app on the example space (make play), or with -new in an empty
-// folder. On its input it takes what happens there: down <server>, off, up, allow, join <link>,
+// folder. On its input it takes what happens there: down <server>, cut <node> <node>, stop <server>, ails
+// <server> <problem>, off, up, allow, join <link>,
 // restart, spec <words>, by which somebody else writes the spec, and machine <name> <file>
 // <words>, which is how a machine reached over SSH is (see example.Machine).
 package main
@@ -97,6 +98,14 @@ func follow(words <-chan string, ended chan error, thinkpol *example.Thinkpol, r
 				return true, nil
 			case word == "down":
 				thinkpol.Down(about)
+			case word == "cut":
+				a, b, _ := strings.Cut(about, " ")
+				thinkpol.Cut(a, b)
+			case word == "stop":
+				thinkpol.Stop(about)
+			case word == "ails":
+				server, problem, _ := strings.Cut(about, " ")
+				thinkpol.Ails(server, problem)
 			case word == "off":
 				thinkpol.Off()
 			case word == "allow":

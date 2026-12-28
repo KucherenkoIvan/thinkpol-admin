@@ -21,6 +21,7 @@ import (
 	"github.com/KucherenkoIvan/thinkpol-vpn/keyfile"
 	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
 	localapiv1 "github.com/KucherenkoIvan/thinkpol-vpn/proto/gen/thinkpol/localapi/v1"
+	"github.com/KucherenkoIvan/thinkpol-vpn/telemetry"
 
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/devmap"
 )
@@ -39,8 +40,11 @@ type Thinkpol struct {
 	header  uint64
 	own     netmap.Section
 	env     []byte
-	has     map[string]uint64 // the servers' map versions, by id
-	down    map[string]bool   // servers, by id
+	has     map[string]uint64    // the servers' map versions, by id
+	down    map[string]bool      // servers, by id: laptop has no way to them
+	cut     map[string]time.Time // links, by both ends' ids
+	problem map[string]string    // servers', by id
+	records map[string][]telemetry.Record
 	waiting map[string]map[string][]byte
 	off     bool
 	refuses bool
@@ -61,7 +65,7 @@ func (r *refusal) Error() string { return r.code }
 func Listen(dir, socket string) (*Thinkpol, *grpc.Server, error) {
 	t := &Thinkpol{
 		dir: dir, began: time.Now(), changed: make(chan struct{}),
-		has: map[string]uint64{}, down: map[string]bool{}, waiting: map[string]map[string][]byte{},
+		has: map[string]uint64{}, down: map[string]bool{}, cut: map[string]time.Time{}, problem: map[string]string{}, records: map[string][]telemetry.Record{}, waiting: map[string]map[string][]byte{},
 	}
 	keys := filepath.Join(dir, "keys")
 	if _, err := os.Stat(keys); err == nil {
@@ -98,6 +102,7 @@ func (t *Thinkpol) change(f func()) {
 			t.has[id] = t.header
 		}
 	}
+	t.record()
 	close(t.changed)
 	t.changed = make(chan struct{})
 }
@@ -134,7 +139,85 @@ func (t *Thinkpol) id(name string) string {
 
 // Down cuts laptop's connection to a server, and Up ends that for all.
 func (t *Thinkpol) Down(server string) { t.change(func() { t.down[t.id(server)] = true }) }
-func (t *Thinkpol) Up()                { t.change(func() { t.down, t.off = map[string]bool{}, false }) }
+func (t *Thinkpol) Up() {
+	t.change(func() {
+		t.down, t.off = map[string]bool{}, false
+		clear(t.cut)
+		clear(t.problem)
+	})
+}
+
+// Cut ends the link between two nodes, and Stop all links of a server: nobody hears it.
+func (t *Thinkpol) Cut(a, b string) {
+	t.change(func() { t.cut[pair(t.id(a), t.id(b))] = time.Now() })
+}
+
+func (t *Thinkpol) Stop(server string) {
+	t.change(func() {
+		id := t.id(server)
+		t.down[id] = true
+		s, _ := t.open(t.env, server)
+		for _, other := range neighbors(s) {
+			t.cut[pair(id, other.String())] = time.Now()
+		}
+	})
+}
+
+// Ails has a server tell a problem, and none with an empty one.
+func (t *Thinkpol) Ails(server, problem string) {
+	t.change(func() { t.problem[t.id(server)] = problem })
+}
+
+func pair(a, b string) string { return min(a, b) + "~" + max(a, b) }
+
+func neighbors(s netmap.Section) (all []netmap.NodeID) {
+	for _, l := range s.Links {
+		all = append(all, l.Peer)
+	}
+	for _, l := range s.Inbound {
+		if !slices.Contains(all, l.Peer) {
+			all = append(all, l.Peer)
+		}
+	}
+	return all
+}
+
+// record has the servers keep what changed, as the installed ones do some seconds later.
+func (t *Thinkpol) record() {
+	for _, name := range []string{"relay-home", "relay"} {
+		r, _, ok := t.telemetry(name, false)
+		if !ok {
+			continue
+		}
+		id := r.Node.String()
+		kept := t.records[id]
+		if n := len(kept); n == 0 || !slices.Equal(kept[n-1].Links, r.Links) || !slices.Equal(kept[n-1].Problems, r.Problems) {
+			t.records[id] = append(kept, r)
+		}
+	}
+}
+
+func (t *Thinkpol) telemetry(server string, figures bool) (r telemetry.Record, app netmap.NodePublicKey, ok bool) {
+	s, err := t.open(t.env, server)
+	if err != nil || s.TelemetryKey.IsZero() {
+		return r, app, false
+	}
+	r = telemetry.Record{Node: s.Node.ID, At: time.Now()}
+	if problem := t.problem[r.Node.String()]; problem != "" {
+		r.Problems = []string{problem}
+	}
+	for i, id := range neighbors(s) {
+		l := telemetry.Link{Neighbor: id, State: telemetry.Up, Since: t.began, Transport: "udp"}
+		if at, cut := t.cut[pair(r.Node.String(), id.String())]; cut {
+			l = telemetry.Link{Neighbor: id, State: telemetry.Down, Since: at, LastFailure: "no_answer"}
+		} else if figures {
+			sent := uint64(time.Since(t.began).Seconds() * 400_000 * float64(i+1)) //nolint:gosec // never negative
+			l.Figures = &telemetry.Figures{RoundTrip: time.Duration(12*(i+1)) * time.Millisecond, BytesOut: sent}
+		}
+		r.Links = append(r.Links, l)
+	}
+	return r, s.TelemetryKey, true
+}
 
 // Off is what the owner of this machine does with one press.
 func (t *Thinkpol) Off() { t.change(func() { t.off = true }) }
@@ -323,6 +406,7 @@ func (t *Thinkpol) Diagnose(context.Context, *localapiv1.DiagnoseRequest) (*loca
 }
 
 func (t *Thinkpol) WatchServers(req *localapiv1.WatchServersRequest, stream localapiv1.LocalService_WatchServersServer) error {
+	told := map[string]int{} // records
 	for {
 		t.mu.Lock()
 		changed := t.changed
@@ -339,6 +423,19 @@ func (t *Thinkpol) WatchServers(req *localapiv1.WatchServersRequest, stream loca
 			for place, sealed := range t.waiting[id] {
 				r.Waiting = append(r.Waiting, &localapiv1.WaitingJoinRequest{Place: place, Sealed: sealed})
 			}
+			for _, name := range []string{"relay-home", "relay"} {
+				now, app, ok := t.telemetry(name, true)
+				if !ok || now.Node.String() != id {
+					continue
+				}
+				for _, kept := range t.records[id][told[id]:] {
+					sealed, _ := kept.Seal(app)
+					r.Records = append(r.Records, sealed)
+				}
+				if told[id] = len(t.records[id]); req.GetNow() {
+					r.Now, _ = now.Seal(app)
+				}
+			}
 			answers = append(answers, r)
 		}
 		t.mu.Unlock()
@@ -347,8 +444,13 @@ func (t *Thinkpol) WatchServers(req *localapiv1.WatchServersRequest, stream loca
 				return err
 			}
 		}
+		var again <-chan time.Time
+		if req.GetNow() {
+			again = time.After(10 * time.Second)
+		}
 		select {
 		case <-changed:
+		case <-again:
 		case <-stream.Context().Done():
 			return nil
 		}

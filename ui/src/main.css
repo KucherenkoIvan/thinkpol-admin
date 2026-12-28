@@ -466,11 +466,6 @@ main {
   background: var(--broken);
 }
 
-.chip.onlink {
-  right: auto;
-  transform: translate(-50%, -50%);
-}
-
 .version {
   right: 28px;
   bottom: -9px;
@@ -567,10 +562,6 @@ main {
 }
 
 [data-layer='overlay'] .wire .flow,
-[data-layer='overlay'] .onlink {
-  display: none;
-}
-
 .pulled path {
   stroke: var(--new);
   stroke-width: var(--line-strong);
@@ -997,6 +988,10 @@ button.row:hover .mono {
 .scroll {
   max-height: 264px;
   overflow: auto;
+}
+
+.scroll.health {
+  max-height: min(420px, calc(100vh - 200px));
 }
 
 .copy {
