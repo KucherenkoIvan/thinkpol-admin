@@ -319,7 +319,10 @@ func shortDuration(d time.Duration) string {
 	return text
 }
 
-// SpaceOptions are the space's defaults: the switches of a node that is added, and what the
+// outsideOptions are the space's servers outside of it. The value is on, or a list of one's own.
+var outsideOptions = []string{"stun", "nostr"}
+
+// SpaceOptions are the servers outside the space, and the space's defaults: the switches of a node that is added, and what the
 // nodes there can have, before a link has a transport as well.
 func (s *Spec) SpaceOptions() []Option {
 	var all []Option
@@ -332,6 +335,13 @@ func (s *Spec) SpaceOptions() []Option {
 		all = append(all, Option{Key: o.field, Value: value})
 	}
 	all = append(all, optionsOf(s.Defaults, transports, false)...)
+	for i, servers := range [][]string{s.STUN, s.Nostr} {
+		value := strings.Join(servers, ", ")
+		if slices.Equal(servers, [][]string{publicSTUN, publicNostr}[i]) {
+			value = "on"
+		}
+		all = append(all, Option{Key: outsideOptions[i], Value: value})
+	}
 	for i := range all {
 		all[i].Own = all[i].Value != ""
 	}
@@ -359,7 +369,9 @@ func (s *Spec) SetOption(node, key, value string) (*Spec, error) {
 		of = []any{"nodes", s.node(node)}
 	}
 	fields := []string{"defaults", key}
-	if name, timing := strings.CutPrefix(key, "transports."); timing {
+	if slices.Contains(outsideOptions, key) {
+		of, fields = []any{"space"}, []string{key}
+	} else if name, timing := strings.CutPrefix(key, "transports."); timing {
 		name, timing, _ := strings.Cut(name, ".")
 		fields = []string{"defaults", "transports", name, timing}
 	} else if key == "dns.upstream" {
@@ -376,7 +388,9 @@ func (s *Spec) SetOption(node, key, value string) (*Spec, error) {
 			least, most, _ := strings.Cut(value, "-")
 			t.putIn(append(fields, "min"), specValue(least), of...)
 			t.putIn(append(fields, "max"), specValue(most), of...)
-		case key == "dns.upstream" || key == "apps":
+		case value == "on" && slices.Contains(outsideOptions, key):
+			t.putIn(fields, value, of...)
+		case key == "dns.upstream" || key == "apps" || slices.Contains(outsideOptions, key):
 			var all []string
 			for _, a := range strings.Split(value, ",") {
 				all = append(all, specValue(a))

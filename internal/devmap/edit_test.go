@@ -258,14 +258,14 @@ func TestTheSwitchesOfANodeThatWasAdded(t *testing.T) {
 	}
 	text := begun.Source
 	for _, step := range []struct{ on, off string }{
-		{"ingress", ""}, {"egress", "relay"}, {"relay", "ingress"}, {"", "egress"},
+		{"lan", ""}, {"ingress", "lan"}, {"egress", "relay"}, {"relay", "ingress"}, {"", "egress"},
 	} {
 		n := begun.Nodes[len(begun.Nodes)-1]
 		now := n.Switches
 		for _, o := range []struct {
 			name string
 			is   *bool
-		}{{"ingress", &now.Ingress}, {"relay", &now.Relay}, {"egress", &now.Egress}} {
+		}{{"ingress", &now.Ingress}, {"relay", &now.Relay}, {"egress", &now.Egress}, {"lan", &now.LAN}} {
 			*o.is = *o.is && o.name != step.off || o.name == step.on
 		}
 		if begun, err = begun.SetSwitches("new", now, at); err != nil {
@@ -276,7 +276,7 @@ func TestTheSwitchesOfANodeThatWasAdded(t *testing.T) {
 			t.Errorf("%+v: %+v\n%s", step, n, begun.Source)
 		}
 	}
-	if begun.Source != text {
+	if diff(text, begun.Source) != "" {
 		t.Error(diff(text, begun.Source))
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"net/netip"
-	"os"
 	"path/filepath"
 	"slices"
 	"time"
@@ -23,16 +22,17 @@ const LinkLife = 7 * 24 * time.Hour
 
 // LockFolder fails at once if another process, or another call, has the lock.
 func LockFolder(keysDir string) (unlock func(), err error) {
-	f, err := os.Open(keysDir)
+	held, err := lock(keysDir)
+	if errors.Is(err, errLocked) {
+		return nil, fmt.Errorf("another tpol-admin is working in %s right now", keysDir)
+	}
 	if err != nil {
 		return nil, err
 	}
-	if err := tryLock(f); err != nil {
-		_ = f.Close()
-		return nil, fmt.Errorf("another tpol-admin is working in %s right now", keysDir)
-	}
-	return func() { _ = f.Close() }, nil
+	return func() { _ = held.Close() }, nil
 }
+
+var errLocked = errors.New("locked")
 
 // published is what the last map was built from, whatever has happened to the
 // spec, the lists and the keys' files since.

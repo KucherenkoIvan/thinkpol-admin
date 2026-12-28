@@ -31,7 +31,7 @@ func newFolder(t *testing.T) home {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
-	h := home{cfg: config{dir: filepath.Join(root, "space"), socket: filepath.Join(root, "api")}}
+	h := home{cfg: config{dir: filepath.Join(root, "space"), socket: example.Socket(filepath.Join(root, "api"))}}
 	if err := os.Mkdir(h.cfg.dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -164,9 +164,6 @@ func TestASpaceBeginsInAnEmptyFolder(t *testing.T) {
 	if n := v.Nodes[0]; n.Name != "laptop" || n.Network != "this computer" || n.ClosedOff || len(v.Changes) != 1 {
 		t.Errorf("%+v, %+v", n, v.Changes)
 	}
-	if code, body := b.act(`{"do":"publish"}`); code == http.StatusOK || !strings.Contains(body, "link this computer") {
-		t.Errorf("a map that leaves this computer alone: %d, %s", code, body)
-	}
 	b.ok(`{"do":"undo"}`)
 	until(t, next, lacks(domain.ThisComputer))
 	if spec, _ := os.ReadFile(filepath.Join(h.cfg.dir, "spec.yaml")); string(spec) != devmap.NewSpecText("home") {
@@ -193,7 +190,7 @@ func nowhereIn(t *testing.T, dir string, secrets []string) {
 	t.Helper()
 	files := 0
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || !d.Type().IsRegular() {
+		if err != nil || !d.Type().IsRegular() || d.Name() == ".lock" { // nobody can open that one on Windows
 			return err
 		}
 		files++

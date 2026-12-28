@@ -21,6 +21,10 @@ type mapShape struct {
 	// Paths are those a map can travel over: between a node that asks for it and one
 	// that runs closed off, which answers.
 	Paths [][]string `json:"paths"`
+	// Meet are the p2p links that open without the space, over which a map travels to
+	// a device that has no path: "<device> <dialed>". Nostr are the relays they meet at.
+	Meet  []string `json:"meet,omitempty"`
+	Nostr []string `json:"nostr,omitempty"`
 }
 
 type nodeShape struct {
@@ -35,7 +39,7 @@ type nodeShape struct {
 }
 
 func (p *planner) shape() *mapShape {
-	m := &mapShape{Nodes: map[string]nodeShape{}}
+	m := &mapShape{Nodes: map[string]nodeShape{}, Nostr: p.s.Nostr}
 	for i, n := range p.s.Nodes {
 		ns := nodeShape{Name: n.Name, Answers: n.RunsClosedOff(), IPv4: p.ipv4[i], IPv6: p.ipv6[i]}
 		ns.Endpoints = addressTexts(n.Endpoints)
@@ -47,6 +51,9 @@ func (p *planner) shape() *mapShape {
 	for _, l := range p.links {
 		dial := p.ids[l.From].String() + " " + p.ids[l.To].String()
 		m.Dials = append(m.Dials, dial)
+		if p.s.Nodes[l.From].sleeps() && slices.Contains(p.s.TransportsOf(l), linksettings.P2P) && p.s.meet(l.From, l.To) {
+			m.Meet = append(m.Meet, dial)
+		}
 		// P2P links don't always open.
 		tried := slices.DeleteFunc(p.s.endpointsOf(l), func(a Address) bool { return a.Transport == linksettings.P2P })
 		if len(tried) < len(p.s.Nodes[l.To].Endpoints) {
@@ -235,10 +242,33 @@ func (m *mapShape) cutOff(next *mapShape, order []string) []CutNode {
 	var cut []CutNode
 	for _, id := range order {
 		alone := !slices.ContainsFunc(m.Paths, func(p []string) bool { return otherEnd(p, id) != "" })
-		if alone || now[id] == network[was[id]] {
+		if alone {
+			cut = append(cut, m.unmet(next, id)...)
+			continue
+		}
+		if now[id] == network[was[id]] {
 			continue
 		}
 		cut = append(cut, m.explain(next, now, id))
+	}
+	return cut
+}
+
+// unmet is a node that has only links of Meet, once next leaves it none that opens
+// whichever of the two maps its ends have.
+func (m *mapShape) unmet(next *mapShape, id string) (cut []CutNode) {
+	meets := slices.ContainsFunc(m.Nostr, func(relay string) bool { return slices.Contains(next.Nostr, relay) })
+	for _, dial := range m.Meet {
+		to, its := strings.CutPrefix(dial, id+" ")
+		switch {
+		case !its:
+		case !slices.Contains(next.Meet, dial):
+			cut = []CutNode{{Name: m.Nodes[id].Name, Reason: "its link to " + m.Nodes[to].Name + " goes", instead: "keep the link in this map, remove it in the next map"}}
+		case !meets:
+			cut = []CutNode{{Name: m.Nodes[id].Name, Reason: "it looks for " + m.Nodes[to].Name + " at Nostr relays that the space has no more", instead: "keep one of them, remove it in the next map"}}
+		default:
+			return nil
+		}
 	}
 	return cut
 }

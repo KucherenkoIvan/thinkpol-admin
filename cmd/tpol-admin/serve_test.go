@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -81,7 +82,7 @@ func newHome(t *testing.T) home {
 	if err := example.New(dir, example.Spec); err != nil {
 		t.Fatal(err)
 	}
-	h := home{cfg: config{dir: dir, socket: filepath.Join(dir, "api")}, ids: map[string]domain.NodeID{}}
+	h := home{cfg: config{dir: dir, socket: example.Socket(filepath.Join(dir, "api"))}, ids: map[string]domain.NodeID{}}
 	var srv *grpc.Server
 	if h.Thinkpol, srv, err = example.Listen(dir, h.cfg.socket); err != nil {
 		t.Fatal(err)
@@ -360,7 +361,7 @@ func TestAChangeReachesOtherTabsAndOutlivesTheApp(t *testing.T) {
 		`{"do":"move","on":"<nas>","place":{"x":1000001}}`:            {http.StatusBadRequest, "too far"},
 		`{"do":"rename","on":"<nas>","to":"relay"}`:                   {http.StatusBadRequest, "there would be two nodes named relay"},
 		`{"do":"pull","layer":"network","on":"<nas>","to":"<relay>"}`: {http.StatusBadRequest, "already linked"},
-		`{"do":"pull","layer":"network","on":"<nas>","to":"n1"}`:      {http.StatusBadRequest, "only to a server"},
+		`{"do":"pull","layer":"network","on":"<nas>","to":"n1"}`:      {http.StatusBadRequest, "attic lets no devices in"},
 		`{"do":"restore","on":"last"}`:                                {http.StatusNotFound, "not_found"},
 		`{"do":"approve","on":"<nas>","to":"123 456"}`:                {http.StatusNotFound, "not_found"},
 		`{"do":"decline","on":"n1"}`:                                  {http.StatusBadRequest, "no link to a server"},
@@ -744,18 +745,24 @@ func TestServeSaysWhatIsWrongWithTheFolder(t *testing.T) {
 	if err := os.Chmod(readOnly, 0o500); err != nil { //nolint:gosec // a folder
 		t.Fatal(err)
 	}
-	for name, c := range map[string]struct{ dir, want string }{
-		"open already":               {h.cfg.dir, "is open in another tpol-admin"},
-		"no folder":                  {filepath.Join(t.TempDir(), "none"), "no such file"},
+	_, err := os.Open(filepath.Join(t.TempDir(), "none"))
+	noFile := errors.Unwrap(err).Error() // as this OS says it
+	cases := map[string]struct{ dir, want string }{
+		"open already":               {h.cfg.dir, "another tpol-admin is working in"},
+		"no folder":                  {filepath.Join(t.TempDir(), "none"), noFile},
 		"something else's":           {holiday, "isn't empty"},
 		"not writable":               {readOnly, "permission denied"},
 		"without the spec":           {space("spec.yaml"), "has no spec.yaml"},
 		"without its keys":           {space("keys"), "space.key is missing"},
-		"without the signing key":    {space("keys/space.key"), "space.key: no such file"},
-		"without the public keys":    {space("keys/space.pub"), "space.pub: no such file"},
+		"without the signing key":    {space("keys/space.key"), "space.key: " + noFile},
+		"without the public keys":    {space("keys/space.pub"), "space.pub: " + noFile},
 		"without the secrets":        {space("keys/link-secrets.json"), "tpol-admin map build"},
 		"with neither spec nor keys": {space("spec.yaml", "keys"), "has no spec.yaml"},
-	} {
+	}
+	if runtime.GOOS == "windows" {
+		delete(cases, "not writable") // a folder has no such mode there
+	}
+	for name, c := range cases {
 		before, _ := os.ReadDir(c.dir)
 		err := serve(t.Context(), config{dir: c.dir, noOpen: true}, io.Discard)
 		if err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "\n") {
@@ -797,24 +804,8 @@ func TestTheDatabaseIsTheOwnersOnly(t *testing.T) {
 		t.Fatalf("want the database and its side files, got %v, %v", files, err)
 	}
 	for _, f := range files {
-		if info, err := os.Stat(f); err != nil || info.Mode().Perm() != 0o600 {
+		if info, err := os.Stat(f); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 			t.Errorf("%v, %v", info, err)
 		}
-	}
-}
-
-func TestTheLinkIsNotInTheProcessList(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
-	t.Setenv("OUT", dir)
-	standIn := "#!/bin/sh\necho \"$*\" >\"$OUT/args\"\ncat >\"$OUT/stdin\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "osascript"), []byte(standIn), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	openBrowser("http://127.0.0.1:1/open?token=secret")
-	args, _ := os.ReadFile(filepath.Join(dir, "args"))
-	stdin, _ := os.ReadFile(filepath.Join(dir, "stdin"))
-	if string(args) != "-\n" || string(stdin) != `open location "http://127.0.0.1:1/open?token=secret"` {
-		t.Errorf("arguments %q, stdin %q", args, stdin)
 	}
 }

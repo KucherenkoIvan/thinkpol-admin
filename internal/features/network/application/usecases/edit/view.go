@@ -2,6 +2,7 @@ package edit
 
 import (
 	"cmp"
+	"errors"
 	"maps"
 	"slices"
 	"strconv"
@@ -17,6 +18,7 @@ type View struct {
 	Lacks      domain.Part   `json:"lacks"` // what a new space gets next, empty once it has all
 	Name       string        `json:"name"`
 	Problem    string        `json:"problem"`    // why nothing is known of the nodes
+	Allow      string        `json:"allow"`      // what to run here, for this computer refuses switches of the map
 	Version    int           `json:"version"`    // of the last map
 	RestoredOf int64         `json:"restoredOf"` // when the map in the backup was made, until the next is
 	Publishing bool          `json:"publishing"`
@@ -75,6 +77,7 @@ type NodeView struct {
 	ID        domain.NodeID `json:"id"`
 	Name      string        `json:"name"`
 	ClosedOff bool          `json:"closedOff"` // shown as a server, not a device
+	Switches  []HereSwitch  `json:"switches"`  // of this computer
 	Icon      string        `json:"icon"`
 	X         float64       `json:"x"`
 	Y         float64       `json:"y"`
@@ -96,6 +99,14 @@ type NodeView struct {
 	InviteURL  string        `json:"inviteUrl"`
 	Expires    int64         `json:"expires"`
 	JoinCode   string        `json:"joinCode"`
+}
+
+// HereSwitch can be pressed unless Cant says why not.
+type HereSwitch struct {
+	Name    domain.Switch `json:"name"`
+	On      bool          `json:"on"`
+	Changed bool          `json:"changed"`
+	Cant    string        `json:"cant"`
 }
 
 // Setting has Was when the published value is another.
@@ -226,7 +237,7 @@ func NewView(m domain.CanvasReadModel, health domain.Health, now time.Time) View
 	health = health.WithComputer(m.Computer, last, m.Restored)
 	d := drawing{CanvasReadModel: m, comparison: compare(last.Network, m.Draft), health: health}
 	v := View{
-		Lacks: m.Lacks, Name: m.Name, Problem: health.Problem, Version: last.Version, Publishing: last.OnItsWay(health, now), NodeCount: len(d.old.Nodes),
+		Lacks: m.Lacks, Name: m.Name, Problem: health.Problem, Allow: health.Allow, Version: last.Version, Publishing: last.OnItsWay(health, now), NodeCount: len(d.old.Nodes),
 		Alarms: d.alarms(), Nodes: []NodeView{}, Links: []LinkView{}, Talks: []TalkView{}, Routes: d.routes(),
 		Changes: d.changes(), Reconnect: []string{}, CutOff: []string{}, MovedAway: len(m.Ahead.CutOff) > 0 && len(d.now.MovedFrom(d.old)) > 0,
 		CantBuild:  cmp.Or(m.Broken, m.Ahead.Problem),
@@ -236,13 +247,13 @@ func NewView(m domain.CanvasReadModel, health domain.Health, now time.Time) View
 	if m.Ahead.Unseen {
 		v.Changes = append(v.Changes, d.line(domain.Change{What: domain.SpecChange}))
 	}
-	v.Unsent = last.Unsent(health, now) && !m.Restored.Is() && (!health.NoSpace || len(v.Changes) == 0)
-	if joins := health.NoSpace || last.Version == 0 && health.Self == ""; v.Lacks == "" && joins && m.Draft.Node(m.Computer) == nil {
+	v.Unsent = last.Unsent(health, now) && !m.Restored.Is() && (!health.Joins || len(v.Changes) == 0)
+	if joins := health.Joins || last.Version == 0 && health.Self == ""; v.Lacks == "" && joins && m.Draft.Node(m.Computer) == nil {
 		v.Lacks = domain.ThisComputer
 	}
 	for _, n := range d.old.Nodes {
 		build, known := health.Builds[n.ID]
-		if !known || health.NoSpace { // the space isn't there yet
+		if !known || health.Joins { // the space isn't there yet
 			continue
 		}
 		v.Known++
@@ -323,7 +334,7 @@ func (d drawing) node(n domain.Node) NodeView {
 	v := NodeView{
 		ID: n.ID, Name: n.Name, ClosedOff: n.ClosedOff, Icon: n.Icon, X: d.Positions[n.ID].X, Y: d.Positions[n.ID].Y,
 		State: state(was != nil, now != nil, true), Has: d.number(d.health.Builds[n.ID]),
-		Hostname: n.Name, Settings: []Setting{}, Defaults: []DefaultView{}, ExitNode: d.now.ExitNodeFor(n.ID), Waiting: n.Invite != nil,
+		Hostname: n.Name, Switches: []HereSwitch{}, Settings: []Setting{}, Defaults: []DefaultView{}, ExitNode: d.now.ExitNodeFor(n.ID), Waiting: n.Invite != nil,
 	}
 	v.UpToDate = v.Has == d.Last().Version
 	if d.Name != "" {
@@ -347,6 +358,17 @@ func (d drawing) node(n domain.Node) NodeView {
 	}
 	if now != nil {
 		v.Defaults = d.defaults(was, *now)
+	}
+	if now != nil && !n.ClosedOff && n.ID == cmp.Or(d.health.Self, d.Computer) {
+		var refused *domain.Refusal
+		for _, name := range domain.HereSwitches {
+			s := HereSwitch{Name: name, On: n.Has(name), Changed: was != nil && was.Has(name) != n.Has(name)}
+			tried := d.now.Clone()
+			if err := domain.SwitchHere(n.ID, name)(&tried); errors.As(err, &refused) {
+				s.Cant = refused.Reason
+			}
+			v.Switches = append(v.Switches, s)
+		}
 	}
 	if len(n.Endpoints) > 0 {
 		if was == nil || len(was.Endpoints) == 0 {
@@ -429,6 +451,8 @@ func (d drawing) says(n domain.Node, v NodeView) (network, overlay string) {
 		return both("waiting")
 	case v.State == New: // somebody wrote it in the spec
 		return both("new")
+	case n.ID == d.health.Self && d.health.Allow != "":
+		return both("doesn't allow " + string(d.health.Refuses.Names()[0]))
 	case !n.ClosedOff && v.ExitNode == "":
 		return "", "direct"
 	case !n.ClosedOff:

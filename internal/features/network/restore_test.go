@@ -59,7 +59,7 @@ func restored(t *testing.T, from *beginner, backup []byte) *beginner {
 	b := newNobody(t)
 	b.there.Machine, b.there.others = from.there.Machine, from.there.others
 	b.ok(b.begins.Restore(t.Context(), backup, string(from.key.Text)))
-	b.healthy(func(h domain.Health) bool { return h.NoSpace })
+	b.healthy(func(h domain.Health) bool { return h.Joins })
 	return b
 }
 
@@ -244,5 +244,20 @@ func TestARestoredSpaceWithAMachineThatIsOff(t *testing.T) {
 	b.there.off = "root@other"
 	b.ok(b.begins.AddComputer(t.Context(), domain.Switches{Tunnel: true}))
 	b.publish()
+	b.healthy(inSpace)
+}
+
+// Nobody brings the others the new map: they join again.
+func TestARestoredSpaceWithoutAServer(t *testing.T) {
+	old := newBeginner(t)
+	old.here.Allow(false)
+	old.twoHomes()
+	b := restored(t, old, backupOf(old, old.node("laptop")))
+	b.ok(b.begins.AddComputer(t.Context(), domain.Switches{LAN: true}))
+	if err := b.edits.Publish(t.Context(), true); reason(err) != "remove laptop-2: it has to join again" {
+		t.Fatalf("%q", reason(err))
+	}
+	b.ok(b.edits.Act(t.Context(), domain.Do(domain.Remove(b.node("laptop-2")))))
+	b.ok(b.edits.Publish(t.Context(), true))
 	b.healthy(inSpace)
 }

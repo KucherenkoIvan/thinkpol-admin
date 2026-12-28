@@ -246,10 +246,16 @@ func SwitchTalk(p Pair) Edit {
 		if i := slices.Index(n.Talks, p); i >= 0 {
 			n.Talks = slices.Delete(n.Talks, i, i+1)
 		} else {
-			n.Talks = append(n.Talks, p)
+			n.talk(p)
 		}
 		return nil
 	}
+}
+
+// talk turns on what both need for it.
+func (n *Network) talk(p Pair) {
+	n.Talks = append(n.Talks, p)
+	n.Node(p.A).LAN, n.Node(p.B).LAN = true, true
 }
 
 func AddSite(server NodeID, site string) Edit {

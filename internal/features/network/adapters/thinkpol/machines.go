@@ -3,12 +3,14 @@
 package thinkpol
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"math"
 	"net/netip"
 	"os"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -75,7 +77,7 @@ func (m *Machines) Send(ctx context.Context) error {
 	if err != nil {
 		return &ports.FailedError{Reason: "not sent: there is no map.bin"}
 	}
-	if h, _ := m.Health(ctx); h.NoSpace {
+	if h, _ := m.Health(ctx); h.Joins {
 		var trust []byte
 		if trust, err = m.folder.Trust(); err != nil {
 			return err
@@ -290,7 +292,19 @@ func (m *Machines) took(st *localapiv1.Status) {
 // show makes what Health says from all that is known, and unlocks.
 func (m *Machines) show(live ports.Live) {
 	h := domain.Health{Newer: m.status.GetSpaceId() == live.Space && m.status.GetMapVersion() > live.Version, Self: m.self, Problem: problem(m.status, live), Codes: m.codes, Sent: m.sent}
-	if h.NoSpace = h.Problem == "" && m.status.GetSpaceId() == ""; !h.NoSpace && m.status.GetSpaceId() == live.Space {
+	runs := live.Space != "" && m.status.GetSpaceId() == live.Space
+	if h.Joins = h.Problem == "" && !runs; h.Joins { // its addresses are another space's
+		h.Self = ""
+	}
+	for _, r := range m.status.GetHealth().GetRejected() {
+		if r.GetReason() == "switch_not_allowed" {
+			h.Refuses = h.Refuses.With(domain.Switch(r.GetItem()), true)
+		}
+	}
+	if runs && h.Refuses != (domain.Switches{}) && m.self != "" {
+		h.Allow = allow(runtime.GOOS, h.Refuses.Names())
+	}
+	if runs && h.Problem == "" {
 		h.Builds, h.Links = map[domain.NodeID]uint64{}, map[domain.Pair]domain.LinkHealth{}
 		for id, r := range m.servers {
 			h.Builds[domain.NodeID(id)] = r.GetMapVersion()
@@ -309,14 +323,32 @@ func (m *Machines) show(live ports.Live) {
 	}
 }
 
+// allow is for config.json, which thinkpol reads when it starts. The plus keeps what this
+// computer's other spaces need.
+func allow(goos string, switches []domain.Switch) string {
+	names := make([]string, len(switches))
+	for i, name := range switches {
+		names[i] = string(name)
+	}
+	command := "tpol config allow +" + strings.Join(names, ",")
+	switch goos {
+	case "windows": // in either of its terminals
+		return `powershell -Command "` + command + `; Restart-Service thinkpol"`
+	case "darwin":
+		return "sudo " + command + " && sudo launchctl kickstart -k system/org.thinkpol.agent"
+	}
+	return "sudo " + command + " && sudo systemctl restart thinkpol"
+}
+
 func problem(st *localapiv1.Status, live ports.Live) string {
 	switch {
 	case st.GetIsolation() != "":
 		return "thinkpol here runs closed off"
-	case st.GetSpaceId() == "":
-		return ""
-	case st.GetSpaceId() != live.Space:
-		return "this computer is in another space"
+	case live.Space == "" || st.GetSpaceId() != live.Space:
+		if slices.ContainsFunc(st.GetSpaces(), func(s *localapiv1.Space) bool { return s.GetId() == live.Space }) {
+			return "thinkpol here doesn't run this space: switch to " + cmp.Or(live.Name, live.Space)
+		}
+		return "" // it takes a first map
 	case st.GetRemoved():
 		return "this computer isn't in the space"
 	case st.GetDataPlane() == nil:

@@ -14,7 +14,6 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 
@@ -102,12 +101,33 @@ func GenerateSpace(dir, recoveryDir string) (SpaceKeys, error) {
 	if err != nil {
 		return SpaceKeys{}, err
 	}
+	if err := makePrivateDir(dir); err != nil {
+		return SpaceKeys{}, err
+	}
 	return k, keyfile.Write(append(spaceFiles(dir, k), recoveryFile(recoveryDir, k))...)
+}
+
+// makePrivateDir changes no folder that has other things in it: they would get its rights.
+func makePrivateDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if there, err := os.ReadDir(dir); err != nil {
+		return err
+	} else if len(there) > 0 {
+		return checkPrivateDir(dir)
+	}
+	return MakePrivate(dir)
 }
 
 // WriteSpace is GenerateSpace for keys that are there already, without the recovery
 // key: whoever has that keeps it elsewhere.
-func WriteSpace(dir string, k SpaceKeys) error { return keyfile.Write(spaceFiles(dir, k)...) }
+func WriteSpace(dir string, k SpaceKeys) error {
+	if err := makePrivateDir(dir); err != nil {
+		return err
+	}
+	return keyfile.Write(spaceFiles(dir, k)...)
+}
 
 // RecoveryText is the recovery key's file, for one that isn't written here.
 func (k SpaceKeys) RecoveryText() []byte {
@@ -145,23 +165,6 @@ func WriteNodePublic(dir, name string, pub NodePublic) error {
 	})
 }
 
-// syncDir makes a directory's new entries durable. Windows can't sync a
-// directory, and doesn't need to.
-func syncDir(dir string) error {
-	if runtime.GOOS == "windows" {
-		return nil
-	}
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	err = d.Sync()
-	if cerr := d.Close(); err == nil {
-		err = cerr
-	}
-	return err
-}
-
 // staged is a file written and synced beside the one that commit replaces with
 // it, so a reader never sees half of it. Only the owner can read it.
 type staged struct{ tmp, path string }
@@ -186,7 +189,7 @@ func stage(path string, data []byte) (staged, error) {
 }
 
 func (s staged) commit() error {
-	if err := os.Rename(s.tmp, s.path); err != nil {
+	if err := replace(s.tmp, s.path); err != nil {
 		return err
 	}
 	return syncDir(filepath.Dir(s.path))
@@ -210,22 +213,6 @@ func ReplaceFile(path string, data []byte) error {
 }
 
 type keyFields map[string]scalar
-
-// checkPrivate refuses a file others can read. The mode can't be checked on
-// Windows.
-func checkPrivate(path string) error {
-	if runtime.GOOS == "windows" {
-		return nil
-	}
-	fi, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	if perm := fi.Mode().Perm(); perm&0o077 != 0 {
-		return fmt.Errorf("%s: mode %04o lets others read a private key; chmod 600 it", path, perm)
-	}
-	return nil
-}
 
 // readKeyFile checks fields in the file's order, so the first wrong one is
 // reported.

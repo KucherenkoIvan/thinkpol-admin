@@ -75,14 +75,14 @@ func (m Map) OnItsWay(h Health, now time.Time) bool {
 // Unsent is not so for a first map that is out of date, nor for one that the old signing
 // key signed: the next one takes its place.
 func (s *Space) Unsent(h Health, now time.Time) bool {
-	return s.state.Last().Unsent(h, now) && !s.state.Restored.Is() && (!h.NoSpace || len(s.changes()) == 0)
+	return s.state.Last().Unsent(h, now) && !s.state.Restored.Is() && (!h.Joins || len(s.changes()) == 0)
 }
 
 // CanSendFirst says that this computer may have its first map: every machine that never
 // had one has it, for ssh may not reach them after that, and a server that this computer
 // is linked to. The others hear of it from there as well.
 func (s *Space) CanSendFirst(h Health, now time.Time) bool {
-	return h.NoSpace && s.Unsent(h, now) && s.state.broughtTo(h.Self, s.state.Last().ToBring(s.state.Machines))
+	return h.Joins && s.Unsent(h, now) && s.state.broughtTo(h.Self, s.state.Last().ToBring(s.state.Machines))
 }
 
 func (s Saved) broughtTo(computer NodeID, left []NodeID) bool {
@@ -105,7 +105,7 @@ func (s *Space) CheckPublish(h Health, now time.Time, anyway bool) error {
 	switch {
 	case h.Problem != "":
 		return Refuse(h.Problem)
-	case h.NoSpace && s.state.Draft.Node(h.Self) == nil:
+	case h.Joins && s.state.Draft.Node(h.Self) == nil:
 		return Refuse("add this computer first")
 	case h.Self == "":
 		return Refuse("this computer isn't connected")
@@ -122,10 +122,8 @@ func (s *Space) CheckPublish(h Health, now time.Time, anyway bool) error {
 	case s.state.Draft.Node(h.Self) == nil:
 		return Refuse("this computer would leave the space")
 	}
-	if h.NoSpace {
-		if err := s.state.checkFirst(h.Self); err != nil {
-			return err
-		}
+	if err := s.state.checkDraft(h); err != nil {
+		return err
 	}
 	var names []string
 	for _, c := range s.state.Ahead.CutOff {
@@ -140,11 +138,30 @@ func (s *Space) CheckPublish(h Health, now time.Time, anyway bool) error {
 	return nil
 }
 
-// checkFirst refuses a first map that would leave this computer alone: a server needs it
-// first, and gets it only from here. In a restored space one is enough, that this computer
+// checkDraft refuses a map that ends an open join link silently, and one that checkFirst does.
+func (s Saved) checkDraft(h Health) error {
+	for _, l := range s.Draft.Links {
+		first, second := s.Draft.Ends(l.Pair)
+		device, server := s.Draft.Node(first), s.Draft.Node(second)
+		if device.Invite != nil && !device.Invite.Over && s.Draft.LetsIn(server) != nil {
+			return Refuse(device.Name + " is still to join at " + server.Name)
+		}
+	}
+	if h.Joins {
+		return s.checkFirst(h.Self)
+	}
+	return nil
+}
+
+// checkFirst refuses a first map that would leave this computer alone beside others: a server
+// needs it first, and gets it only from here. In a restored space one is enough, that this computer
 // is linked to: the others have a map, and hear of the next.
 func (s Saved) checkFirst(computer NodeID) error {
-	if !s.Draft.Linked(computer) {
+	other := find(s.Draft.Nodes, func(n Node) bool { return n.ID != computer && n.InSpace() })
+	if server := find(s.Draft.Nodes, func(n Node) bool { return n.ClosedOff && n.InSpace() }); other != nil && server == nil {
+		return Refuse("remove " + other.Name + ": it has to join again")
+	}
+	if other != nil && !s.Draft.Linked(computer) {
 		return Refuse("link this computer to a node first")
 	}
 	if s.Restored.Is() && s.reaches(computer, nil) {

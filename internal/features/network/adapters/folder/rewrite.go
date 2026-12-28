@@ -148,8 +148,8 @@ func (s *source) setNodes(want domain.Network, before []source) error {
 	}
 	for _, o := range want.Nodes {
 		now := s.network().Node(o.ID)
-		if now.ToAllow() != o.ToAllow() {
-			if err := s.take(s.SetSwitches(o.Name, netmap.Switches(o.ToAllow()), listening(o))); err != nil {
+		if now.ButTunnel() != o.ButTunnel() {
+			if err := s.take(s.SetSwitches(o.Name, netmap.Switches(o.Switches), listening(o))); err != nil {
 				return err
 			}
 			now = s.network().Node(o.ID)
@@ -325,7 +325,7 @@ func (s *source) check(want domain.Network) error {
 		n.Nodes = slices.Clone(n.Nodes)
 		for i := range n.Nodes {
 			o := &n.Nodes[i]
-			*o = domain.Node{ID: o.ID, Name: o.Name, ClosedOff: o.ClosedOff, Switches: o.ToAllow(), Endpoints: o.Endpoints, ExitNode: o.ExitNode}
+			*o = domain.Node{ID: o.ID, Name: o.Name, ClosedOff: o.ClosedOff, Switches: o.ButTunnel(), Endpoints: o.Endpoints, ExitNode: o.ExitNode}
 		}
 	}
 	otherLink := func(l domain.Link) bool {
