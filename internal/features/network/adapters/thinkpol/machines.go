@@ -330,7 +330,7 @@ func (m *Machines) links(all map[domain.Pair]domain.LinkHealth) {
 	}
 	for _, n := range m.status.GetDataPlane().GetNeighbors() {
 		pair := domain.Between(m.self, domain.NodeID(n.GetNodeId()))
-		l := domain.LinkHealth{Up: n.GetUp(), Traffic: m.rates[n.GetNodeId()]}
+		l := domain.LinkHealth{Up: n.GetUp() || n.GetSuspended(), Traffic: m.rates[n.GetNodeId()]}
 		was, known := m.health.Links[pair]
 		switch {
 		case n.GetUp():

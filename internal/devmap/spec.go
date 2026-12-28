@@ -1112,7 +1112,7 @@ func (c *checker) orders(s *Spec, raw []rawOrder, byName map[string]int) {
 		if ro.Suspend.set() {
 			o.Suspend = new(c.trueOrFalse("links", "suspend", ro.Suspend, false))
 		}
-		if len(ro.Transports) == 0 && (o.Suspend == nil || len(ro.Fallback) > 0) {
+		if len(ro.Transports) == 0 && (o.Suspend == nil || len(ro.Fallback)+len(ro.ByEgressInterface) > 0) {
 			c.errorf(ro.pos, "links: transports is missing: the ones to use, in this order")
 		}
 		c.byEgressInterface(s, links[i], &o, ro.ByEgressInterface)

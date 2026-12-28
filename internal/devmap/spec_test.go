@@ -135,6 +135,7 @@ func TestSpecErrorsNameTheirLocation(t *testing.T) {
 		{"only a fallback", nodes + "paths:\n  - [d, s]\nlinks:\n  - {between: [d, s], fallback: [udp]}\n", []string{"spec.yaml:11:6: links: transports is missing"}},
 		{"a suspend that says nothing", nodes + "paths:\n  - [d, s]\nlinks:\n  - {between: [d, s], suspend: idle}\n", []string{`spec.yaml:11:32: links: suspend "idle" is neither true nor false`}},
 		{"a fallback beside suspend", nodes + "paths:\n  - [d, s]\nlinks:\n  - {between: [d, s], fallback: [udp], suspend: true}\n", []string{"spec.yaml:11:6: links: transports is missing"}},
+		{"an egress interface beside suspend", twoServers + "  - {between: [a, b], by_egress_interface: [reality], suspend: false}\n", []string{"links: transports is missing"}},
 		{"an endpoint of p2p", "nodes:\n  - {name: s, lan: false, tunnel: false, endpoints: [{transport: p2p}]}\n", []string{"spec.yaml:2:55: s: p2p has no endpoint"}},
 		{"a p2p link between two that run closed off", nodes + "  - {name: e, lan: false, tunnel: false, egress: true}\npaths:\n  - [e, s]\nlinks:\n  - {between: [e, s], transports: [udp, p2p]}\n", []string{"spec.yaml:12:41: links: e dials, and one that runs closed off doesn't by p2p"}},
 		{"a transport that is its own fallback", nodes + "paths:\n  - [d, s]\nlinks:\n  - {between: [d, s], transports: [udp], fallback: [udp]}\n", []string{"links: udp is there twice"}},
