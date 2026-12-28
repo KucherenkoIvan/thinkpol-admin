@@ -169,6 +169,7 @@ default dns.upstream: 192.0.2.53
 default link_redial_interval_ms: 1000
 default transports.udp.wakeup_limit_seconds: 5
 default transports.udp.idle_check: 30s-1m
+default suspend_idle_links: off
 listeners: none
 peers:
   - id: a1e2d7676663f3d4 (server-1)
@@ -247,6 +248,7 @@ default connect_on_boot: on
 default link_redial_interval_ms: 1000
 default transports.udp.wakeup_limit_seconds: 5
 default transports.udp.idle_check: 30s-1m
+default suspend_idle_links: off
 listeners: none
 peers:
   - id: a1e2d7676663f3d4 (server-1)

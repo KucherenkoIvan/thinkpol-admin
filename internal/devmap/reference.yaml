@@ -42,6 +42,7 @@ space:                        # optional
 #   split_tunnel: space, off or domestic-direct
 #   dns.upstream: IPs, or IP:port; a node takes them the next time it connects
 #   link_redial_interval_ms: 0 to 3600000
+#   suspend_idle_links: true closes a device's links while nobody has anything to say
 #   wakeup_limit_seconds: 0 to 30
 #   idle_check: whole seconds, 5s to 10m; needs both of its ends
 # The two ends of a link need the same timings.
@@ -49,6 +50,7 @@ defaults:
   allow_local_network: false
   connect_on_boot: true
   link_redial_interval_ms: 1000
+  suspend_idle_links: false
   transports:
     udp:
       wakeup_limit_seconds: 5

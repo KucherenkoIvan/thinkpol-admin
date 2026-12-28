@@ -186,6 +186,9 @@ func (p *printer) defaults(d netmap.Defaults) {
 			p.line(0, "default %s: %s", o.Key, o.Value)
 		}
 	}
+	if on := d.SuspendIdleLinks; on != nil {
+		p.line(0, "default suspend_idle_links: %s", onOff(*on))
+	}
 }
 
 func (p *printer) blobs(indent int, blobs []netmap.BlobRef) {

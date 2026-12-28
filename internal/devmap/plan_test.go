@@ -341,7 +341,7 @@ func TestPlanNeedsEveryNodesKeys(t *testing.T) {
 func TestReferenceIsTheFormat(t *testing.T) {
 	// Every field the parser knows appears in the reference spec.
 	for _, field := range []string{"space:", "ipv4:", "ipv6:", "stun:", "nostr:", "lists:", "file:", "nodes:", "name:", "lan:", "tunnel:", "endpoints:", "listen:", "reality:", "target:", "server_names:", "ingress:", "relay:", "egress:", "paths:", "rules:", "chains: [", "chains:", "exit:", "exits:", "links:", "between:", "transports:", "fallback:", "by_egress_interface:", "presets:", "domestic:", "chain:",
-		"defaults:", "kill_switch:", "split_tunnel:", "allow_local_network:", "connect_on_boot:", "dns:", "link_redial_interval_ms:", "wakeup_limit_seconds:", "idle_check:"} {
+		"defaults:", "kill_switch:", "split_tunnel:", "allow_local_network:", "connect_on_boot:", "dns:", "link_redial_interval_ms:", "suspend_idle_links:", "wakeup_limit_seconds:", "idle_check:"} {
 		if !bytes.Contains([]byte(Reference), []byte("\n"+field)) && !bytes.Contains([]byte(Reference), []byte(" "+field)) {
 			t.Errorf("reference spec lacks %s", field)
 		}
