@@ -78,10 +78,6 @@ func TestSpecErrorsNameTheirLocation(t *testing.T) {
 		{"reality without server names", "nodes:\n  - name: a\n    lan: false\n    tunnel: false\n    endpoints: [reality://192.0.2.1:443]\n    reality: {target: 192.0.2.9:443}\n", []string{"spec.yaml:6:15: a: reality: server_names is missing"}},
 		{"reality server name twice", "nodes:\n  - name: a\n    lan: false\n    tunnel: false\n    endpoints: [reality://192.0.2.1:443]\n    reality: {target: 192.0.2.9:443, server_names: [x.example.net, x.example.net]}\n", []string{`a: reality: server name "x.example.net" is listed twice`}},
 		{"reality without endpoints", "nodes:\n  - name: a\n    reality: {target: 192.0.2.9:443, server_names: [www.example.net]}\n", []string{"spec.yaml:3:15: a: reality settings without reality endpoints"}},
-		{"endpoints with lan and tunnel on", "nodes:\n  - name: a\n    ingress: true\n    endpoints: [udp://192.0.2.1:4500]\n", []string{"spec.yaml:4:17: a: ingress by udp, reality or a plugin needs a node that runs closed off"}},
-		{"endpoints with lan on", "nodes:\n  - name: a\n    tunnel: false\n    endpoints: [reality://192.0.2.1:443]\n", []string{"spec.yaml:4:17: a: ingress by udp, reality or a plugin needs a node that runs closed off"}},
-		{"endpoints with tunnel on", "nodes:\n  - name: a\n    lan: false\n    endpoints: [udp://192.0.2.1:4500]\n", []string{"spec.yaml:4:17: a: ingress by udp, reality or a plugin needs a node that runs closed off"}},
-		{"listen with lan and tunnel on", "nodes:\n  - name: a\n    listen: [udp://0.0.0.0:4500]\n", []string{"spec.yaml:3:14: a: ingress by udp, reality or a plugin needs a node that runs closed off"}},
 		{"unset variable", "nodes:\n  - name: a\n    lan: false\n    tunnel: false\n    endpoints: ['udp://${NOPE}:4500']\n", []string{"spec.yaml:5:17: ${NOPE} is not set"}},
 		{"malformed variable", "nodes:\n  - name: a\n    lan: false\n    tunnel: false\n    endpoints: ['udp://${1X}:4500']\n", []string{"spec.yaml:5:17: malformed variable"}},
 		{"path of one", nodes + "paths:\n  - [d]\n", []string{"spec.yaml:9:5: a path needs at least two nodes"}},
@@ -236,6 +232,27 @@ func TestListenersFollowEndpoints(t *testing.T) {
 	}
 	if got := s.Nodes[1].Listeners; !slices.Equal(got, []Address{{Transport: "udp", AddrPort: netip.MustParseAddrPort("192.0.2.3:4500")}}) {
 		t.Errorf("written listeners %v", got)
+	}
+}
+
+// A member's machine has a public port as a server has: it is dialed there, and goes on
+// learning what a member's machine learns.
+func TestAMembersMachineWithAPublicPort(t *testing.T) {
+	const spec = `nodes:
+  - name: m
+    ingress: true
+    endpoints: [udp://192.0.2.1:4500]
+  - name: a
+paths:
+  - [a, m]
+`
+	_, secs, _ := newFixture(t, "spec.yaml", []byte(spec), nil).sections(t, 1)
+	m, a := secs["m"], secs["a"]
+	if ls := m.Node.Listeners; len(ls) != 1 || ls[0].Address != netip.MustParseAddrPort("0.0.0.0:4500") || !m.Node.LAN || !m.Node.Tunnel {
+		t.Errorf("m listens on %+v, with %+v", ls, m.Node.Switches)
+	}
+	if len(m.Inbound) != 1 || len(m.Links) != 0 || len(a.Links) != 1 || a.Links[0].Endpoints[0].Address != netip.MustParseAddrPort("192.0.2.1:4500") {
+		t.Errorf("m lets in %+v and dials %+v, a dials %+v", m.Inbound, m.Links, a.Links)
 	}
 }
 
