@@ -1,4 +1,4 @@
-import type { ActionRequest, ActionResponse, Pull, Samples, View } from './api.gen'
+import type { ActionRequest, ActionResponse, Pull, RecoveryKeyResponse, Samples, View } from './api.gen'
 
 const url = (path: string) => `/api/${path}?key=${localStorage.getItem('key')}` // stored by public/open.js
 
@@ -59,5 +59,6 @@ async function get<T>(path: string): Promise<T | undefined> {
 }
 
 export const getPulls = (layer: string, from: string) => get<Pull[]>(`pulls/${layer}/${from}`)
+export const getRecoveryKey = () => get<RecoveryKeyResponse>('recovery-key')
 export const getAddresses = () => get<string[]>('addresses')
 export const getSamples = (link: string) => get<Samples>(`samples/${link}`)

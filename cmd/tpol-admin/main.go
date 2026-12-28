@@ -60,7 +60,7 @@ func serve(ctx context.Context, cfg config, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if _, err := os.Stat(filepath.Join(cfg.dir, "spec.yaml")); err != nil {
+	if err := network.Check(cfg.dir); err != nil {
 		return err // before a database is made here
 	}
 	unlock, err := devmap.LockFolder(cfg.dir)

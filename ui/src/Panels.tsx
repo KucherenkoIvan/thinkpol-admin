@@ -9,14 +9,25 @@ export function TopBar({ view, desk, connected }: { view: View; desk: Desk; conn
   const { change } = useHands()
   const toggle = (panel: Desk['panel']) =>
     change((now) => ({ panel: now.panel === panel ? '' : panel, windows: [], selected: '' }))
-  const { online, nodeCount, upToDate, publishing, changes } = view
+  const { online, nodeCount, upToDate, changes } = view
+  const publishing = isPublishing(view)
   const wrong = connected ? view.problem : 'disconnected'
+  if (view.lacks === 'name' || view.lacks === 'keys')
+    return (
+      <header className="top">
+        <div>
+          <h1>{view.name || 'tpol-admin'}</h1>
+          <span className="trouble">{!connected && wrong}</span>
+        </div>
+        <div />
+      </header>
+    )
   return (
     <header className="top">
       <div>
         <h1>{view.name}</h1>
         <span role="status" className={cx(wrong && 'trouble')}>
-          {wrong || `${online === nodeCount ? 'all ' : ''}${online} online`}
+          {wrong || (view.known > 0 && `${online === nodeCount ? 'all ' : ''}${online} online`)}
         </span>
       </div>
       <div className="layers" role="group" aria-label="Layer">
@@ -27,10 +38,12 @@ export function TopBar({ view, desk, connected }: { view: View; desk: Desk; conn
         ))}
       </div>
       <div>
-        <button className="flat" aria-pressed={desk.panel === 'maps'} onClick={() => toggle('maps')}>
-          Map {view.version}
-          {upToDate < view.known && !publishing && <span className="mono"> on {upToDate} of {view.known}</span>}
-        </button>
+        {view.version > 0 && (
+          <button className="flat" aria-pressed={desk.panel === 'maps'} onClick={() => toggle('maps')}>
+            Map {view.version}
+            {upToDate < view.known && !publishing && <span className="mono"> on {upToDate} of {view.known}</span>}
+          </button>
+        )}
         <button className="publish" disabled={!toPublish(view) && !publishing} onClick={() => toggle('publish')}>
           {publishing ? 'Publishing' : 'Publish'}
           {changes.length > 0 && !publishing && <i>{changes.length}</i>}
@@ -39,6 +52,11 @@ export function TopBar({ view, desk, connected }: { view: View; desk: Desk; conn
     </header>
   )
 }
+
+// brings says that a first map is on its way to a machine over SSH. This computer gets it last.
+const brings = (view: View, id: string) => view.unsent && view.machines.some((m) => m.node === id && m.stage === 'setting-up')
+
+export const isPublishing = (view: View) => view.publishing || view.nodes.some(({ id }) => brings(view, id))
 
 export const toPublish = (view: View) => view.changes.length > 0 || view.unsent || view.cantBuild !== ''
 
@@ -73,15 +91,16 @@ export function Panel({ view, desk }: { view: View; desk: Desk }) {
   const { change } = useHands()
   if (!desk.panel) return null
   const publishing = desk.panel === 'publish'
-  if (publishing && !view.publishing && !toPublish(view)) return null
-  const title = publishing ? `Map ${view.version + (view.publishing || view.unsent ? 0 : 1)}` : 'Maps'
+  const goingOut = isPublishing(view)
+  if (publishing && !goingOut && !toPublish(view)) return null
+  const title = publishing ? `Map ${view.version + (goingOut || view.unsent ? 0 : 1)}` : 'Maps'
   return (
     <section className="window panel" role="dialog" aria-label={title}>
       <header>
         <b>{title}</b>
         <Close close={() => change(() => ({ panel: '', selected: '' }))} />
       </header>
-      {!publishing ? <Maps view={view} /> : view.publishing ? <Holders view={view} /> : view.unsent ? <Unsent /> : <Changes view={view} />}
+      {!publishing ? <Maps view={view} /> : goingOut ? <Holders view={view} /> : view.unsent ? <Unsent /> : <Changes view={view} />}
     </section>
   )
 }
@@ -150,13 +169,14 @@ function Holders({ view }: { view: View }) {
   return (
     <ul className="list">
       {view.nodes.flatMap(({ id, name, closedOff, has, upToDate }) => {
-        if (!has) return []
+        const coming = brings(view, id)
+        if (!has && !coming) return []
         const down = closedOff && !upToDate && view.alarms.some((alarm) => ends(alarm.on).includes(id))
         return (
           <li key={id}>
-            <Mark of={upToDate ? 'ok' : down ? 'broken' : 'coming'} />
+            <Mark of={upToDate && !coming ? 'ok' : down ? 'broken' : 'coming'} />
             <span>{name}</span>
-            <span className="mono">{down ? 'no answer' : has}</span>
+            <span className="mono">{down ? 'no answer' : has || ''}</span>
           </li>
         )
       })}
@@ -194,13 +214,19 @@ function Maps({ view }: { view: View }) {
 }
 
 export type Kind = 'device' | 'node'
-type ToolsProps = { view: View; add: (kind: Kind, at?: Point) => void }
+type ToolsProps = { view: View; add: (kind: Kind, at?: Point) => void; addComputer: () => void }
 
-export function Tools({ view, add }: ToolsProps) {
+export function Tools({ view, add, addComputer }: ToolsProps) {
   const { act } = useHands()
   return (
     <div className="tools">
       <div className="palette">
+        {view.lacks === 'computer' && (
+          <button onClick={addComputer}>
+            <Icon name="laptop" />
+            This computer
+          </button>
+        )}
         <Adder add={(at) => add('device', at)} icon="laptop" label="Device" />
         <Adder add={(at) => add('node', at)} icon="server" label="Node" />
       </div>

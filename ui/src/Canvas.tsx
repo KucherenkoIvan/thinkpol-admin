@@ -245,7 +245,7 @@ export function Canvas({ view, desk, places, refused, showMenu }: CanvasProps) {
     const before = seen.current
     seen.current = new Map(view.nodes.map((n) => [n.id, `${n.x},${n.y}`]))
     const moved = view.nodes.filter((n) => before.get(n.id) !== seen.current.get(n.id)).length
-    if (moved > 1) return latest.current() // more than one hand can do: arranged, or another network
+    if (moved > 1 || (moved && !before.size)) return latest.current() // more than one hand can do: arranged, or another network
     if (view.nodes.length > before.size) {
       const { right, bottom } = bounds(placed())
       const corner = flow.flowToScreenPosition({ x: right, y: bottom })

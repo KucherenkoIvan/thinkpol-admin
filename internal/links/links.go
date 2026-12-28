@@ -3,10 +3,10 @@
 //
 // Each change makes the space's next map from what the last one was built from
 // (devmap.Published), so the admin's other edits wait, and hands it to the
-// thinkpol installed on this machine. An approved machine is added to the spec's
+// thinkpol installed on this computer. An approved machine is added to the spec's
 // file too, or the next map built from that would take it out again.
 //
-//archcheck:ports-only asks the thinkpol service of this machine about joining, for the commands
+//archcheck:ports-only asks the thinkpol service of this computer about joining, for the commands
 package links
 
 import (
@@ -346,7 +346,7 @@ func fileExists(path string) bool {
 	return err == nil
 }
 
-// open refuses a folder whose last map isn't the one this machine has: the next
+// open refuses a folder whose last map isn't the one this computer has: the next
 // map would undo a change made elsewhere, or carry one that wasn't sent.
 func (s Space) open(ctx context.Context, now time.Time) (*devmap.Published, error) {
 	p, err := devmap.OpenPublished(s.KeysDir, s.Map, now)
@@ -361,11 +361,11 @@ func (s Space) open(ctx context.Context, now time.Time) (*devmap.Published, erro
 	case err != nil:
 		err = Explain(err)
 	case st.GetSpaceId() != p.Space().String():
-		err = devmap.Refuse("thinkpol on this machine isn't in this folder's space, %v", p.Space())
+		err = devmap.Refuse("thinkpol on this computer isn't in this folder's space, %v", p.Space())
 	case st.GetMapVersion() > p.Version():
 		err = devmap.Refuse("the space has a newer map, version %d, than the last one built in this folder, %d: change the space where that one was built", st.GetMapVersion(), p.Version())
 	case st.GetMapVersion() < p.Version():
-		err = devmap.Refuse("the last map built in this folder, version %d, wasn't sent, this machine has %d: send it first with tpol-admin map send", p.Version(), st.GetMapVersion())
+		err = devmap.Refuse("the last map built in this folder, version %d, wasn't sent, this computer has %d: send it first with tpol-admin map send", p.Version(), st.GetMapVersion())
 	}
 	if err != nil {
 		p.Close()

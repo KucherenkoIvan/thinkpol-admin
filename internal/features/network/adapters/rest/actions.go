@@ -18,11 +18,21 @@ type ActionRequest struct {
 	To    string        `json:"to"`
 	Layer string        `json:"layer"`
 	Place *PlaceRequest `json:"place"`
+	// LAN and Tunnel are what this computer is to do.
+	LAN    bool `json:"lan"`
+	Tunnel bool `json:"tunnel"`
 }
 
 type PlaceRequest struct {
 	X float64 `json:"x"`
 	Y float64 `json:"y"`
+}
+
+// RecoveryKeyResponse goes to the page and nowhere else.
+type RecoveryKeyResponse struct {
+	Space string `json:"space"`
+	File  string `json:"file"`
+	Text  string `json:"text"`
 }
 
 // ActionResponse has the id of a node that was added.
@@ -33,6 +43,12 @@ type ActionResponse struct {
 func (h *Handlers) do(ctx context.Context, r ActionRequest) (added domain.NodeID, err error) {
 	node := domain.NodeID(r.On)
 	switch r.Do {
+	case "name-space":
+		return "", h.begin.Name(ctx, r.To)
+	case "have-recovery-key":
+		return "", h.begin.HaveRecoveryKey(r.On)
+	case "add-computer":
+		return "", h.begin.AddComputer(ctx, domain.Switches{LAN: r.LAN, Tunnel: r.Tunnel})
 	case "pull":
 		return "", h.act.Pull(ctx, domain.Layer(r.Layer), node, domain.NodeID(r.To))
 	case "connect":

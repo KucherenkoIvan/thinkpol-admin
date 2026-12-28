@@ -14,6 +14,7 @@ import (
 // other, with every rule already applied. Times are Unix milliseconds, 0 for
 // none.
 type View struct {
+	Lacks      domain.Part  `json:"lacks"` // what a new space gets next, empty once it has all
 	Name       string       `json:"name"`
 	Problem    string       `json:"problem"` // why nothing is known of the nodes
 	Version    int          `json:"version"` // of the last map
@@ -106,7 +107,7 @@ type LinkView struct {
 	From       domain.NodeID   `json:"from"` // a device before its server
 	To         domain.NodeID   `json:"to"`
 	State      State           `json:"state"`
-	Known      bool            `json:"known"` // it is this machine's
+	Known      bool            `json:"known"` // it is this computer's
 	Down       bool            `json:"down"`
 	Since      int64           `json:"since"` // when it went down
 	InUse      string          `json:"inUse"`
@@ -198,28 +199,33 @@ func current(m domain.CanvasReadModel, now time.Time) domain.CanvasReadModel {
 	if m.Draft.Settle(m.Places, m.Positions, now) {
 		m.CanUndo, m.CanRedo = false, false
 	}
-	m.Positions = filled(m.Positions, m.Draft, m.Maps[0].Network)
+	m.Positions = filled(m.Positions, m.Draft, m.Last().Network)
 	return m
 }
 
 func NewView(m domain.CanvasReadModel, health domain.Health, now time.Time) View {
 	m = current(m, now)
-	last := m.Maps[0]
+	last := m.Last()
+	health = health.WithComputer(m.Computer, last)
 	d := drawing{CanvasReadModel: m, comparison: compare(last.Network, m.Draft), health: health}
 	v := View{
-		Name: m.Name, Problem: health.Problem, Version: last.Version, Publishing: last.OnItsWay(health, now), NodeCount: len(d.old.Nodes),
+		Lacks: m.Lacks, Name: m.Name, Problem: health.Problem, Version: last.Version, Publishing: last.OnItsWay(health, now), NodeCount: len(d.old.Nodes),
 		Alarms: d.alarms(), Nodes: []NodeView{}, Links: []LinkView{}, Talks: []TalkView{}, Routes: d.routes(),
 		Changes: d.changes(), Reconnect: []string{}, CutOff: []string{}, MovedAway: len(m.Ahead.CutOff) > 0 && len(d.now.MovedFrom(d.old)) > 0,
-		Unsent: last.Unsent(health, now), CantBuild: cmp.Or(m.Broken, m.Ahead.Problem),
-		Maps: []MapSummary{}, CanUndo: m.CanUndo, CanRedo: m.CanRedo,
+		CantBuild: cmp.Or(m.Broken, m.Ahead.Problem),
+		Maps:      []MapSummary{}, CanUndo: m.CanUndo, CanRedo: m.CanRedo,
 	}
 	v.ExitNodes = d.exitNodes(v.Routes)
 	if m.Ahead.Unseen {
 		v.Changes = append(v.Changes, d.line(domain.Change{What: domain.SpecChange}))
 	}
+	v.Unsent = last.Unsent(health, now) && (!health.NoSpace || len(v.Changes) == 0)
+	if joins := health.NoSpace || last.Version == 0 && health.Self == ""; v.Lacks == "" && joins && m.Draft.Node(m.Computer) == nil {
+		v.Lacks = domain.ThisComputer
+	}
 	for _, n := range d.old.Nodes {
 		build, known := health.Builds[n.ID]
-		if !known {
+		if !known || health.NoSpace { // the space isn't there yet
 			continue
 		}
 		v.Known++
@@ -302,7 +308,7 @@ func (d drawing) node(n domain.Node) NodeView {
 		State: state(was != nil, now != nil, true), Has: d.number(d.health.Builds[n.ID]),
 		Hostname: n.Name, Settings: []Setting{}, ExitNode: d.now.ExitNodeFor(n.ID), Waiting: n.Invite != nil,
 	}
-	v.UpToDate = v.Has == d.Maps[0].Version
+	v.UpToDate = v.Has == d.Last().Version
 	if d.Name != "" {
 		v.Hostname += "." + d.Name + ".tpol.internal"
 	}
@@ -355,6 +361,8 @@ func (d drawing) says(n domain.Node, v NodeView) (network, overlay string) {
 	switch {
 	case v.State == Gone:
 		return both("removed")
+	case v.State == New && n.ID == d.Computer:
+		return both("this computer")
 	case v.State == New && n.ClosedOff:
 		return both("new")
 	case v.Waiting && !d.now.Linked(n.ID):

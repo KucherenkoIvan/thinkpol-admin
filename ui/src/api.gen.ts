@@ -1,6 +1,7 @@
 // Written by `make types` from the Go types. Don't edit.
 
 export type View = {
+  lacks: string
   name: string
   problem: string
   version: number
@@ -177,6 +178,8 @@ export type ActionRequest = {
   to: string
   layer: string
   place: PlaceRequest
+  lan: boolean
+  tunnel: boolean
 }
 
 export type PlaceRequest = {
@@ -186,4 +189,10 @@ export type PlaceRequest = {
 
 export type ActionResponse = {
   added: string
+}
+
+export type RecoveryKeyResponse = {
+  space: string
+  file: string
+  text: string
 }

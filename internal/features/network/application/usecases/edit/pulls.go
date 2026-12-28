@@ -26,7 +26,7 @@ func NewPulls(m domain.CanvasReadModel, layer domain.Layer, from domain.NodeID, 
 		if n.ID == from {
 			continue
 		}
-		_, err := domain.Pull(draft, m.Maps[0].Network, layer, from, n.ID)
+		_, err := domain.Pull(draft, m.Last().Network, layer, from, n.ID)
 		pull := Pull{To: n.ID, Can: err == nil}
 		var refused *domain.Refusal
 		switch {

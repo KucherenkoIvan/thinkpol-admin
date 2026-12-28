@@ -46,10 +46,12 @@ type Folder struct {
 
 	mu   sync.Mutex
 	last reading
+	keys *devmap.SpaceKeys // of a space that begins, until they are written
 }
 
 // reading is what the files said. Nothing in it is changed later.
 type reading struct {
+	whole                 bool // the folder is a space's: it isn't new again
 	mapsStamp, draftStamp string
 
 	text  string
@@ -60,6 +62,9 @@ type reading struct {
 	ahead  domain.Ahead
 	broken string // why the text is no spec: the rest is of the last that was
 
+	lacks domain.Part // of a new space, and nothing but its name is read then
+	name  string
+
 	maps   []domain.Map // the live one first
 	past   []source     // theirs
 	known  map[domain.NodeID]devmap.NodePublic
@@ -67,12 +72,25 @@ type reading struct {
 	live   ports.Live
 }
 
+// Check says what a folder that is no space's has against becoming one, or what is
+// missing in one that was. It changes nothing.
+func Check(dir string) error {
+	f := newFolder(dir, nil, nil)
+	_, err := f.read()
+	return err
+}
+
 // New reads the folder once, to say at once what is missing.
 func New(dir string, saved store, thinkpol localapiv1.LocalServiceClient) (*Folder, error) {
-	f := &Folder{dir: dir, saved: saved}
-	f.links = links.Space{KeysDir: f.path("keys"), Map: f.path("map.bin"), Spec: f.path("spec.yaml"), Thinkpol: thinkpol}
+	f := newFolder(dir, saved, thinkpol)
 	_, err := f.read()
 	return f, err
+}
+
+func newFolder(dir string, saved store, thinkpol localapiv1.LocalServiceClient) *Folder {
+	f := &Folder{dir: dir, saved: saved}
+	f.links = links.Space{KeysDir: f.path("keys"), Map: f.path("map.bin"), Spec: f.path("spec.yaml"), Thinkpol: thinkpol}
+	return f
 }
 
 func (f *Folder) path(name string) string { return filepath.Join(f.dir, name) }
@@ -125,15 +143,21 @@ func (f *Folder) read() (reading, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	r := f.last
+	if !r.whole {
+		lacks, name, err := f.lacks()
+		if lacks != "" || err != nil {
+			return reading{lacks: lacks, name: name}, err
+		}
+	}
 	text, err := os.ReadFile(f.links.Spec)
 	mapsStamp := f.mapsStamp()
 	if err == nil && mapsStamp == r.mapsStamp && string(text) == r.text && f.draftStamp(r) == r.draftStamp {
 		return r, nil
 	}
-	if err == nil && (r.maps == nil || mapsStamp != r.mapsStamp) {
+	if err == nil && (!r.whole || mapsStamp != r.mapsStamp) {
 		err = f.readMaps(&r)
 	}
-	if err != nil && f.last.maps != nil { // it was there when the app began
+	if err != nil && f.last.whole { // it was there when the app began
 		r = f.last
 		r.broken = f.line(err)
 		return r, nil
@@ -142,16 +166,24 @@ func (f *Folder) read() (reading, error) {
 	}
 	r.mapsStamp, r.text = mapsStamp, string(text)
 	if err := f.readDraft(&r); err != nil {
+		if r.draft.Spec == nil && r.past == nil {
+			return r, err
+		}
 		if r.broken = f.line(err); r.draft.Spec == nil { // it was never read
 			r.draft, r.shown = r.past[0], r.maps[0].Network
 		}
 	}
-	r.draftStamp = f.draftStamp(r)
+	r.whole, r.draftStamp = true, f.draftStamp(r)
 	f.last = r
 	return r, nil
 }
 
 func (f *Folder) readMaps(r *reading) error {
+	r.places, r.known, r.maps, r.past, r.live = nil, map[domain.NodeID]devmap.NodePublic{}, nil, nil, ports.Live{}
+	if devmap.NeverBuilt(f.links.KeysDir, f.links.Map) {
+		_, err := devmap.LoadKeys(f.links.KeysDir, &devmap.Spec{})
+		return err
+	}
 	published, err := devmap.ReadPublished(f.links.KeysDir, time.Now())
 	if err != nil {
 		return err
@@ -160,7 +192,6 @@ func (f *Folder) readMaps(r *reading) error {
 	if err != nil {
 		return err
 	}
-	r.places, r.known, r.maps, r.past = nil, map[domain.NodeID]devmap.NodePublic{}, nil, nil
 	for _, p := range published.Places() {
 		r.places = append(r.places, domain.Place{
 			Node: domain.NodeID(p.Node), Approved: p.Decision == devmap.Approved, Declined: p.Decision == devmap.Declined, Until: p.Until,
@@ -218,8 +249,9 @@ func (f *Folder) readDraft(r *reading) error {
 			r.keys[n.Name] = pub
 		}
 	}
+	r.draft = source{s, ids{}}
 	keys, found := maps.Clone(r.keys), slices.Collect(maps.Values(r.keys))
-	for name, id := range r.past[0].ids { // the file may have gone with a rename
+	for name, id := range r.liveSpec().ids { // the file may have gone with a rename
 		if _, there := keys[name]; !there && !slices.Contains(found, r.known[id]) {
 			keys[name] = r.known[id]
 		}
@@ -232,12 +264,15 @@ func (f *Folder) readDraft(r *reading) error {
 
 func (f *Folder) lookAhead(r *reading) {
 	r.ahead = domain.Ahead{}
+	if len(r.maps) == 0 && len(r.draft.Nodes) == 0 { // nothing is wrong with a new space
+		return
+	}
 	p, err := f.preview(r.draft.Spec)
 	if err != nil {
 		r.ahead.Problem = f.line(err)
 	}
 	for _, c := range p.CutOff {
-		r.ahead.CutOff = append(r.ahead.CutOff, domain.CutOff{ID: r.past[0].ids[c.Name], Reason: c.Reason})
+		r.ahead.CutOff = append(r.ahead.CutOff, domain.CutOff{ID: r.liveSpec().ids[c.Name], Reason: c.Reason})
 	}
 	for _, l := range p.Reconnect {
 		r.ahead.Reconnect = append(r.ahead.Reconnect, domain.Between(domain.NodeID(l[0].String()), domain.NodeID(l[1].String())))
@@ -249,7 +284,7 @@ func (f *Folder) lookAhead(r *reading) {
 	}
 	// What the canvas shows of the draft, written into the live map's spec, is the
 	// draft but for the rest.
-	seen, err := rewrite(r.past[0], r.shown, r.past)
+	seen, err := rewrite(r.liveSpec(), r.shown, r.past)
 	if r.ahead.Unseen = err != nil || !reflect.DeepEqual(plain(seen.Spec), plain(r.draft.Spec)); err == nil {
 		r.ahead.Seen = seen.Source
 	}
@@ -335,7 +370,7 @@ func (f *Folder) line(err error) string {
 	return strings.ReplaceAll(text, f.dir+string(filepath.Separator), "")
 }
 
-// outcome tells what the builder refuses from what went wrong on this machine.
+// outcome tells what the builder refuses from what went wrong on this computer.
 func (f *Folder) outcome(err error) error {
 	var refused *devmap.Refusal
 	var spec *devmap.Error
@@ -359,7 +394,7 @@ func (f *Folder) Get(ctx context.Context, tx ddd.Transaction) (*domain.Space, er
 func (f *Folder) Canvas(ctx context.Context, tx ddd.Transaction) (domain.CanvasReadModel, error) {
 	says, saved, err := f.both(ctx, tx)
 	return domain.CanvasReadModel{
-		Folder: says, Draft: saved.Draft, Positions: saved.Positions, Machines: saved.Machines, CanUndo: len(saved.Past) > 0, CanRedo: len(saved.Future) > 0,
+		Folder: says, Draft: saved.Draft, Positions: saved.Positions, Machines: saved.Machines, Computer: saved.Computer, CanUndo: len(saved.Past) > 0, CanRedo: len(saved.Future) > 0,
 	}, err
 }
 
@@ -369,6 +404,9 @@ func (f *Folder) both(ctx context.Context, tx ddd.Transaction) (domain.Folder, d
 		return domain.Folder{}, domain.Saved{}, f.outcome(err)
 	}
 	saved, err := f.saved.Get(ctx, tx)
+	if r.lacks != "" {
+		return domain.Folder{Lacks: r.lacks, Name: r.name, Broken: "the space has no keys yet"}, saved, f.outcome(err)
+	}
 	return domain.Folder{
 		Name: r.draft.SpaceName, Text: r.text, Broken: r.broken, Shown: r.shown, Maps: r.maps, Places: r.places, Ahead: r.ahead,
 	}, saved, f.outcome(err)
@@ -413,8 +451,8 @@ func (f *Folder) readFor(space *domain.Space) (reading, error) {
 // compose starts from the live map's spec if that leads to the draft, so that
 // edits taken back one by one leave nothing.
 func compose(r reading, want domain.Network) (string, error) {
-	if live, err := rewrite(r.past[0], r.shown, r.past); err == nil && live.Source == r.text {
-		if next, err := rewrite(r.past[0], want, r.past); err == nil {
+	if live, err := rewrite(r.liveSpec(), r.shown, r.past); err == nil && live.Source == r.text {
+		if next, err := rewrite(r.liveSpec(), want, r.past); err == nil {
 			return next.Source, nil
 		}
 	}

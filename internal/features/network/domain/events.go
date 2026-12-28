@@ -12,8 +12,13 @@ func NewSpaceChangedEvent() SpaceChangedEvent {
 
 const MapPublishedEventName = "MapPublishedEvent"
 
-type MapPublishedEvent = ddd.Event[struct{}]
+type MapPublished struct {
+	// First: no node is there to bring it to the others.
+	First bool
+}
 
-func NewMapPublishedEvent() MapPublishedEvent {
-	return ddd.NewEvent(MapPublishedEventName, struct{}{})
+type MapPublishedEvent = ddd.Event[MapPublished]
+
+func NewMapPublishedEvent(p MapPublished) MapPublishedEvent {
+	return ddd.NewEvent(MapPublishedEventName, p)
 }

@@ -18,6 +18,18 @@ import (
 // historyDir is in the key directory: its files hold the specs' variables.
 const historyDir = "maps"
 
+// NeverBuilt says that no map was made here yet. The first may have been cut off when only
+// this package had begun to keep it.
+func NeverBuilt(keysDir, out string) bool {
+	for _, path := range []string{filepath.Join(keysDir, SecretsFile), out} {
+		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+			return false
+		}
+	}
+	files, err := os.ReadDir(filepath.Join(keysDir, historyDir))
+	return len(files) <= 1 && (err == nil || errors.Is(err, fs.ErrNotExist))
+}
+
 func (p *published) keep(keysDir string) error {
 	if p == nil {
 		return nil
