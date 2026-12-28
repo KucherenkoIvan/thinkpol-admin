@@ -307,9 +307,10 @@ func shortDuration(d time.Duration) string {
 }
 
 // SpaceOptions are the space's defaults: the switches of a node that is added, and what the
-// nodes there can have.
+// nodes there can have, before a link has a transport as well.
 func (s *Spec) SpaceOptions() []Option {
 	var all []Option
+	transports := append(slices.Concat(s.linkTransports()...), linksettings.UDP, linksettings.Reality, linksettings.P2P)
 	for _, o := range append(granted(netmap.Switches{}), grantedSwitch{field: "lan"}, grantedSwitch{field: "tunnel"}) {
 		value := ""
 		if on, set := s.SwitchDefaults[o.field]; set {
@@ -317,7 +318,7 @@ func (s *Spec) SpaceOptions() []Option {
 		}
 		all = append(all, Option{Key: o.field, Value: value})
 	}
-	all = append(all, optionsOf(s.Defaults, slices.Concat(s.linkTransports()...), false)...)
+	all = append(all, optionsOf(s.Defaults, transports, false)...)
 	for i := range all {
 		all[i].Own = all[i].Value != ""
 	}
