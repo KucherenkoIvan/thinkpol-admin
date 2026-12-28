@@ -209,13 +209,17 @@ func (f *Folder) readMaps(r *reading) error {
 		now := domain.Map{Version: len(r.maps) + 1, First: m.Version, Last: m.Version, Network: s.network()}
 		r.maps, r.past = slices.Insert(r.maps, 0, now), slices.Insert(r.past, 0, s)
 	}
-	r.live = ports.Live{Space: published.Space().String(), Version: published.Version(), Nodes: map[netip.Addr]domain.NodeID{}}
+	r.live = ports.Live{
+		Space: published.Space().String(), Name: published.Spec.SpaceName, Version: published.Version(),
+		Nodes: map[netip.Addr]domain.NodeID{}, Asks: map[domain.NodeID]domain.Switches{},
+	}
 	addresses := published.Addresses()
 	for i, n := range r.maps[0].Network.Nodes {
 		r.maps[0].Network.Nodes[i].IPv4 = addresses[string(n.ID)][0]
 		for _, at := range addresses[string(n.ID)] {
 			r.live.Nodes[at] = n.ID
 		}
+		r.live.Asks[n.ID] = n.ToAllow()
 		if n.ClosedOff || n.Ingress {
 			r.live.Servers = append(r.live.Servers, n.ID)
 		}

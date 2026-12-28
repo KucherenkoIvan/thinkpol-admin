@@ -14,7 +14,6 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 
@@ -145,23 +144,6 @@ func WriteNodePublic(dir, name string, pub NodePublic) error {
 	})
 }
 
-// syncDir makes a directory's new entries durable. Windows can't sync a
-// directory, and doesn't need to.
-func syncDir(dir string) error {
-	if runtime.GOOS == "windows" {
-		return nil
-	}
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	err = d.Sync()
-	if cerr := d.Close(); err == nil {
-		err = cerr
-	}
-	return err
-}
-
 // staged is a file written and synced beside the one that commit replaces with
 // it, so a reader never sees half of it. Only the owner can read it.
 type staged struct{ tmp, path string }
@@ -186,7 +168,7 @@ func stage(path string, data []byte) (staged, error) {
 }
 
 func (s staged) commit() error {
-	if err := os.Rename(s.tmp, s.path); err != nil {
+	if err := replace(s.tmp, s.path); err != nil {
 		return err
 	}
 	return syncDir(filepath.Dir(s.path))
@@ -210,22 +192,6 @@ func ReplaceFile(path string, data []byte) error {
 }
 
 type keyFields map[string]scalar
-
-// checkPrivate refuses a file others can read. The mode can't be checked on
-// Windows.
-func checkPrivate(path string) error {
-	if runtime.GOOS == "windows" {
-		return nil
-	}
-	fi, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	if perm := fi.Mode().Perm(); perm&0o077 != 0 {
-		return fmt.Errorf("%s: mode %04o lets others read a private key; chmod 600 it", path, perm)
-	}
-	return nil
-}
 
 // readKeyFile checks fields in the file's order, so the first wrong one is
 // reported.

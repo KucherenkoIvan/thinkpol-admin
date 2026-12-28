@@ -140,11 +140,12 @@ func (s *Space) CheckPublish(h Health, now time.Time, anyway bool) error {
 	return nil
 }
 
-// checkFirst refuses a first map that would leave this computer alone: a server needs it
-// first, and gets it only from here. In a restored space one is enough, that this computer
+// checkFirst refuses a first map that would leave this computer alone beside others: a server
+// needs it first, and gets it only from here. In a restored space one is enough, that this computer
 // is linked to: the others have a map, and hear of the next.
 func (s Saved) checkFirst(computer NodeID) error {
-	if !s.Draft.Linked(computer) {
+	alone := !slices.ContainsFunc(s.Draft.Nodes, func(n Node) bool { return n.ID != computer && n.InSpace() })
+	if !alone && !s.Draft.Linked(computer) {
 		return Refuse("link this computer to a node first")
 	}
 	if s.Restored.Is() && s.reaches(computer, nil) {

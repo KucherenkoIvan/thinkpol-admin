@@ -166,6 +166,13 @@ func (c *Commands) invite(ctx context.Context, space *domain.Space, device, serv
 	if err != nil {
 		return err
 	}
+	health, err := c.health(ctx, space)
+	if err != nil {
+		return err
+	}
+	if err := space.CheckInvite(server.ID, health); err != nil {
+		return err
+	}
 	invite, err := c.builder.Invite(ctx, device.Name, via)
 	if invite == nil {
 		return ports.Meant(err)

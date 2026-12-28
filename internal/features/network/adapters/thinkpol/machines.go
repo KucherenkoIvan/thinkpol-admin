@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -290,6 +291,14 @@ func (m *Machines) took(st *localapiv1.Status) {
 // show makes what Health says from all that is known, and unlocks.
 func (m *Machines) show(live ports.Live) {
 	h := domain.Health{Newer: m.status.GetSpaceId() == live.Space && m.status.GetMapVersion() > live.Version, Self: m.self, Problem: problem(m.status, live), Codes: m.codes, Sent: m.sent}
+	for _, r := range m.status.GetHealth().GetRejected() {
+		if r.GetReason() == "switch_not_allowed" {
+			h.Refuses = h.Refuses.With(domain.Switch(r.GetItem()), true)
+		}
+	}
+	if h.Refuses != (domain.Switches{}) && live.Asks[m.self] != (domain.Switches{}) {
+		h.Allow = allow(runtime.GOOS, live.Asks[m.self].Names())
+	}
 	if h.NoSpace = h.Problem == "" && m.status.GetSpaceId() == ""; !h.NoSpace && m.status.GetSpaceId() == live.Space {
 		h.Builds, h.Links = map[domain.NodeID]uint64{}, map[domain.Pair]domain.LinkHealth{}
 		for id, r := range m.servers {
@@ -309,12 +318,30 @@ func (m *Machines) show(live ports.Live) {
 	}
 }
 
+// allow is for config.json, which thinkpol reads when it starts.
+func allow(goos string, switches []domain.Switch) string {
+	names := make([]string, len(switches))
+	for i, name := range switches {
+		names[i] = string(name)
+	}
+	command := "tpol config allow " + strings.Join(names, ",")
+	switch goos {
+	case "windows": // in a PowerShell that runs as administrator
+		return command + "; Restart-Service thinkpol"
+	case "darwin":
+		return "sudo " + command + " && sudo launchctl kickstart -k system/org.thinkpol.agent"
+	}
+	return "sudo " + command + " && sudo systemctl restart thinkpol"
+}
+
 func problem(st *localapiv1.Status, live ports.Live) string {
 	switch {
 	case st.GetIsolation() != "":
 		return "thinkpol here runs closed off"
 	case st.GetSpaceId() == "":
 		return ""
+	case st.GetSpaceId() != live.Space && live.Name != "":
+		return "thinkpol here runs another space: switch to " + live.Name
 	case st.GetSpaceId() != live.Space:
 		return "this computer is in another space"
 	case st.GetRemoved():

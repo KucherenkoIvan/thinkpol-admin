@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -58,7 +59,7 @@ func (f *Folder) BackupFolder(path string) (string, error) {
 		return "", f.outcome(err)
 	}
 	if !filepath.IsAbs(folder) {
-		return "", &ports.RefusedError{Reason: "a folder is like /Volumes/stick/backups"}
+		return "", &ports.RefusedError{Reason: "a folder is like " + map[bool]string{true: `D:\backups`, false: "/Volumes/stick/backups"}[runtime.GOOS == "windows"]}
 	}
 	if err := os.Mkdir(folder, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return "", &ports.RefusedError{Reason: "no such folder"}

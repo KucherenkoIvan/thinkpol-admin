@@ -338,8 +338,10 @@ func TestEditsKeepAP2PLink(t *testing.T) {
 	o := newAdmin(t, spec)
 	o.wantLines()
 	o.write(strings.Replace(spec, `stun: ["198.51.100.9:3478"]`, "stun: off", 1))
-	if v := o.view(); !o.unseen() || v.CantBuild != "" {
-		t.Errorf("without the STUN server: %q, %q", v.CantBuild, o.lines())
+	o.wantLines("− STUN servers 198.51.100.9:3478")
+	o.do(func(s *domain.Space) error { return s.TakeBack("default::stun") })
+	if o.text() != spec {
+		t.Errorf("the space's own STUN server is back as\n%s", o.text())
 	}
 	o.write(spec)
 	laptop, relay := o.id("laptop"), o.id("relay")

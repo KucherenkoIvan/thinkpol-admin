@@ -83,6 +83,17 @@ func (s *Space) Invited(device, server NodeID, invite Invite) error {
 	return Published(MapPublished{})(s)
 }
 
+// CheckInvite refuses a link that no machine could join by.
+func (s *Space) CheckInvite(server NodeID, h Health) error {
+	if live := s.Live().Node(server); live != nil && s.Live().LetsIn(live) != nil {
+		return publishFirst(live.Name)
+	}
+	if server == h.Self && h.Refuses.Ingress {
+		return Refuse("thinkpol on this computer doesn't allow ingress yet")
+	}
+	return nil
+}
+
 // NameInMap is a server's name in the last map. A device that joins goes into the
 // map and into the spec, so both have to call its servers the same.
 func (s *Space) NameInMap(server NodeID) (string, error) {

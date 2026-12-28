@@ -105,9 +105,12 @@ type Machines interface {
 // Live is the last map as the nodes know it.
 type Live struct {
 	Space   string
+	Name    string // the space's
 	Version uint64
 	Nodes   map[netip.Addr]domain.NodeID // by their overlay addresses
 	Servers []domain.NodeID              // and the computers that let devices in
+	// Asks are the switches that a node's own config.json has to allow.
+	Asks map[domain.NodeID]domain.Switches
 }
 
 type LiveMap interface {

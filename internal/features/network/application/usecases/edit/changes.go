@@ -92,14 +92,14 @@ func (c comparison) words(change domain.Change) (sign string, texts []string) {
 		}
 		return sign, []string{c.names(pair, " ↔ ")}
 	case domain.SwitchesChange:
-		on, off := now.ToAllow(), was.ToAllow()
+		on, off := now.ButTunnel(), was.ButTunnel()
 		for _, name := range on.Names() {
 			on, off = on.With(name, !off.Has(name)), off.With(name, false)
 		}
 		if sign = "+"; on == (domain.Switches{}) {
 			sign, on = "−", off
 		} else if off != (domain.Switches{}) {
-			sign, on = "·", now.ToAllow()
+			sign, on = "·", now.ButTunnel()
 		}
 		return sign, []string{now.Name, names(on)}
 	case domain.SitesChange:
@@ -132,6 +132,9 @@ func (c comparison) option(id domain.NodeID, d domain.ChangedDefault) (sign stri
 	value := cmp.Or(d.Now, d.Was)
 	if id != "" {
 		return sign, []string{c.name(id), name, value}
+	}
+	if outside := map[string]string{"stun": "STUN servers", "nostr": "Nostr relays"}[d.Key]; outside != "" {
+		return sign, []string{outside, map[bool]string{true: "public", false: value}[value == "on"]}
 	}
 	reaches := "no node"
 	if slices.Contains(domain.SwitchNames, domain.Switch(d.Key)) {

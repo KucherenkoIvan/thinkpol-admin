@@ -272,7 +272,8 @@ func TestWhatALineWouldDo(t *testing.T) {
 		says     string
 		can      bool
 	}{
-		{Physical, id, "nas", "only to a server", false},
+		{Physical, id, "nas", "nas lets no devices in", false},
+		{Physical, "laptop", "nas", "only to a server", false},
 		{Physical, "laptop", "relay", "already linked", false},
 		{Physical, id, "relay", "link laptop-2 – relay", true},
 		{Physical, "relay", id, "link relay – laptop-2", true},
@@ -303,7 +304,14 @@ func TestWhatALineWouldDo(t *testing.T) {
 	}
 	// a computer that lets devices in takes one that waits, and no other
 	home := reread(t, s)
-	home = with(t, home, func(f *Folder) { f.Shown = f.Shown.Clone(); f.Shown.Node("nas").Ingress = true })
+	home = with(t, home, func(f *Folder) { f.Shown = f.Shown.Clone(); f.Shown.Node("nas").Switches = Switches{Ingress: true, LAN: true} })
+	if err := reread(t, home).Pull(Physical, "nas", id); err == nil {
+		t.Error("a line to a computer that nobody finds")
+	}
+	home = with(t, home, func(f *Folder) {
+		f.Shown = f.Shown.Clone()
+		f.Shown.Defaults = []Default{{Key: "stun", Value: "on", Own: true}, {Key: "nostr", Value: "on", Own: true}}
+	})
 	if device, server, yes := home.Invites(Physical, "nas", id); !yes || device.ID != id || server.ID != "nas" {
 		t.Errorf("a line to a computer with ingress invites %v to %v: %t", device.ID, server.ID, yes)
 	}

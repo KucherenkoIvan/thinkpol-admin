@@ -11,10 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
-	"strings"
 
 	"github.com/KucherenkoIvan/go-kernel/app"
 	"github.com/KucherenkoIvan/go-kernel/events"
@@ -65,9 +62,12 @@ func serve(ctx context.Context, cfg config, out io.Writer) error {
 	}
 	unlock, err := devmap.LockFolder(cfg.dir)
 	if err != nil {
-		return fmt.Errorf("%s is open in another tpol-admin", cfg.dir)
+		return err
 	}
 	defer unlock()
+	if err := devmap.MakePrivate(cfg.dir); err != nil {
+		return err
+	}
 	thinkpol, err := links.Dial(cfg.socket)
 	if err != nil {
 		return err
@@ -95,8 +95,12 @@ func serve(ctx context.Context, cfg config, out io.Writer) error {
 	r := newRouter(lis.Addr(), session, cfg.devUI, page, networkFeature)
 
 	_, _ = fmt.Fprintln(out, session.Link())
-	if !cfg.noOpen && runtime.GOOS == "darwin" {
-		go openBrowser(session.Link())
+	if !cfg.noOpen {
+		go func() {
+			if err := openBrowser(session.Link()); err != nil {
+				slog.Warn("could not open the browser, use the link", "error", err)
+			}
+		}()
 	}
 
 	return app.Run(ctx,
@@ -120,14 +124,4 @@ func newRouter(addr net.Addr, session *web.Session, devUI string, page http.Hand
 	networkFeature.RegisterRoutes(r.Group("/api", session.RequireKey))
 	r.NoRoute(gin.WrapH(page))
 	return r
-}
-
-// openBrowser passes the link through stdin: any program can read another's
-// arguments, and the first to use the link gets the session.
-func openBrowser(link string) {
-	osascript := exec.Command("osascript", "-")
-	osascript.Stdin = strings.NewReader(`open location "` + link + `"`)
-	if err := osascript.Run(); err != nil {
-		slog.Warn("could not open the browser, use the link", "error", err)
-	}
 }

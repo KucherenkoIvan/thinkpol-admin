@@ -81,7 +81,7 @@ func newHome(t *testing.T) home {
 	if err := example.New(dir, example.Spec); err != nil {
 		t.Fatal(err)
 	}
-	h := home{cfg: config{dir: dir, socket: filepath.Join(dir, "api")}, ids: map[string]domain.NodeID{}}
+	h := home{cfg: config{dir: dir, socket: example.Socket(filepath.Join(dir, "api"))}, ids: map[string]domain.NodeID{}}
 	var srv *grpc.Server
 	if h.Thinkpol, srv, err = example.Listen(dir, h.cfg.socket); err != nil {
 		t.Fatal(err)
@@ -745,7 +745,7 @@ func TestServeSaysWhatIsWrongWithTheFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, c := range map[string]struct{ dir, want string }{
-		"open already":               {h.cfg.dir, "is open in another tpol-admin"},
+		"open already":               {h.cfg.dir, "another tpol-admin is working in"},
 		"no folder":                  {filepath.Join(t.TempDir(), "none"), "no such file"},
 		"something else's":           {holiday, "isn't empty"},
 		"not writable":               {readOnly, "permission denied"},

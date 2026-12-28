@@ -3,7 +3,6 @@ package example
 import (
 	"context"
 	"errors"
-	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -30,9 +29,8 @@ import (
 // as soon as it has one, unless they are down.
 type Thinkpol struct {
 	localapiv1.UnimplementedLocalServiceServer
-	dir    string
-	socket string
-	began  time.Time
+	dir   string
+	began time.Time
 
 	mu      sync.Mutex
 	trust   netmap.Trust // of no space: it is in none yet
@@ -46,7 +44,8 @@ type Thinkpol struct {
 	waiting map[string]map[string][]byte
 	off     bool
 	refuses bool
-	Handed  int // maps
+	closed  bool // its config.json allows no ingress and no relay
+	Handed  int  // maps
 }
 
 type refusal struct {
@@ -60,7 +59,7 @@ func (r *refusal) Error() string { return r.code }
 // is in none.
 func Listen(dir, socket string) (*Thinkpol, *grpc.Server, error) {
 	t := &Thinkpol{
-		dir: dir, socket: socket, began: time.Now(), changed: make(chan struct{}),
+		dir: dir, began: time.Now(), changed: make(chan struct{}),
 		has: map[string]uint64{}, down: map[string]bool{}, waiting: map[string]map[string][]byte{},
 	}
 	keys := filepath.Join(dir, "keys")
@@ -79,7 +78,7 @@ func Listen(dir, socket string) (*Thinkpol, *grpc.Server, error) {
 			return nil, nil, err
 		}
 	}
-	lis, err := net.Listen("unix", socket)
+	lis, err := ListenAt(socket)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -150,14 +149,14 @@ func (t *Thinkpol) Ask(text string) (code string, err error) {
 	if err != nil {
 		return "", err
 	}
-	for _, server := range []string{"relay-home", "relay"} {
+	for _, server := range []string{"relay-home", "relay", ""} { // the last is this computer
 		s, err := t.Section(server)
 		if err != nil {
-			return "", err
+			continue
 		}
 		for _, p := range s.Places {
 			if string(p.Credential) == string(link.Server.Credential) {
-				t.change(func() { t.waiting[t.id(server)] = map[string][]byte{p.Node.String(): sealed} })
+				t.change(func() { t.waiting[s.Node.ID.String()] = map[string][]byte{p.Node.String(): sealed} })
 				return join.Code(link.Space, link.Server.Credential, k.WireGuard.Public(), k.Map.Public()), nil
 			}
 		}
@@ -185,13 +184,21 @@ func (t *Thinkpol) MakeKeys(context.Context, *localapiv1.MakeKeysRequest) (*loca
 // Refuse has it take no map.
 func (t *Thinkpol) Refuse(maps bool) { t.change(func() { t.refuses = maps }) }
 
+// Allow is what its owner does with tpol config allow; a new one allows nothing.
+func (t *Thinkpol) Allow(ingress bool) { t.change(func() { t.closed = !ingress }) }
+
 // Forget is what a new installation of thinkpol is like.
 func (t *Thinkpol) Forget() {
 	t.change(func() { t.trust, t.me, t.header, t.own = netmap.Trust{}, keyfile.NodeKeys{}, 0, netmap.Section{} })
 }
 
 func (t *Thinkpol) HandInFirstMap(ctx context.Context, req *localapiv1.HandInFirstMapRequest) (*localapiv1.HandInFirstMapResponse, error) {
-	file := t.socket + ".space.pub"
+	dir, err := os.MkdirTemp("", "tp")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	file := filepath.Join(dir, devmap.TrustFile)
 	if err := os.WriteFile(file, req.GetSpacePublic(), 0o600); err != nil {
 		return nil, err
 	}
@@ -248,6 +255,12 @@ func (t *Thinkpol) status() *localapiv1.Status {
 	st := &localapiv1.Status{Mode: localapiv1.Mode_MODE_TUNNEL, SpaceId: t.trust.SpaceID.String(), MapVersion: t.header}
 	if t.off {
 		return st
+	}
+	st.Health = &localapiv1.Health{}
+	for name, on := range map[string]bool{"ingress": t.own.Node.Ingress, "relay": t.own.Node.Relay} {
+		if on && t.closed {
+			st.Health.Rejected = append(st.Health.Rejected, &localapiv1.Skip{Item: name, Reason: "switch_not_allowed"})
+		}
 	}
 	st.DataPlane = &localapiv1.DataPlane{Interface: "tun0"}
 	for _, p := range t.own.Peers {

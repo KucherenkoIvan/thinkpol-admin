@@ -19,6 +19,10 @@ type Health struct {
 	// Codes are the join codes of the machines that ask to join, by their invites' places:
 	// both screens show the same.
 	Codes map[string]string
+	// Refuses are the switches that the map has on for this computer and its config.json
+	// doesn't allow, and Allow is what the admin runs here so that it does.
+	Refuses Switches
+	Allow   string
 	// Sent is when the last map was handed in by the app.
 	Sent time.Time
 }

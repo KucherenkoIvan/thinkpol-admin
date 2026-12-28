@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/KucherenkoIvan/thinkpol-vpn/apisocket"
 	localapiv1 "github.com/KucherenkoIvan/thinkpol-vpn/proto/gen/thinkpol/localapi/v1"
 
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/devmap"
@@ -38,7 +39,7 @@ func dialSpace(fs *flag.FlagSet, args []string, min, max int) (_ links.Space, do
 }
 
 func socketFlag(fs *flag.FlagSet) *string {
-	return fs.String("socket", links.DefaultSocket(), "local API socket of the thinkpol on this computer, which must be one of the space's devices")
+	return fs.String("socket", apisocket.Default(), "local API socket of the thinkpol on this computer, which must be one of the space's devices")
 }
 
 // spread reports a sent map, on stderr: stdout is for what a script reads.

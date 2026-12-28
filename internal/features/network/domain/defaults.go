@@ -40,6 +40,13 @@ func SetDefault(id NodeID, key, value string) Edit {
 		if all == nil || !slices.ContainsFunc(*all, func(d Default) bool { return d.Key == key }) {
 			return &NotFoundError{}
 		}
+		if value == "" && (key == "stun" || key == "nostr") {
+			for _, o := range n.Nodes {
+				if o.Invite != nil && slices.ContainsFunc(n.Links, func(l Link) bool { return l.Has(o.ID) && len(n.Node(l.Other(o.ID)).Endpoints) == 0 }) {
+					return Refuse(o.Name + " is still to join by it")
+				}
+			}
+		}
 		putDefault(all, key, strings.TrimSpace(value))
 		return nil
 	}

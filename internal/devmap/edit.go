@@ -299,7 +299,8 @@ func granted(s netmap.Switches) []grantedSwitch {
 	return []grantedSwitch{{"ingress", s.Ingress}, {"relay", s.Relay}, {"egress", s.Egress}}
 }
 
-// SetSwitches changes ingress, relay and egress; a node listens where it has ingress.
+// SetSwitches changes all but tunnel, which goes with the exit; a node listens where it has
+// ingress.
 func (s *Spec) SetSwitches(name string, now netmap.Switches, l Listening) (*Spec, error) {
 	node := s.node(name)
 	n := s.Nodes[node]
@@ -310,6 +311,11 @@ func (s *Spec) SetSwitches(name string, now netmap.Switches, l Listening) (*Spec
 			} else if was.on && !o.on {
 				t.remove("nodes", node, o.field)
 			}
+		}
+		if now.LAN && !n.LAN {
+			t.drop("lan", "nodes", node)
+		} else if n.LAN && !now.LAN {
+			t.put("lan", "false", "nodes", node)
 		}
 		if n.Ingress && !now.Ingress {
 			for _, field := range []string{"endpoints", "reality", "listen"} {

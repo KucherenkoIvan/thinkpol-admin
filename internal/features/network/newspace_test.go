@@ -53,7 +53,7 @@ func newNobody(t *testing.T) *beginner {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
-	b, dir, socket := &beginner{there: &computer{Machine: example.MachineAt(root, "rented")}}, filepath.Join(root, "space"), filepath.Join(root, "api")
+	b, dir, socket := &beginner{there: &computer{Machine: example.MachineAt(root, "rented")}}, filepath.Join(root, "space"), example.Socket(filepath.Join(root, "api"))
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}

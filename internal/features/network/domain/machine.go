@@ -78,6 +78,9 @@ func (s Switches) ToAllow() Switches {
 	return Switches{Ingress: s.Ingress, Relay: s.Relay, Egress: s.Egress}
 }
 
+// ButTunnel leaves out the one that comes and goes with the exit node.
+func (s Switches) ButTunnel() Switches { return s.With("tunnel", false) }
+
 // Machine is one that is set up over SSH, as far as the app has to remember it.
 type Machine struct {
 	SSH string // the address that ssh gets
@@ -244,6 +247,26 @@ func (m Machine) becomes(node Node, as NodeID) Edit {
 			now.Endpoints = []Endpoint{{Transport: "reality", Addr: m.Address, Port: m.Port}}
 			now.Camouflage, now.Target = m.Site, m.Target
 		}
+	})
+}
+
+// SwitchHere turns a switch of a node that people sit at on or off. Each needs the one before.
+func SwitchHere(id NodeID, name Switch) Edit {
+	return onNode(id, func(n *Network, node *Node) error {
+		all := []Switch{"lan", "ingress", "relay"}
+		i := slices.Index(all, name)
+		switch on := node.Has(name); {
+		case node.ClosedOff || i < 0:
+			return &NotFoundError{}
+		case !on && i > 0 && !node.Has(all[i-1]):
+			return Refuse(string(name) + " needs " + string(all[i-1]))
+		case on && i < len(all)-1 && node.Has(all[i+1]):
+			return Refuse(string(all[i+1]) + " needs " + string(name))
+		case on:
+			return SwitchOff(id, name)(n)
+		}
+		node.Switches = node.With(name, true)
+		return nil
 	})
 }
 

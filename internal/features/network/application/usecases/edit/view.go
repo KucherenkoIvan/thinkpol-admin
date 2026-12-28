@@ -17,6 +17,7 @@ type View struct {
 	Lacks      domain.Part   `json:"lacks"` // what a new space gets next, empty once it has all
 	Name       string        `json:"name"`
 	Problem    string        `json:"problem"`    // why nothing is known of the nodes
+	Allow      string        `json:"allow"`      // what to run here, for this computer refuses switches of the map
 	Version    int           `json:"version"`    // of the last map
 	RestoredOf int64         `json:"restoredOf"` // when the map in the backup was made, until the next is
 	Publishing bool          `json:"publishing"`
@@ -75,6 +76,9 @@ type NodeView struct {
 	ID        domain.NodeID `json:"id"`
 	Name      string        `json:"name"`
 	ClosedOff bool          `json:"closedOff"` // shown as a server, not a device
+	Here      bool          `json:"here"`      // this computer
+	Ingress   bool          `json:"ingress"`
+	Relay     bool          `json:"relay"`
 	Icon      string        `json:"icon"`
 	X         float64       `json:"x"`
 	Y         float64       `json:"y"`
@@ -226,7 +230,7 @@ func NewView(m domain.CanvasReadModel, health domain.Health, now time.Time) View
 	health = health.WithComputer(m.Computer, last, m.Restored)
 	d := drawing{CanvasReadModel: m, comparison: compare(last.Network, m.Draft), health: health}
 	v := View{
-		Lacks: m.Lacks, Name: m.Name, Problem: health.Problem, Version: last.Version, Publishing: last.OnItsWay(health, now), NodeCount: len(d.old.Nodes),
+		Lacks: m.Lacks, Name: m.Name, Problem: health.Problem, Allow: health.Allow, Version: last.Version, Publishing: last.OnItsWay(health, now), NodeCount: len(d.old.Nodes),
 		Alarms: d.alarms(), Nodes: []NodeView{}, Links: []LinkView{}, Talks: []TalkView{}, Routes: d.routes(),
 		Changes: d.changes(), Reconnect: []string{}, CutOff: []string{}, MovedAway: len(m.Ahead.CutOff) > 0 && len(d.now.MovedFrom(d.old)) > 0,
 		CantBuild:  cmp.Or(m.Broken, m.Ahead.Problem),
@@ -321,7 +325,7 @@ func (d drawing) wayAround(device domain.NodeID) string {
 func (d drawing) node(n domain.Node) NodeView {
 	was, now := d.old.Node(n.ID), d.now.Node(n.ID)
 	v := NodeView{
-		ID: n.ID, Name: n.Name, ClosedOff: n.ClosedOff, Icon: n.Icon, X: d.Positions[n.ID].X, Y: d.Positions[n.ID].Y,
+		ID: n.ID, Name: n.Name, ClosedOff: n.ClosedOff, Here: n.ID == cmp.Or(d.health.Self, d.Computer), Ingress: n.Ingress, Relay: n.Relay, Icon: n.Icon, X: d.Positions[n.ID].X, Y: d.Positions[n.ID].Y,
 		State: state(was != nil, now != nil, true), Has: d.number(d.health.Builds[n.ID]),
 		Hostname: n.Name, Settings: []Setting{}, Defaults: []DefaultView{}, ExitNode: d.now.ExitNodeFor(n.ID), Waiting: n.Invite != nil,
 	}

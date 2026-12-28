@@ -5,9 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
-	"runtime"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/KucherenkoIvan/go-kernel/grpckit"
@@ -15,6 +16,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/KucherenkoIvan/thinkpol-vpn/apisocket"
 	localapiv1 "github.com/KucherenkoIvan/thinkpol-vpn/proto/gen/thinkpol/localapi/v1"
 )
 
@@ -22,21 +24,25 @@ import (
 // included.
 const answerTime = 10 * time.Second
 
-// DefaultSocket is where the installed thinkpol listens (its agent's
-// DefaultAPISocket). Windows has a pipe instead, which Dial can't open.
-func DefaultSocket() string {
-	if runtime.GOOS == "darwin" {
-		return "/private/var/db/thinkpol-api/api.sock"
-	}
-	return "/run/thinkpol-api/api.sock"
-}
-
 // Dial connects with the first call.
 func Dial(socket string) (*grpc.ClientConn, error) {
 	return grpckit.Connect("passthrough:///localhost", grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
-		return new(net.Dialer).DialContext(ctx, "unix", socket)
+		conn, err := apisocket.Dial(ctx, socket)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return nil, errors.New(notThere)
+		case errors.Is(err, fs.ErrPermission):
+			return nil, errors.New(notYours)
+		}
+		return conn, err
 	}))
 }
+
+// The page shows them, and gRPC passes on only the text of an error.
+const (
+	notThere = "thinkpol isn't installed on this computer, or is off"
+	notYours = "your user isn't in this computer's group thinkpol, or was logged in before it was"
+)
 
 // HandIn gives the installed thinkpol a map, from where it spreads by itself.
 func HandIn(ctx context.Context, api localapiv1.LocalServiceClient, env []byte) (version uint64, err error) {
@@ -140,6 +146,11 @@ func Explain(err error) error {
 	}
 	switch st := status.Convert(err); st.Code() {
 	case codes.Unavailable:
+		for _, why := range []string{notThere, notYours} {
+			if strings.Contains(st.Message(), why) {
+				return errors.New(why)
+			}
+		}
 		return fmt.Errorf("thinkpol on this computer doesn't answer (%s)", st.Message())
 	case codes.Unimplemented:
 		return errors.New("thinkpol on this computer is too old for this")

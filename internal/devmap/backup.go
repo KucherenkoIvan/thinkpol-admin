@@ -257,7 +257,7 @@ func (b Backups) Add(of time.Time, sealed []byte) error {
 		return err
 	}
 	defer half.discard()
-	if err := os.Rename(half.tmp, half.path); err != nil { // not every drive can commit
+	if err := replace(half.tmp, half.path); err != nil { // not every drive can commit
 		return err
 	}
 	names, err := b.names()

@@ -29,14 +29,14 @@ func Pull(n, live Network, layer Layer, from, to NodeID) (Edit, error) {
 	switch {
 	case a.Bare, b.Bare:
 		return nil, Refuse("set it up first")
-	case layer == Physical && !b.ClosedOff && (a.Invite == nil || !b.Ingress):
+	case layer == Physical && !b.ClosedOff && a.Invite == nil:
 		return nil, Refuse("only to a server")
 	case layer == Physical && n.Link(pair) != nil:
 		return nil, Refuse("already linked")
 	case layer == Physical && a.Invite != nil && n.Linked(first):
 		return nil, Refuse("one link until it joins")
-	case layer == Physical && !a.ClosedOff && !b.Ingress:
-		return nil, Refuse(b.Name + " lets no devices in")
+	case layer == Physical && !a.ClosedOff && n.LetsIn(b) != nil:
+		return nil, n.LetsIn(b)
 	case layer == Physical:
 		link := n.newLink(pair)
 		if was := live.Link(pair); was != nil {
@@ -55,6 +55,18 @@ func Pull(n, live Network, layer Layer, from, to NodeID) (Edit, error) {
 		return nil, Refuse("already talk")
 	}
 	return SwitchTalk(pair), nil
+}
+
+// LetsIn is why no device can be linked to a node.
+func (n Network) LetsIn(to *Node) error {
+	outside := func(key string) bool { return own(n.Defaults, key) != "" }
+	switch {
+	case !to.Ingress, !to.ClosedOff && !to.LAN:
+		return Refuse(to.Name + " lets no devices in")
+	case len(to.Endpoints) == 0 && !(outside("stun") && outside("nostr")): // it has no address
+		return Refuse("devices find " + to.Name + " by public STUN servers and Nostr relays: turn both on")
+	}
+	return nil
 }
 
 // newLink tries what the server dialed has, in its order. A home computer has no

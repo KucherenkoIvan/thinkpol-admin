@@ -113,6 +113,7 @@ func (r ActionRequest) action(added *domain.NodeID, canRun func(domain.Switches)
 		"switch-talk":      domain.SwitchTalk(pair),
 		"add-site":         domain.AddSite(node, r.To),
 		"remove-site":      domain.RemoveSite(node, r.To),
+		"switch-here":      domain.SwitchHere(node, domain.Switch(r.To)),
 		"default":          domain.SetDefault(node, r.Option, r.To),
 	}
 	if e, ok := edits[r.Do]; ok {

@@ -4,6 +4,7 @@ export type View = {
   lacks: string
   name: string
   problem: string
+  allow: string
   version: number
   restoredOf: number
   publishing: boolean
@@ -80,6 +81,9 @@ export type NodeView = {
   id: string
   name: string
   closedOff: boolean
+  here: boolean
+  ingress: boolean
+  relay: boolean
   icon: string
   x: number
   y: number

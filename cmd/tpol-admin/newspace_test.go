@@ -31,7 +31,7 @@ func newFolder(t *testing.T) home {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
-	h := home{cfg: config{dir: filepath.Join(root, "space"), socket: filepath.Join(root, "api")}}
+	h := home{cfg: config{dir: filepath.Join(root, "space"), socket: example.Socket(filepath.Join(root, "api"))}}
 	if err := os.Mkdir(h.cfg.dir, 0o700); err != nil {
 		t.Fatal(err)
 	}

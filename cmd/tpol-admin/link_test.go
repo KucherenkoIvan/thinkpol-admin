@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto/ecdh"
-	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -28,6 +27,7 @@ import (
 	transportv1 "github.com/KucherenkoIvan/thinkpol-vpn/proto/gen/thinkpol/transport/v1"
 
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/devmap"
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/example"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/links"
 )
 
@@ -100,7 +100,7 @@ func newSpace(t *testing.T) *space {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	s := &space{t: t, dir: dir, socket: filepath.Join(dir, "api"), waiting: map[string][]byte{}, changed: make(chan struct{})}
+	s := &space{t: t, dir: dir, socket: example.Socket(filepath.Join(dir, "api")), waiting: map[string][]byte{}, changed: make(chan struct{})}
 	t.Chdir(dir)
 	t.Setenv("ADDR", "192.0.2.10")
 	s.list(24)
@@ -109,7 +109,7 @@ func newSpace(t *testing.T) *space {
 	nodeKeys(t, "keys", "server-1", "server-2", "server-3", "laptop", "phone", "tablet")
 	s.trust = devmapTrust(t, "keys")
 
-	lis, err := net.Listen("unix", s.socket)
+	lis, err := example.ListenAt(s.socket)
 	if err != nil {
 		t.Fatal(err)
 	}
