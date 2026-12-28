@@ -67,8 +67,9 @@
 //
 // # Switches
 //
-// Relay, egress, endpoints and listen need a node that runs closed off, which one with
-// LAN or tunnel on can't, so the spec is refused. Whether a node with both off does is
+// Egress, endpoints and listen need a node that runs closed off, which one with
+// LAN or tunnel on can't, so the spec is refused: such a node lets others in by p2p
+// alone, and may relay. Whether a node with both off runs closed off is
 // for its config.json; where the map depends on it, one that the space has a use for
 // (ingress, relay, egress or a listener) counts as closed off and any other as a member's
 // machine ([Node.RunsClosedOff]): who sleeps, who picks entry nodes, who dials
@@ -108,8 +109,12 @@
 //     other's address in the space instead, where the two ask each other for a way
 //     past the routers. So they need a path to each other that works without it: one more
 //     transport in the link, or a path through other nodes. One without
-//     endpoints that runs closed off can have p2p as a link's only transport; a longer path through that
-//     link needs one beside it too.
+//     endpoints can have p2p as a link's only transport; a longer path through that
+//     link needs one beside it too. Neither is needed where the two find each other
+//     outside the space: stun and nostr are on, one of them has ingress on or runs closed
+//     off, and they have a path to each other. So a space may have no server.
+//   - Who may sleep: a member's node, unless it has ingress on. That one is looked for, and
+//     asked for the map, as one that runs closed off is.
 //   - Help from outside the space (stun, nostr): in the sections of nodes with a
 //     p2p link, with the addresses that the names have when the map is built. A name
 //     without one is left out; if none of a kind has one, no map is built.
@@ -140,7 +145,7 @@
 //     neither section knows of the other node; an exit node that is also inside
 //     a path the node keeps stays visible as what it is there.
 //   - Overlay MTU: both ends of a path get the smallest budget of the links
-//     between nodes that run closed off further on, over all their endpoints: the ends can't
+//     between relays, or to a node that runs closed off, further on, over all their endpoints: the ends can't
 //     see those links, and a relay drops what is too long for one.
 //   - Ids: random, made by `thinkpol keygen` and kept in the node's files.
 //   - Lists: ReadLists reads each list's file and checks it is a GeoIP list

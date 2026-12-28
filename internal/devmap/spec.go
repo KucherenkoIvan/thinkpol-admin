@@ -146,6 +146,9 @@ func (n Node) RunsClosedOff() bool {
 	return !n.LANOrTunnel() && (n.Ingress || n.Relay || n.Egress || len(n.Listeners) > 0)
 }
 
+// sleeps: it may, as a phone does, so nobody looks for it or asks it for a map.
+func (n Node) sleeps() bool { return !n.RunsClosedOff() && !n.Ingress }
+
 // Reality is what a node's reality listeners imitate. Target is the
 // camouflage site; dialers ask for the first server name.
 type Reality struct {
@@ -817,14 +820,8 @@ func (c *checker) switches(label string, rn rawNode) netmap.Switches {
 		LAN:     c.trueOrFalse(label, "lan", rn.LAN, true),
 		Tunnel:  c.trueOrFalse(label, "tunnel", rn.Tunnel, true),
 	}
-	for _, s := range []struct {
-		on   bool
-		what string
-		at   Pos
-	}{{n.Relay, "relay", rn.Relay.pos}, {n.Egress, "egress", rn.Egress.pos}} {
-		if s.on && n.LANOrTunnel() {
-			c.errorf(s.at, "%s: %s needs a node that runs closed off, so with lan: false and tunnel: false", label, s.what)
-		}
+	if n.Egress && n.LANOrTunnel() {
+		c.errorf(rn.Egress.pos, "%s: egress needs a node that runs closed off, so with lan: false and tunnel: false", label)
 	}
 	return n
 }

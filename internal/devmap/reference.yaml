@@ -84,7 +84,8 @@ nodes:
     #   tunnel: this machine's own internet traffic goes by the space's rules.
     # With lan and tunnel off the node can run closed off ("isolation" in its
     # config.json). What needs that is refused on any other node: endpoints and
-    # listen, relay, egress. Ingress, relay and egress need config.json's yes too.
+    # listen, egress. A computer at home that its member uses may have ingress, by p2p
+    # alone, and relay. Ingress, relay and egress need config.json's yes too.
     ingress: true
     relay: true
     egress: false
@@ -224,6 +225,9 @@ paths:
 # the space. They need a path to each other that works without it: another transport
 # here, or a path through other nodes. With that, the dialed one needs no endpoints.
 # A longer path through a link with only p2p needs another between its ends too.
+# With stun and nostr on, both can do without that other path if one of the link's
+# ends has ingress on and the two have a path to each other: so a space needs no server,
+# where a computer at home relays.
 #
 # Between two nodes of members it is the only transport: while they talk they do so
 # straight, in one house inside it, and each sees the other's internet address. They
