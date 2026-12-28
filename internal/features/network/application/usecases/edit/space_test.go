@@ -172,6 +172,9 @@ func TestEveryChangeIsListedAndCanBeTakenBack(t *testing.T) {
 		{[]Action{Do(Unlink(pair))}, []string{"− nas – relay link"}},
 		{[]Action{Do(RaiseTransport(pair, "udp"))}, []string{"· nas – relay udp, then reality"}},
 		{[]Action{Do(SwitchTransport(relays, "udp"))}, []string{"· relay – relay-home reality"}},
+		{[]Action{Do(SetSuspend(pair, "true"))}, []string{"· nas – relay suspends when idle"}},
+		{[]Action{Do(SetSuspend(pair, "false")), Do(RaiseTransport(pair, "udp"))}, []string{"· nas – relay udp, then reality, stays open"}},
+		{[]Action{Do(SetSuspend(pair, "true")), Do(SetSuspend(pair, ""))}, []string{}},
 		{[]Action{Do(SetExit("nas", "relay"))}, []string{"· nas internet through relay"}},
 		{[]Action{Do(SetExit("nas", ""))}, []string{"− nas internet through relay-home"}},
 		{[]Action{Do(SwitchTalk(Between("nas", "laptop")))}, []string{"− laptop ↔ nas"}},
@@ -219,13 +222,14 @@ func TestRefusals(t *testing.T) {
 			_ = SwitchTransport(Between("nas", "relay"), "udp")(n)
 			return SwitchTransport(Between("nas", "relay"), "reality")(n)
 		}},
+		"others get through both":          {SetSuspend(Between("relay", "relay-home"), "true")},
 		"its listen is set in the spec":    {SetPort("relay-home", "8443")},
 		"only a server has this":           {SetAddress("nas", "192.0.2.1"), SetPort("nas", "1"), AddSite("nas", "example.net"), DropOldAddress("nas")},
 		"only a device's traffic goes out": {SetExit("relay", "relay-home")},
 		"laptop lets no traffic out":       {SetExit("nas", "laptop")},
 		"only two devices talk":            {SwitchTalk(Between("nas", "relay")), SwitchTalk(Between("nas", "nas"))},
 		"not_found": {Rename("x", "y"), Remove("x"), SetAddress("x", "192.0.2.1"), Unlink(Between("nas", "laptop")), RaiseTransport(Between("nas", "relay"), "reality"),
-			RaiseTransport(Between("nas", "relay"), "quic"), SwitchTransport(Between("nas", "relay"), "quic"), SetExit("nas", "x"), SwitchTalk(ParsePair("nas~x")), SwitchTalk(ParsePair(""))},
+			RaiseTransport(Between("nas", "relay"), "quic"), SwitchTransport(Between("nas", "relay"), "quic"), SetSuspend(Between("nas", "relay"), "idle"), SetExit("nas", "x"), SwitchTalk(ParsePair("nas~x")), SwitchTalk(ParsePair(""))},
 	}
 	s := small()
 	before, _ := json.Marshal(s.Snapshot())

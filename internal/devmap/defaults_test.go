@@ -2,6 +2,7 @@ package devmap
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -64,6 +65,19 @@ func TestANodeHasItsOwnDefaultsAndTheSpacesForTheRest(t *testing.T) {
 	}
 	if got := written(f.spec.SpaceOptions()); !strings.HasPrefix(got, "lan=off*\nkill_switch=on*\n") || !strings.Contains(got, "transports.pigeon.wakeup_limit_seconds=7*") {
 		t.Errorf("the space:\n%s", got)
+	}
+}
+
+// A node's own goes ahead of the space's, and one that runs closed off, whose links others
+// need, gets none.
+func TestLinksThatSuspendAreADefault(t *testing.T) {
+	spec := strings.Replace(editSpec, "  - name: \"laptop\"\n", "  - name: \"laptop\"\n    defaults: {suspend_idle_links: false}\n", 1)
+	f := newFixture(t, "spec.yaml", []byte(spec+"\ndefaults: {suspend_idle_links: true}\n"), map[string]string{"ADDR": "192.0.2.10"})
+	_, sections, _ := f.sections(t, 1)
+	for node, want := range map[string]*bool{"laptop": new(false), "phone": new(true), "server-1": nil} {
+		if got := sections[node].Node.Defaults.SuspendIdleLinks; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %v, want %v", node, got, want)
+		}
 	}
 }
 

@@ -333,20 +333,39 @@ function LinkWindow({ view, window: { on } }: WindowProps) {
   const { act } = useHands()
   const link: LinkView = view.links.find((l) => l.id === on)!
   return (
-    <Section title="Tried in this order">
-      {link.transports.map(({ name, on: isOn, changed, says }, i) => (
-        <div key={name} className="row">
-          <span>{name}</span>
-          <span className={cx('mono', link.down && 'trouble')}>{says}</span>
-          {i > 0 && isOn && (
-            <button className="small" aria-label={`Move ${name} up`} onClick={() => act({ do: 'raise-transport', on, to: name })}>
-              ↑
-            </button>
-          )}
-          <Switch label={name} on={isOn} changed={changed} press={() => act({ do: 'switch-transport', on, to: name })} />
-        </div>
-      ))}
-    </Section>
+    <>
+      <Section title="Tried in this order">
+        {link.transports.map(({ name, on: isOn, changed, says }, i) => (
+          <div key={name} className="row">
+            <span>{name}</span>
+            <span className={cx('mono', link.down && 'trouble')}>{says}</span>
+            {i > 0 && isOn && (
+              <button className="small" aria-label={`Move ${name} up`} onClick={() => act({ do: 'raise-transport', on, to: name })}>
+                ↑
+              </button>
+            )}
+            <Switch label={name} on={isOn} changed={changed} press={() => act({ do: 'switch-transport', on, to: name })} />
+          </div>
+        ))}
+      </Section>
+      {(link.maySuspend || link.suspend) && (
+        <Section>
+          <div className="row">
+            <span>While idle</span>
+            <select
+              className={cx('field', !link.suspend && 'inherited', link.suspendChanged && 'changed')}
+              aria-label="While idle"
+              value={link.suspend}
+              onChange={(event) => act({ do: 'suspend', on, to: event.target.value })}
+            >
+              <option value="">as the nodes say</option>
+              <option value="true">suspends when idle</option>
+              <option value="false">stays open</option>
+            </select>
+          </div>
+        </Section>
+      )}
+    </>
   )
 }
 

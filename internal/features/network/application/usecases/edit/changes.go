@@ -175,6 +175,11 @@ func (c comparison) link(p domain.Pair) (sign string, texts []string) {
 	case c.old.Link(p) == nil:
 		return "+", []string{name, "link"}
 	}
+	was := c.old.Link(p)
+	suspends := map[string]string{"": "suspends as the nodes say", "true": "suspends when idle", "false": "stays open"}[now.Suspend]
+	if slices.Equal(now.Transports, was.Transports) {
+		return "·", []string{name, suspends}
+	}
 	var order []string
 	for _, t := range now.Transports {
 		if !t.Off {
@@ -184,7 +189,10 @@ func (c comparison) link(p domain.Pair) (sign string, texts []string) {
 	if order == nil {
 		order = []string{"off"}
 	}
-	return "·", []string{name, strings.Join(order, ", then ")}
+	if now.Suspend == was.Suspend {
+		return "·", []string{name, strings.Join(order, ", then ")}
+	}
+	return "·", []string{name, strings.Join(order, ", then ") + ", " + suspends}
 }
 
 // title says what a map changed.
