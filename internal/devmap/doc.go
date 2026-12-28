@@ -204,8 +204,8 @@
 //
 // A restore ([Backup.RestoreKeys]) has the recovery key sign a record of the new signing
 // key (netmap's "Recovery"), kept in recovery-record.bin, which every map has from then
-// on. Its key epoch is the time, or one more than the backup's if the clock is behind, so
-// the nodes take the next map whatever versions the old key signed. The next map replaces
+// on. Its key epoch is the time, so the nodes take the next map whatever versions the old
+// key signed; with a clock behind the backup there is no restore. The next map replaces
 // all link secrets, as whoever has the old computer has them, unless previous ones still
 // work: then a node may have only those.
 //

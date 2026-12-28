@@ -57,7 +57,7 @@ func New(dir, sshConfig string, db *kernelsqlite.Client, pub *events.ChannelPubl
 	setups := setup.NewCommands(spaces, commands, shell, spaces, builds.Builds{}, outside.Outside{}, changes.Tell)
 	pub.Subscribe(events.Handler{Name: "setup", Events: []string{domain.MapPublishedEventName}, Handle: setups.Published})
 	backups := backup.NewCommands(spaces, spaces, machines, changes.Tell)
-	pub.Subscribe(events.Handler{Name: "backup", Events: []string{domain.BackupOutdatedEventName}, Handle: backups.Outdated})
+	pub.Subscribe(events.Handler{Name: "backup", Events: []string{domain.SpaceChangedEventName}, Handle: backups.Changed})
 	return &Feature{
 		handlers: rest.NewHandlers(begin.NewCommands(spaces, spaces, spaces, machines, commands, changes.Tell), commands, edit.NewQueries(spaces, machines), setups, setup.NewQueries(spaces, setups), backup.NewQueries(spaces, spaces, backups), changes),
 		changes:  changes, folder: spaces, machines: machines, commands: commands, setups: setups, backups: backups, shell: shell,

@@ -403,8 +403,8 @@ func (c *Commands) narrow(id domain.NodeID, address string, allows domain.Switch
 
 const (
 	mapFile = "/var/lib/thinkpol/space/map.bin"
-	// $1 is the oldest version that will do, $3 the key that has to have signed it: a stolen
-	// one may have signed any version. The worker of a closed-off node has to be
+	// $1 is the oldest version that will do, $3 the key that has to have signed the file. A
+	// version is a time, so one far ahead is of a map that a stolen key signed. The worker of a closed-off node has to be
 	// ready too. A member is connected once it connects on boot by its own choice, not by
 	// the space's: that is turned on last. An older thinkpol doesn't say whose word it is.
 	runsMapScript = `od -An -v -tx1 ` + mapFile + ` 2>/dev/null | tr -d ' \n' | grep -q "$3" || exit 0
@@ -414,7 +414,7 @@ closed-off) printf '%s\n' "$status" | grep -q '^worker: *ready' || exit 0 ;;
 member) case $(/usr/local/bin/thinkpol connect-on-boot 2>/dev/null) in "connect-on-boot: on" | "connect-on-boot: on; chosen here") ;; *) exit 0 ;; esac ;;
 esac
 v=$(printf '%s\n' "$status" | sed -n 's/^space:.*map version \([0-9]*\)$/\1/p')
-if [ "${v:-0}" -ge "$1" ]; then echo done; fi`
+if [ "${v:-0}" -ge "$1" ] && [ "$v" -lt $(($1 + 3600)) ]; then echo done; fi`
 	readMapScript = `systemctl reload-or-restart thinkpol.service
 runs() { ` + runsMapScript + `; }
 wait=${2#member}

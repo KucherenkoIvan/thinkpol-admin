@@ -2,6 +2,7 @@ package network_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"os"
 	"path/filepath"
@@ -14,6 +15,8 @@ import (
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/devmap"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/example"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/adapters/folder"
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/adapters/thinkpol"
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/backup"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/setup"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
 )
@@ -130,6 +133,35 @@ func TestARestoredSpacesMapReplacesAnyOfTheOldKey(t *testing.T) {
 	b.ok(err)
 	if section, err := b.there.MapThere(trust); err != nil || section.Inbound[0].Peer.String() != string(b.space().Computer) {
 		t.Errorf("the machine kept the old key's map: %v", err)
+	}
+}
+
+// The computer that a restore takes out is known before thinkpol has said which it is.
+func TestABackupMadeWhileThinkpolIsOff(t *testing.T) {
+	old, _ := backedUp(t)
+	dir := t.TempDir()
+	old.ok(old.edits.Act(t.Context(), domain.KeepBackups(dir, old.BackupFolder)))
+	if of, err := old.KeepBackup(t.Context(), dir, ""); err == nil {
+		t.Errorf("a backup of %v that names no computer", of)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	made := make(chan struct{}, 1)
+	off := thinkpol.New(nil, old.admin, func() {}) // never asked
+	backups := backup.NewCommands(old.admin, old.admin, off, func() { made <- struct{}{} })
+	ended := make(chan error)
+	go func() { ended <- backups.Run(ctx) }()
+	<-made
+	stop()
+	old.ok(<-ended)
+	files, err := os.ReadDir(dir)
+	if err != nil || len(files) != 1 {
+		t.Fatalf("the folder has %v, %v", files, err)
+	}
+	file, err := os.ReadFile(filepath.Join(dir, files[0].Name()))
+	old.ok(err)
+	b, lost := restored(t, old, file), old.node("laptop")
+	if s := b.space(); s.Restored.Computer != lost || s.Draft.Node(lost) != nil {
+		t.Errorf("%q is taken out, not %q", s.Restored.Computer, lost)
 	}
 }
 

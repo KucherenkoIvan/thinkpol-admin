@@ -17,15 +17,6 @@ type MapPublished struct {
 	First bool
 }
 
-// BackupOutdatedEvent says that the last map isn't in the folder for backups.
-type BackupOutdatedEvent = ddd.Event[struct{}]
-
-const BackupOutdatedEventName = "BackupOutdatedEvent"
-
-func NewBackupOutdatedEvent() BackupOutdatedEvent {
-	return ddd.NewEvent(BackupOutdatedEventName, struct{}{})
-}
-
 type MapPublishedEvent = ddd.Event[MapPublished]
 
 func NewMapPublishedEvent(p MapPublished) MapPublishedEvent {

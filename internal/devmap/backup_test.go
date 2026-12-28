@@ -65,17 +65,14 @@ func TestTheLastTenBackupsStayBesideWhatIsNotOurs(t *testing.T) {
 func TestABackupThatWasCutOff(t *testing.T) {
 	dir := t.TempDir()
 	b, at := BackupsOf(dir, Keys{Signing: ed25519.NewKeyFromSeed(make([]byte, 32))}), time.Unix(1_800_000_000, 0)
-	if err := os.WriteFile(filepath.Join(dir, "."+backupPrefix+"half"+b.suffix), []byte("ha"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "."+filepath.Base(b.path(at))+".123"), []byte("ha"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if newest, err := b.Newest(); newest != nil || err != nil {
 		t.Errorf("a half one is the newest: %q, %v", newest, err)
 	}
-	if err := b.Add(at, []byte("whole")); err != nil {
-		t.Fatal(err)
-	}
-	if got := files(t, dir); !slices.Equal(got, []string{filepath.Base(b.path(at))}) {
-		t.Errorf("the folder has %q", got)
+	if there, err := b.Has(at); there || err != nil {
+		t.Errorf("a half one is enough: %v, %v", there, err)
 	}
 }
 
@@ -128,11 +125,11 @@ func TestTheEpochOfARestoreGoesOn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if k.Recovery != nil || backup.KeyEpoch != 0 || !backup.Of().Equal(now) {
-		t.Fatalf("before any restore: epoch %d, of %v", backup.KeyEpoch, backup.Of())
+	if k.Recovery != nil || !backup.Of().Equal(now) {
+		t.Fatalf("before any restore it is of %v, with the record %x", backup.Of(), k.Recovery)
 	}
 	var was uint64
-	for _, clock := range []time.Time{now.Add(time.Hour), now.Add(2 * time.Hour), now} { // the last is a clock that went back
+	for _, clock := range []time.Time{now.Add(time.Hour), now.Add(2 * time.Hour)} {
 		sealed, err := backup.Seal(recovery.Public().(ed25519.PublicKey))
 		if err != nil {
 			t.Fatal(err)
@@ -156,6 +153,11 @@ func TestTheEpochOfARestoreGoesOn(t *testing.T) {
 			t.Fatalf("epoch %d after %d, %v", r.KeyEpoch, was, err)
 		}
 		was = r.KeyEpoch
+	}
+
+	late := t.TempDir()
+	if _, err := backup.RestoreKeys(late, recovery, now.Add(-time.Hour)); err == nil || len(files(t, late)) > 0 {
+		t.Errorf("by a clock that is behind the backup it left %q, %v", files(t, late), err)
 	}
 
 	// whoever has the lost computer has the links' secrets too

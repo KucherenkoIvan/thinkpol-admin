@@ -165,16 +165,8 @@ func Published(p MapPublished) Action {
 		s.state.Machines = s.Live().machinesOf(s.state.Machines)
 		s.changed()
 		s.PushEvent(NewMapPublishedEvent(p))
-		s.PushEvent(NewBackupOutdatedEvent())
 		return nil
 	}
-}
-
-// Approved is for the map that a machine was let in with.
-func Approved(s *Space) error {
-	s.changed()
-	s.PushEvent(NewBackupOutdatedEvent())
-	return nil
 }
 
 // KeepBackups in the folder that find has for the path, from now on.
@@ -184,7 +176,6 @@ func KeepBackups(path string, find func(path string) (string, error)) Action {
 			return err
 		}
 		s.changed()
-		s.PushEvent(NewBackupOutdatedEvent())
 		return nil
 	}
 }

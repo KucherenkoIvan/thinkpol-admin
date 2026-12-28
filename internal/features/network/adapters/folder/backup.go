@@ -85,6 +85,9 @@ func (f *Folder) KeepBackup(ctx context.Context, folder string, computer domain.
 	if there, err := all.Has(b.Of()); err != nil || there {
 		return b.Of(), f.outcome(err)
 	}
+	if computer == "" { // a restore has to take it out of the space
+		return time.Time{}, &ports.RefusedError{Reason: "this computer isn't connected"}
+	}
 	saved, err := f.saved.Get(ctx, ddd.NoTransaction)
 	if err != nil {
 		return time.Time{}, f.outcome(err)

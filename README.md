@@ -33,7 +33,7 @@ After every map the app puts a backup into the folder you picked, and keeps the 
 
 The key beside the space's name opens **Backups**: the folder, and Check, which tries your recovery key on the newest backup. "No backup" stands there while no folder is picked or the last map isn't in it.
 
-To go on from another computer, start the app in an empty folder with thinkpol running, press **Restore…**, and pick the backup and the recovery key. The space gets a new signing key, and the computer that was the admin's is marked for removal; take that back if you still have it. Add this computer and publish. The map goes to your machines over SSH, so this computer needs its own way into them, and to one that it is linked to at least. From then on no node takes a map signed with the old key. A node that was off follows once it reaches another.
+First update thinkpol on every machine: a server with an older one refuses the map of a restored space, and doesn't start again after that. To go on from another computer, start the app in an empty folder with thinkpol running, press **Restore…**, and pick the backup and the recovery key. The space gets a new signing key, and the computer that was the admin's is marked for removal; take that back if you still have it. Add this computer and publish. The map goes to your machines over SSH, so this computer needs its own way into them, and to one that it is linked to at least. From then on no node takes a map signed with the old key. A node that was off follows once it reaches another.
 
 A backup is as old as its map. What was let in after it has to join again.
 

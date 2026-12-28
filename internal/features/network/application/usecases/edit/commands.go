@@ -184,7 +184,7 @@ func (c *Commands) Approve(ctx context.Context, id domain.NodeID, code string) e
 		if err != nil {
 			return err
 		}
-		return errors.Join(c.sent(c.builder.Approve(ctx, device, exit, code)), c.change(ctx, domain.Approved))
+		return errors.Join(c.sent(c.builder.Approve(ctx, device, exit, code)), c.refresh(ctx))
 	})
 }
 

@@ -62,8 +62,8 @@ func (c *Commands) Run(ctx context.Context) error {
 	}
 }
 
-// Outdated is an event's.
-func (c *Commands) Outdated(context.Context, ddd.DomainEvent) error {
+// Changed is an event's: the change may be a new map.
+func (c *Commands) Changed(context.Context, ddd.DomainEvent) error {
 	select {
 	case c.now <- struct{}{}:
 	default: // Run hasn't come to the one before
@@ -84,7 +84,11 @@ func (c *Commands) keep(ctx context.Context) (of time.Time, err error) {
 	if err != nil {
 		return of, err
 	}
-	return c.files.KeepBackup(ctx, state.Backups, health.WithComputer(state.Computer, state.Last(), state.Restored).Self)
+	computer := health.Self
+	if computer == "" { // thinkpol is off or hasn't answered yet
+		computer = state.Computer
+	}
+	return c.files.KeepBackup(ctx, state.Backups, computer)
 }
 
 type Queries struct {

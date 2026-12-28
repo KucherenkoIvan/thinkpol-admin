@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -67,12 +68,15 @@ func NewSpecText(name string) string {
 	return fmt.Sprintf("space:\n  name: %q\n", name) // or a name like null is none
 }
 
-// WriteNewSpec replaces no file.
-func WriteNewSpec(path, name string) error {
+// WriteNew makes the directory too, and replaces no file.
+func WriteNew(path string, data []byte) error {
 	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("%s exists", path)
 	}
-	s, err := stage(path, []byte(NewSpecText(name)))
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	s, err := stage(path, data)
 	if err != nil {
 		return err
 	}

@@ -34,7 +34,6 @@ const backupHead = "thinkpol space backup 1\n"
 // signing key isn't in it, nor a private key of a node: no map is built from those.
 type Backup struct {
 	IPv6Network netip.Prefix `json:"ipv6-network"`
-	KeyEpoch    uint64       `json:"key-epoch"`
 	Secrets     secretsJSON  `json:"link-secrets"`
 	// Files are of the space's folder, by the names they have there.
 	Files map[string][]byte `json:"files"`
@@ -62,13 +61,6 @@ func ReadBackup(keysDir string) (*Backup, Keys, error) {
 	b := &Backup{IPv6Network: k.IPv6Network, Files: map[string][]byte{}, Secrets: secretsJSON{
 		Space: k.Space.String(), Made: s.made, Secrets: s.kept, Published: s.published, LastMap: s.last,
 	}}
-	if k.Recovery != nil {
-		r, err := netmap.OpenRecovery(k.Recovery, k.RecoveryKey)
-		if err != nil {
-			return nil, k, err
-		}
-		b.KeyEpoch = r.KeyEpoch
-	}
 	return b, k, nil
 }
 
@@ -161,7 +153,12 @@ func ParseRecoveryKey(text string) (ed25519.PrivateKey, error) {
 // RestoreKeys fills an empty key directory, with another signing key that the recovery
 // key vouches for, and returns the spec of the last map. The key epoch is the time, as
 // a map's version is: so the next map is newer than any before, however old the backup.
+// Nothing in the backup has a say in it, for anyone can make one, and no epoch may follow
+// the highest.
 func (b *Backup) RestoreKeys(keysDir string, recoveryKey ed25519.PrivateKey, now time.Time) (spec string, err error) {
+	if now.Add(time.Minute).Before(b.Of()) { // maps made in one second count on
+		return "", Refuse("this computer's clock is behind the backup's")
+	}
 	k, err := NewSpaceKeys(nil)
 	if err != nil {
 		return "", err
@@ -171,7 +168,7 @@ func (b *Backup) RestoreKeys(keysDir string, recoveryKey ed25519.PrivateKey, now
 	}
 	k.IPv6Network, k.Recovery = b.IPv6Network, recoveryKey
 	record, err := netmap.SignRecovery(recoveryKey, netmap.Recovery{
-		SpaceID: k.ID, KeyEpoch: max(b.KeyEpoch+1, uint64(max(now.Unix(), 1))), SigningKey: k.Trust().SigningKey,
+		SpaceID: k.ID, KeyEpoch: uint64(max(now.Unix(), 1)), SigningKey: k.Trust().SigningKey,
 	})
 	if err != nil {
 		return "", err
@@ -208,26 +205,6 @@ func (b *Backup) RestoreKeys(keysDir string, recoveryKey ed25519.PrivateKey, now
 	}
 	_, err = ReadPublished(keysDir, now)
 	return b.Secrets.Published.Spec, err
-}
-
-// WriteNew makes the directory too, and fails if the file is there.
-func WriteNew(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	return writeNew(path, data)
-}
-
-func writeNew(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(data)
-	if err == nil {
-		err = f.Sync()
-	}
-	return errors.Join(err, f.Close())
 }
 
 // Backups is a folder with the backups of one app: those that other apps, of this space
@@ -275,14 +252,12 @@ func (b Backups) Has(of time.Time) (bool, error) {
 // past the last ten. The folder has to be there: on a drive that isn't, one made in its
 // place would be somewhere else.
 func (b Backups) Add(of time.Time, sealed []byte) error {
-	half := filepath.Join(b.Folder, "."+backupPrefix+"half"+b.suffix)
-	_ = os.Remove(half) // of a time before
-	err := writeNew(half, sealed)
-	if err == nil {
-		err = os.Rename(half, b.path(of))
-	}
+	half, err := stage(b.path(of), sealed)
 	if err != nil {
-		_ = os.Remove(half)
+		return err
+	}
+	defer half.discard()
+	if err := os.Rename(half.tmp, half.path); err != nil { // not every drive can commit
 		return err
 	}
 	names, err := b.names()

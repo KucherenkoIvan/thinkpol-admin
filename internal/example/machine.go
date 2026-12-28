@@ -315,7 +315,7 @@ func (m Machine) Run(script string, args []string, input []byte) (string, error)
 	case is("map version"):
 		has, _ := strconv.Atoi(m.read(runs))
 		least, _ := strconv.Atoi(args[0])
-		return done(has >= least && strings.Contains(hex.EncodeToString([]byte(m.read(mapFile))), args[2]))
+		return done(has >= least && has < least+3600 && strings.Contains(hex.EncodeToString([]byte(m.read(mapFile))), args[2]))
 	case is("systemctl restart thinkpol.service"):
 		return "", m.write(service, []byte(args[0]))
 	case is("rm -rf /var/lib/thinkpol-setup"):
