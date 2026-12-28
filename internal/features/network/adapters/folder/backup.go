@@ -185,10 +185,11 @@ func (f *Folder) Restore(ctx context.Context, backup []byte, recoveryKey string)
 		if !ok {
 			continue
 		}
-		top, _, _ := strings.Cut(filepath.ToSlash(name), "/")
-		if ours = append(ours, top); !slices.Contains(ours[:len(ours)-1], top) && !missing(f.path(top)) {
-			ours = ours[:len(ours)-1]
-			return &ports.RefusedError{Reason: top + " is there already"}
+		if top, _, _ := strings.Cut(filepath.ToSlash(name), "/"); !slices.Contains(ours, top) {
+			if !missing(f.path(top)) {
+				return &ports.RefusedError{Reason: top + " is there already"}
+			}
+			ours = append(ours, top)
 		}
 		if err := devmap.WriteNew(f.path(name), text); err != nil {
 			return f.outcome(err)

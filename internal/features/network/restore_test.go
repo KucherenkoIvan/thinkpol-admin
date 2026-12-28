@@ -2,14 +2,18 @@ package network_test
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
+
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/devmap"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/example"
+	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/adapters/folder"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/usecases/setup"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
 )
@@ -19,25 +23,28 @@ func backedUp(t *testing.T) (b *beginner, backup []byte) {
 	t.Helper()
 	b = newBeginner(t)
 	b.drawn()
-	b.publish()
+	b.ok(os.WriteFile(filepath.Join(b.dir, folder.KnownHosts), []byte("rented"), 0o600))
+	b.ok(b.edits.Publish(t.Context(), true))
+	backup = backupOf(b, b.node("laptop")) // the machine hasn't the map yet, as in the app
+	b.ok(b.setups.Published(t.Context(), b.published))
 	b.healthy(inSpace)
 	b.until(idle)
-	return b, backupOf(b, b.node("laptop"))
+	return b, backup
 }
 
 func backupOf(b *beginner, computer domain.NodeID) []byte {
 	b.t.Helper()
-	folder := b.t.TempDir()
+	dir := b.t.TempDir()
 	for range 2 {
-		if of, err := b.KeepBackup(b.t.Context(), folder, computer); err != nil || of.Unix() != int64(b.space().Last().Last) { //nolint:gosec // a time
+		if of, err := b.KeepBackup(b.t.Context(), dir, computer); err != nil || of.Unix() != int64(b.space().Last().Last) { //nolint:gosec // a time
 			b.t.Fatalf("a backup of %v, %v", of, err)
 		}
 	}
-	files, err := os.ReadDir(folder)
+	files, err := os.ReadDir(dir)
 	if err != nil || len(files) != 1 {
 		b.t.Fatalf("one map has the backups %v, %v", files, err)
 	}
-	backup, err := os.ReadFile(filepath.Join(folder, files[0].Name()))
+	backup, err := os.ReadFile(filepath.Join(dir, files[0].Name()))
 	b.ok(err)
 	return backup
 }
@@ -76,6 +83,13 @@ func TestASpaceIsRestoredOnAnotherComputer(t *testing.T) {
 	}
 	if m := b.until(idle); m.SSH != "root@rented" || m.Card != "" {
 		t.Errorf("the machine at %q says %q", m.SSH, m.Card)
+	}
+	if hosts, err := os.ReadFile(filepath.Join(b.dir, folder.KnownHosts)); string(hosts) != "rented" {
+		t.Errorf("the accepted host keys are %q, %v", hosts, err)
+	}
+	b.ok(b.setups.SetUp(t.Context(), server)) // repairs it, and has no map to bring yet
+	if m := b.until(func(v setup.MachineView) bool { return v.Stage != setup.SettingUp }); m.Card != "" {
+		t.Errorf("repaired before the first map, the machine says %q: %+v", m.Card, m)
 	}
 	b.ok(b.edits.Act(t.Context(), (*domain.Space).Undo))
 	if b.space().Draft.Node(lost) == nil {
@@ -123,7 +137,6 @@ func TestARestoreThatFailsLeavesTheFolderEmpty(t *testing.T) {
 	old, backup := backedUp(t)
 	b := newNobody(t)
 	other := newBeginner(t)
-	theirs := filepath.Join(b.dir, "known_hosts")
 	left := func() (names []string) {
 		files, err := os.ReadDir(b.dir)
 		b.ok(err)
@@ -153,14 +166,22 @@ func TestARestoreThatFailsLeavesTheFolderEmpty(t *testing.T) {
 		}
 	}
 
-	b.ok(os.Mkdir(theirs, 0o700))
-	if err := b.begins.Restore(t.Context(), backup, string(old.key.Text)); err == nil {
-		t.Error("restored into a folder with something in it")
+	// one that names a file of the folder that is there
+	key, err := devmap.ParseRecoveryKey(string(old.key.Text))
+	b.ok(err)
+	made, err := devmap.OpenBackup(backup, key)
+	b.ok(err)
+	made.Secrets.Published.Spec += "\nlists: [{name: x, file: tpol-admin.db}]\n"
+	made.Secrets.Published.Lists = make([]netmap.BlobRef, 1)
+	made.Files["tpol-admin.db"] = []byte("theirs")
+	sealed, err := made.Seal(key.Public().(ed25519.PublicKey))
+	b.ok(err)
+	if err := b.begins.Restore(t.Context(), sealed, string(old.key.Text)); err == nil || !strings.Contains(reason(err), "is there already") {
+		t.Errorf("restored over the database: %v", reason(err))
 	}
-	if files := left(); !slices.Equal(files, []string{"known_hosts"}) {
-		t.Errorf("there is %v", files)
+	if _, err := os.Stat(filepath.Join(b.dir, "tpol-admin.db")); err != nil || len(left()) > 0 {
+		t.Errorf("there is %v, %v", left(), err)
 	}
-	b.ok(os.Remove(theirs))
 	b.ok(b.begins.Restore(t.Context(), backup, string(old.key.Text)))
 	if err := b.begins.Restore(t.Context(), backup, string(old.key.Text)); err == nil || !strings.Contains(reason(err), "a space already") {
 		t.Errorf("restored twice: %v", reason(err))
