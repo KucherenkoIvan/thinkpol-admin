@@ -284,7 +284,7 @@ describe('the page', { concurrency: 3 }, () => {
     await page.keyboard.press('Escape')
     await o.card('laptop').getByText("doesn't allow ingress").waitFor()
     await o.open('laptop')
-    await o.window('laptop').getByText('tpol config allow ingress').waitFor()
+    await o.window('laptop').getByText('tpol config allow +ingress').waitFor()
     await page.keyboard.press('Escape')
     await o.pull('tablet', 'laptop')
     await page.getByRole('alert').getByText("doesn't allow ingress").waitFor()

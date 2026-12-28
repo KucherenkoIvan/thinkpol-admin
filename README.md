@@ -25,7 +25,7 @@ An empty folder gets a new space; a space made with the commands below opens as 
 4. **Node** sets up a machine of yours, and a line links this computer to it.
 5. **Publish** brings the first map to the machines over SSH, and to this computer last. Cut off half way, it says "Not sent", and Send goes on.
 
-Step 4 may be left out: **a space needs no server.** Others then join at this computer. Give it LAN and Ingress in its window, turn on the public STUN servers and Nostr relays under Defaults, and publish; a new device's window has the same switches. thinkpol on this computer allows no ingress by itself, and the window shows the command that does. Then pull a line from a new device to this computer. The space's devices ask those public servers for the way to each other, and the servers see their addresses.
+Step 4 may be left out: **a space needs no server.** Others then join at this computer. Give it LAN and Ingress in its window, turn on the public STUN servers and Nostr relays under Defaults, and publish; a new device's window has the same switches. thinkpol on this computer allows no ingress by itself, and the window shows the command that does; it takes nothing from other spaces of this computer. Then pull a line from a new device to this computer. The space's devices ask those public servers for the way to each other, and the servers see their addresses.
 
 The app may be closed in any step, and opens where it was. A folder that has only a part of a space is refused, and nothing in it is changed.
 

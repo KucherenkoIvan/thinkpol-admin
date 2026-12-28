@@ -323,13 +323,14 @@ func (m *Machines) show(live ports.Live) {
 	}
 }
 
-// allow is for config.json, which thinkpol reads when it starts.
+// allow is for config.json, which thinkpol reads when it starts. The plus keeps what this
+// computer's other spaces need.
 func allow(goos string, switches []domain.Switch) string {
 	names := make([]string, len(switches))
 	for i, name := range switches {
 		names[i] = string(name)
 	}
-	command := "tpol config allow " + strings.Join(names, ",")
+	command := "tpol config allow +" + strings.Join(names, ",")
 	switch goos {
 	case "windows": // in a PowerShell that runs as administrator
 		return command + "; Restart-Service thinkpol"

@@ -349,7 +349,7 @@ func TestASpaceWithoutAServer(t *testing.T) {
 	pull("publish", device) // nobody has the ingress yet
 	b.publish()
 	b.healthy(func(h domain.Health) bool { return inSpace(h) && h.Refuses.Ingress })
-	if h, _ := b.Health(t.Context()); !strings.Contains(h.Allow, "tpol config allow ingress") || strings.Contains(h.Allow, "relay") {
+	if h, _ := b.Health(t.Context()); !strings.Contains(h.Allow, "tpol config allow +ingress") || strings.Contains(h.Allow, "relay") {
 		t.Errorf("to run here: %q", h.Allow)
 	}
 	pull("doesn't allow ingress", device)
