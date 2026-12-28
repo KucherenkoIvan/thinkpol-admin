@@ -41,6 +41,9 @@ space:                        # optional
 # transport only a node with links over it.
 #   split_tunnel: space, off or domestic-direct
 #   dns.upstream: IPs, or IP:port; a node takes them the next time it connects
+#   apps: names of Android apps, the only ones of a phone that use the tunnel. Without
+#     it every app does; a computer has no use for it. One node can't take it back to
+#     every app, only its member can.
 #   link_redial_interval_ms: 0 to 3600000
 #   suspend_idle_links: true closes a device's links while nobody has anything to say
 #   wakeup_limit_seconds: 0 to 30
@@ -161,6 +164,7 @@ nodes:
       kill_switch: true
       split_tunnel: domestic-direct
       dns: {upstream: [192.0.2.53]}
+      apps: [org.example.browser, org.example.mail]
 
   - name: device-b
     lists: [ru]
