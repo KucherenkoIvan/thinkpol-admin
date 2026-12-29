@@ -908,7 +908,7 @@ func TestOnlyWhatThisMachineKnowsIsShown(t *testing.T) {
 			t.Errorf("%s has map %d, want %d", id, got, want)
 		}
 	}
-	for state, want := range map[LinkState]int{LinkUp: 3, LinkSuspended: 2, LinkDown: 2} { // nas tells nobody its map
+	for state, want := range map[LinkState]int{LinkUp: 3, LinkSuspended: 3, LinkDown: 2} { // nas tells nobody its map
 		h.Telemetry = map[NodeID]Telemetry{"laptop": {Latest: &Record{Links: map[NodeID]LinkRecord{"nas": {State: state}}}}}
 		if got := edit.NewView(canvas(s), h, now); got.Online != want || got.Known != 3 {
 			t.Errorf("nas is %s: %d online, want %d, of %d known", state, got.Online, want, got.Known)

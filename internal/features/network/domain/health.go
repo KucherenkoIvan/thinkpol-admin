@@ -53,9 +53,9 @@ func (h Health) CheckNext(last Map, now time.Time) error {
 	return Refuse("this computer isn't in this space")
 }
 
-// Online: this computer is connected to the node, or knows its map and of no link that is down.
+// Online: this computer has a link to the node, maybe at rest, or knows its map and of no link that is down.
 func (h Health) Online(id NodeID) bool {
-	if mine, _ := h.Telemetry[h.Self].of(id); mine.State == LinkUp {
+	if mine, _ := h.Telemetry[h.Self].of(id); mine.there() {
 		return true
 	}
 	_, known := h.Builds[id]
