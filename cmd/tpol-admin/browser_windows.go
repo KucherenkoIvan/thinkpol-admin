@@ -31,5 +31,8 @@ func showFile(path string) error {
 
 func thinkpolProgram() (string, error) {
 	programs, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, windows.KF_FLAG_DEFAULT)
-	return filepath.Join(programs, "thinkpol", "thinkpol.exe"), err
+	if err != nil {
+		return "", err
+	}
+	return exec.LookPath(filepath.Join(programs, "thinkpol", "thinkpol.exe"))
 }
