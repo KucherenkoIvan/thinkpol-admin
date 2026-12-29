@@ -102,9 +102,10 @@ func (s Saved) reaches(computer NodeID, left []NodeID) bool {
 // CheckPublish refuses a map that the admin wouldn't want. Anyway is their answer
 // to who would be cut off.
 func (s *Space) CheckPublish(h Health, now time.Time, anyway bool) error {
+	if err := h.Check(); err != nil {
+		return err
+	}
 	switch {
-	case h.Problem != "":
-		return Refuse(h.Problem)
 	case h.Joins && s.state.Draft.Node(h.Self) == nil:
 		return Refuse("add this computer first")
 	case h.Self == "":

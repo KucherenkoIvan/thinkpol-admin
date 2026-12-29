@@ -397,7 +397,8 @@ func TestNoInviteBeforeTheMapIsHere(t *testing.T) {
 		want   string
 	}{
 		{Health{Self: "home", Builds: map[NodeID]uint64{"home": 1}}, "a map is on its way"},
-		{Health{}, "a map is on its way"}, // thinkpol has just started
+		{Health{}, "home isn't connected"}, // thinkpol has just started
+		{Health{Self: "laptop", Builds: map[NodeID]uint64{"laptop": 2}}, "home isn't connected"},
 		{Health{Self: "home", Builds: map[NodeID]uint64{"home": 2}, Refuses: Switches{Ingress: true}}, "thinkpol on this computer doesn't allow ingress yet"},
 		{Health{Self: "home", Builds: map[NodeID]uint64{"home": 2}}, ""},
 	} {
@@ -567,7 +568,7 @@ func TestWhatWasTakenOutComesBackWhole(t *testing.T) {
 func TestADeviceJoins(t *testing.T) {
 	s := small()
 	id := add(t, s)
-	h := Health{Codes: map[string]string{}}
+	h := Health{Requests: map[string]JoinRequest{}}
 	says := func(want string) {
 		t.Helper()
 		if got := node(t, s, h, id).Network; got != want {
@@ -595,11 +596,25 @@ func TestADeviceJoins(t *testing.T) {
 	if err := s.Pull(Physical, id, "relay-home"); reason(err) != "one link until it joins" {
 		t.Error(err)
 	}
-	h.Codes["abc"] = "123 456"
-	if n := node(t, s, h, id); n.JoinCode != "123 456" || n.Invite != "opened" {
+	h.Requests["abc"] = JoinRequest{Code: "123 456", Tunnel: true}
+	if n := node(t, s, h, id); n.JoinCode != "123 456" || n.Invite != "opened" || n.AsksLAN || !n.AsksTunnel || !n.WayOut {
 		t.Fatalf("%+v", n)
 	}
+	n := s.Snapshot().Draft
+	ways := func(want ...NodeID) {
+		t.Helper()
+		if got := n.WaysOut(id); !slices.Equal(got, want) {
+			t.Errorf("ways out: %q, want %q", got, want)
+		}
+	}
+	ways("relay-home", "relay")
+	n.Default = "relay-home"
+	ways("relay-home")
 	do(t, s, Do(SetExit(id, "relay")))
+	n = s.Snapshot().Draft
+	ways("relay")
+	n.Default = "relay-home"
+	ways("relay")
 	for _, back := range []Action{(*Space).TakeAllBack, func(s *Space) error { return s.Restore(1) }} {
 		do(t, s, back)
 		if n := node(t, s, h, id); !n.Waiting || n.ExitNode != "relay" || n.Invite != "opened" {

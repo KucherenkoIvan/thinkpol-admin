@@ -1,7 +1,7 @@
 import type { NodeView } from './api.gen'
 
 // Where things go on the canvas. A card's size is here and in main.css.
-export const CARD = { width: 212, height: 54, askingHeight: 92 }
+export const CARD = { width: 212, height: 54, askingHeight: 100 }
 
 export type Point = { x: number; y: number }
 export type Places = Map<string, Point & { height: number }>

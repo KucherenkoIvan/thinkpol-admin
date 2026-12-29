@@ -64,10 +64,7 @@ func (f *Folder) taken(ctx context.Context) {
 
 func (f *Folder) Approve(ctx context.Context, device domain.Node, exit, code string) error {
 	f.taken(ctx)
-	a := links.Answer{Name: device.Name, Exit: exit}
-	if r, _ := f.read(); exit != "" || r.draft.Presets.Chain == "" && r.draft.DefaultChain() == "" {
-		a.Tunnel = new(exit != "") // without a way out of the space it would lead nowhere
-	}
+	a := links.Answer{Name: device.Name, LAN: &device.LAN, Tunnel: &device.Tunnel, Exit: exit}
 	approval, err := f.links.Approve(ctx, time.Now(), device.Invite.Name, code, a)
 	if approval.Version != 0 { // the map is there, it only wasn't sent
 		return f.unsent(err)
@@ -92,9 +89,13 @@ func (f *Folder) unsent(err error) error {
 	return f.outcome(err)
 }
 
-// Codes are the join codes of the machines that ask to join.
-func (f *Folder) Codes(sealed map[string][]byte) (map[string]string, error) {
-	return f.links.Codes(sealed, time.Now())
+func (f *Folder) Requests(sealed map[string][]byte) (map[string]domain.JoinRequest, error) {
+	asking, err := f.links.Requests(sealed, time.Now())
+	requests := map[string]domain.JoinRequest{}
+	for place, r := range asking {
+		requests[place] = domain.JoinRequest{Code: r.Code, LAN: r.LAN, Tunnel: r.Tunnel}
+	}
+	return requests, err
 }
 
 func (f *Folder) Records(node domain.NodeID, sealed [][]byte) (records []domain.Record, unreadable bool, err error) {

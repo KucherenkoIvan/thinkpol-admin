@@ -2,16 +2,12 @@ package folder
 
 import (
 	"encoding/hex"
-	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 
-	"github.com/KucherenkoIvan/thinkpol-vpn/keyfile"
 	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
 
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/devmap"
-	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/application/ports"
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
 )
 
@@ -60,11 +56,12 @@ func (f *Folder) AddPublic(name string, public []byte) error {
 	if err != nil {
 		return f.outcome(err)
 	}
-	switch there, err := devmap.ReadNodePublic(f.publicFile(name)); {
-	case err == nil && there == pub:
-		return nil
-	case !errors.Is(err, fs.ErrNotExist):
-		return &ports.KeyTakenError{File: "keys/" + keyfile.NodePublicFile(name)}
+	r, err := f.read()
+	if err != nil {
+		return f.outcome(err)
 	}
-	return f.outcome(devmap.WriteNodePublic(f.links.KeysDir, name, pub))
+	if there, err := f.nameFree(r, name, pub); there || err != nil {
+		return err
+	}
+	return f.outcome(devmap.ReplaceNodePublic(f.links.KeysDir, name, pub))
 }

@@ -76,7 +76,9 @@ func (m Map) CheckInvite(server NodeID, h Health) error {
 	if m.Network.LetsIn(live) != nil {
 		return publishFirst(live.Name)
 	}
-	if !live.ClosedOff && h.Builds[server] < m.Last {
+	if build, known := h.Builds[server]; !live.ClosedOff && !known {
+		return Refuse(live.Name + " isn't connected")
+	} else if !live.ClosedOff && build < m.Last {
 		return Refuse("a map is on its way")
 	}
 	if server == h.Self && h.Refuses.Ingress {

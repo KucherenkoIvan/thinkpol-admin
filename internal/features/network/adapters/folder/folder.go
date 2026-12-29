@@ -65,6 +65,7 @@ type reading struct {
 	lacks domain.Part // of a new space, and nothing but its name is read then
 	name  string
 
+	all    []devmap.PastMap
 	maps   []domain.Map // the live one first
 	past   []source     // theirs
 	known  map[domain.NodeID]devmap.NodePublic
@@ -179,7 +180,7 @@ func (f *Folder) read() (reading, error) {
 }
 
 func (f *Folder) readMaps(r *reading) error {
-	r.places, r.known, r.maps, r.past, r.live = nil, map[domain.NodeID]devmap.NodePublic{}, nil, nil, ports.Live{}
+	r.places, r.all, r.known, r.maps, r.past, r.live = nil, nil, map[domain.NodeID]devmap.NodePublic{}, nil, nil, ports.Live{}
 	if devmap.NeverBuilt(f.links.KeysDir, f.links.Map) {
 		_, err := devmap.LoadKeys(f.links.KeysDir, &devmap.Spec{})
 		return err
@@ -192,6 +193,7 @@ func (f *Folder) readMaps(r *reading) error {
 	if err != nil {
 		return err
 	}
+	r.all = all
 	for _, p := range published.Places() {
 		r.places = append(r.places, domain.Place{
 			Node: domain.NodeID(p.Node), Approved: p.Decision == devmap.Approved, Declined: p.Decision == devmap.Declined, Until: p.Until,
@@ -487,10 +489,10 @@ func (f *Folder) publicFiles(r reading, want domain.Network) (map[string]devmap.
 				return nil, &ports.KeyTakenError{File: "keys/" + keyfile.NodePublicFile(n.Name)}
 			}
 		} else {
-			if there, err := devmap.ReadNodePublic(f.publicFile(n.Name)); err == nil && there == pub {
+			if there, err := f.nameFree(r, n.Name, pub); err != nil {
+				return nil, err
+			} else if there {
 				continue
-			} else if !errors.Is(err, fs.ErrNotExist) {
-				return nil, &ports.KeyTakenError{File: "keys/" + keyfile.NodePublicFile(n.Name)}
 			}
 		}
 		missing[n.Name] = pub
@@ -498,16 +500,29 @@ func (f *Folder) publicFiles(r reading, want domain.Network) (map[string]devmap.
 	return missing, nil
 }
 
+// nameFree says whether the keys are there already under the name. Those of a node that is
+// out of the space and the draft may be replaced: the maps before have them.
+func (f *Folder) nameFree(r reading, name string, pub devmap.NodePublic) (there bool, err error) {
+	has, err := devmap.ReadNodePublic(f.publicFile(name))
+	id := domain.NodeID(has.ID.String())
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	case err == nil && has == pub:
+		return true, nil
+	case err == nil && r.shown.Node(id) == nil && devmap.Left(r.all, has):
+		return false, nil
+	case err == nil && r.shown.Node(id) == nil && len(r.maps) > 0 && r.maps[0].Network.Node(id) != nil:
+		return false, &ports.RefusedError{Reason: name + " is in the space until you publish"}
+	}
+	return false, &ports.KeyTakenError{File: "keys/" + keyfile.NodePublicFile(name)}
+}
+
 // write leaves private keys alone: they are named after what the machine was
 // called when it made them.
 func (f *Folder) write(r reading, text string, want domain.Network, missing map[string]devmap.NodePublic) error {
 	for name, pub := range missing {
-		if _, ours := r.keys[name]; ours { // whose node has another name now
-			if err := os.Remove(f.publicFile(name)); err != nil {
-				return err
-			}
-		}
-		if err := devmap.WriteNodePublic(f.links.KeysDir, name, pub); err != nil {
+		if err := devmap.ReplaceNodePublic(f.links.KeysDir, name, pub); err != nil {
 			return err
 		}
 	}

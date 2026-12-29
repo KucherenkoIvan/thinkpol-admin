@@ -12,6 +12,12 @@ type Place struct {
 	Until              time.Time
 }
 
+// JoinRequest is what a machine that opened an invite would like. Both screens show its code.
+type JoinRequest struct {
+	Code        string
+	LAN, Tunnel bool
+}
+
 // waiting is a device of the draft that hasn't joined.
 func (s *Space) waiting(id NodeID) (*Node, error) {
 	if n := s.state.Draft.Node(id); n != nil && n.Invite != nil {

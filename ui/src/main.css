@@ -493,7 +493,8 @@ main {
 }
 
 .card.asks {
-  height: 92px;
+  grid-template-rows: 44px 1fr;
+  height: 100px;
 }
 
 .dragging .card {
@@ -502,15 +503,26 @@ main {
 }
 
 .card .answer {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   grid-column: 1 / -1;
   align-self: start;
-  gap: 6px;
+  gap: 3px 6px;
   padding: 0 9px;
 }
 
-.card .answer button {
-  flex: 1;
+.card .answer span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.card .answer .main {
+  grid-column: 1; /* below the switches, also where there is one */
+}
+
+.card .answer .button {
+  height: 26px;
 }
 
 .chip,
@@ -988,18 +1000,8 @@ select.field:hover {
   field-sizing: content;
   width: auto;
   height: 24px;
-  margin-left: -6px;
+  margin-left: -4px;
   padding: 0 6px;
-  background: none;
-  box-shadow: none;
-}
-
-.window > header .title:hover {
-  background: var(--group);
-}
-
-.window > header .title:focus {
-  background: var(--paper);
 }
 
 .tabs {

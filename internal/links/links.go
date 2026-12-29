@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -145,24 +146,30 @@ func (s Space) List(ctx context.Context, now time.Time) ([]Link, error) {
 	return out, nil
 }
 
-// Codes are those of the machines that ask to join, by their places: sealed is what
+// Asking is a join request with its join code.
+type Asking struct {
+	join.Request
+	Code string
+}
+
+// Requests are those of the machines that ask to join, by their places: sealed is what
 // they left at the servers.
-func (s Space) Codes(sealed map[string][]byte, now time.Time) (map[string]string, error) {
+func (s Space) Requests(sealed map[string][]byte, now time.Time) (map[string]Asking, error) {
 	p, err := devmap.ReadPublished(s.KeysDir, now)
 	if err != nil {
 		return nil, err
 	}
-	codes := map[string]string{}
+	asking := map[string]Asking{}
 	for _, pl := range p.Places() {
 		request, asks := sealed[pl.Node]
 		if !asks || pl.Decision != devmap.Undecided {
 			continue
 		}
 		if r, err := join.OpenRequest(p.AppKey(), request); err == nil {
-			codes[pl.Node] = codeOf(p, pl, r)
+			asking[pl.Node] = Asking{r, codeOf(p, pl, r)}
 		}
 	}
-	return codes, nil
+	return asking, nil
 }
 
 // seen are the nodes this one is connected to. One whose lan is off is
@@ -273,7 +280,7 @@ func (s Space) Approve(ctx context.Context, now time.Time, name, code string, a 
 	if err != nil {
 		return Approval{}, err
 	}
-	if err := devmap.WriteNodePublic(s.KeysDir, d.Name, pub); err != nil {
+	if err := devmap.ReplaceNodePublic(s.KeysDir, d.Name, pub); err != nil {
 		return Approval{}, err
 	}
 	if err = devmap.ReplaceFile(s.Spec, []byte(draft.Source)); err == nil {
@@ -335,15 +342,18 @@ func (s Space) nameFree(p *devmap.Published, name string, now time.Time, own *de
 	if pl, err := p.Place(name); err == nil && pl != own && pl.Decision == devmap.Undecided && now.Before(pl.Until) {
 		return devmap.Refuse("%s has an open join link already: decline it first", name)
 	}
-	if file := filepath.Join(s.KeysDir, keyfile.NodePublicFile(name)); fileExists(file) {
-		return devmap.Refuse("%s is there, of a machine that isn't in the space: delete it if that machine is gone, or take another name", file)
+	file := filepath.Join(s.KeysDir, keyfile.NodePublicFile(name))
+	if _, err := os.Lstat(file); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	maps, err := p.History(s.KeysDir)
+	if err != nil {
+		return err
+	}
+	if pub, err := devmap.ReadNodePublic(file); err != nil || !devmap.Left(maps, pub) {
+		return devmap.Refuse("%s is there, of a machine that was never in the space: delete it if that machine is gone, or take another name", file)
 	}
 	return nil
-}
-
-func fileExists(path string) bool {
-	_, err := os.Lstat(path)
-	return err == nil
 }
 
 // open refuses a folder whose last map isn't the one this computer has: the next

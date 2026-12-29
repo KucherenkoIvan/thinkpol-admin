@@ -20,7 +20,7 @@ import type { LinkView, NodeView, Pull, View } from './api.gen'
 import { type Desk, cx, isPair, keep, type Layer, useHands } from './desk'
 import { CARD, bounds, fit, heightOf, line, linkEnds, middle, type Places, type Point } from './drawing'
 import { Overlay } from './Overlay'
-import { Field, Icon } from './parts'
+import { Field, Icon, Switch } from './parts'
 
 type CardData = {
   node: NodeView
@@ -38,7 +38,7 @@ type Pulling = { from: string; layer: Layer; answers: Pull[] }
 
 const Card = memo(function Card({ data }: NodeProps<CardNode>) {
   const { node, says, look, chip, chipLook, version, renaming } = data
-  const { act, change, publish } = useHands()
+  const { change } = useHands()
   const asks = node.invite === 'opened'
   return (
     <div className={cx('card', look, asks && 'asks')}>
@@ -71,20 +71,40 @@ const Card = memo(function Card({ data }: NodeProps<CardNode>) {
         <Handle type="source" position={Position.Right} className="plug" isConnectableEnd={false} title={`Pull a line from ${node.name}`} />
       )}
       {asks && (
-        <span className="answer nodrag nopan" onClick={(event) => event.stopPropagation()}>
-          <button className="button main" onClick={() => publish({ do: 'approve', on: node.id, to: node.joinCode })}>
-            Approve
-          </button>
-          <button className="button" onClick={() => act({ do: 'decline', on: node.id })}>
-            Decline
-          </button>
-        </span>
+        <Answer key={node.joinCode} node={node} />
       )}
       {chip && <span className={cx('chip', chipLook)}>{chip}</span>}
       {version && <span className={cx('version', version.startsWith('✓') && 'ok')}>{version}</span>}
     </div>
   )
 })
+
+function Answer({ node }: { node: NodeView }) {
+  const { act, publish } = useHands()
+  const [lan, setLan] = useState(node.asksLan)
+  const [chosen, setTunnel] = useState<boolean>()
+  const tunnel = chosen ?? (node.asksTunnel || node.exitNode !== '')
+  return (
+    <span className="answer nodrag nopan" onClick={(event) => event.stopPropagation()}>
+      <span>
+        LAN
+        <Switch label="LAN" on={lan} press={() => setLan(!lan)} />
+      </span>
+      {node.wayOut && (
+        <span>
+          Tunnel
+          <Switch label="Tunnel" on={tunnel} press={() => setTunnel(!tunnel)} />
+        </span>
+      )}
+      <button className="button main" onClick={() => publish({ do: 'approve', on: node.id, to: node.joinCode, lan, tunnel: node.wayOut && tunnel })}>
+        Approve
+      </button>
+      <button className="button" onClick={() => act({ do: 'decline', on: node.id })}>
+        Decline
+      </button>
+    </span>
+  )
+}
 
 const Wire = memo(function Wire({ data }: EdgeProps<WireEdge>) {
   const { link, path, look } = data!

@@ -6,6 +6,7 @@
 package domain
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/netip"
 	"slices"
@@ -221,6 +222,32 @@ func (n Network) ExitNodeFor(device NodeID) NodeID {
 		return d.ExitNode
 	}
 	return ""
+}
+
+// WaysOut are the nodes that the tunnel of a device that joins may lead to: its own exit
+// node, or the default one, or any.
+func (n Network) WaysOut(device NodeID) []NodeID {
+	if exit := cmp.Or(n.ExitNodeFor(device), n.Default); exit != "" {
+		return []NodeID{exit}
+	}
+	var all []NodeID
+	for _, o := range n.Nodes {
+		if o.Egress {
+			all = append(all, o.ID)
+		}
+	}
+	return all
+}
+
+// TunnelExit is the one of them it leads to, none in a space without any.
+func (n Network) TunnelExit(device NodeID) (NodeID, error) {
+	switch ways := n.WaysOut(device); len(ways) {
+	case 0:
+		return "", nil
+	case 1:
+		return ways[0], nil
+	}
+	return "", Refuse("set its Internet through first")
 }
 
 // SitesThrough no server are the direct ones.

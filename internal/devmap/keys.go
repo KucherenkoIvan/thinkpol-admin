@@ -165,6 +165,14 @@ func WriteNodePublic(dir, name string, pub NodePublic) error {
 	})
 }
 
+// ReplaceNodePublic is for a name whose file, if there is one, isn't needed any more.
+func ReplaceNodePublic(dir, name string, pub NodePublic) error {
+	if err := os.Remove(filepath.Join(dir, keyfile.NodePublicFile(name))); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return WriteNodePublic(dir, name, pub)
+}
+
 // staged is a file written and synced beside the one that commit replaces with
 // it, so a reader never sees half of it. Only the owner can read it.
 type staged struct{ tmp, path string }

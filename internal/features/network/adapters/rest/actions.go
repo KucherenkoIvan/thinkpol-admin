@@ -18,7 +18,7 @@ type ActionRequest struct {
 	To    string        `json:"to"`
 	Layer string        `json:"layer"`
 	Place *PlaceRequest `json:"place"`
-	// LAN and Tunnel are what this computer is to do.
+	// LAN and Tunnel are what this computer, or a device that is approved, is to do.
 	LAN    bool `json:"lan"`
 	Tunnel bool `json:"tunnel"`
 	// Option is the key of a default. On is a node, or empty for the space.
@@ -84,7 +84,7 @@ func (h *Handlers) do(ctx context.Context, r ActionRequest) (added domain.NodeID
 	case "new-invite":
 		return "", h.act.NewInvite(ctx, node)
 	case "approve":
-		return "", h.act.Approve(ctx, node, r.To)
+		return "", h.act.Approve(ctx, node, r.To, domain.Switches{LAN: r.LAN, Tunnel: r.Tunnel})
 	case "decline":
 		return "", h.act.Decline(ctx, node)
 	}

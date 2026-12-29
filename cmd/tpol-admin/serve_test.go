@@ -587,8 +587,8 @@ func TestAMapThatIsNotOut(t *testing.T) {
 	}
 
 	h.Off()
-	until(t, next, func(v edit.View) bool { return v.Problem == "thinkpol is off on this computer" && v.Online == 0 })
-	if _, body := b.act(`{"do":"publish"}`); !strings.Contains(body, "thinkpol is off") || h.Handed != 2 {
+	until(t, next, func(v edit.View) bool { return v.Problem == "this computer isn't connected" && v.Online == 0 })
+	if _, body := b.act(`{"do":"publish"}`); !strings.Contains(body, "this computer isn't connected") || h.Handed != 2 {
 		t.Error(body)
 	}
 	h.Up()
@@ -688,15 +688,15 @@ func TestADeviceJoinsOnTheCanvas(t *testing.T) {
 		t.Fatal(err)
 	}
 	until(t, next, func(v edit.View) bool { return device(v, "n1").JoinCode == code })
-	if code, body := b.act(`{"do":"approve","on":"n1","to":"000 000"}`); code != http.StatusBadRequest || !strings.Contains(body, "shows another join code") {
+	if code, body := b.act(`{"do":"approve","on":"n1","to":"000 000","lan":true,"tunnel":true}`); code != http.StatusBadRequest || !strings.Contains(body, "shows another join code") {
 		t.Error(body)
 	}
 	b.ok(h.say(`{"do":"rename","on":"<relay-home>","to":"home"}`))
-	if _, body := b.act(`{"do":"approve","on":"n1","to":"` + code + `"}`); !strings.Contains(body, "publish home first") {
+	if _, body := b.act(`{"do":"approve","on":"n1","to":"` + code + `","lan":true,"tunnel":true}`); !strings.Contains(body, "publish home first") {
 		t.Error(body)
 	}
 	b.ok(`{"do":"undo"}`)
-	b.ok(`{"do":"approve","on":"n1","to":"` + code + `"}`)
+	b.ok(`{"do":"approve","on":"n1","to":"` + code + `","lan":true,"tunnel":true}`)
 	v := until(t, next, func(v edit.View) bool { return v.NodeCount == 6 })
 	if len(v.Changes) != 1 || len(v.Nodes) != 6 || device(v, "n1").ID != "" {
 		t.Errorf("%+v", v)
