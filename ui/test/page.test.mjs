@@ -434,6 +434,40 @@ describe('the page', { concurrency: 3 }, () => {
     await o.changes(0)
   })
 
+  scenario('what the admin opens while a map goes out stays open', async (o) => {
+    const { page } = o
+    const rename = async (name, to) => {
+      await o.open(name)
+      await o.window(name).getByLabel('Name').fill(to)
+      await page.keyboard.press('Enter')
+    }
+    let answer
+    const opened = new Promise((resolve) => (answer = resolve))
+    await page.route('**/api/actions*', async (route) => {
+      if (route.request().postDataJSON().do !== 'publish') return route.continue()
+      const response = await route.fetch()
+      await opened
+      await route.fulfill({ response })
+    })
+    o.say('down relay') // the map goes out for as long as it doesn't answer
+    await page.locator('.alarm').waitFor()
+    await rename('desktop', 'desk')
+    await o.list()
+    await o.publish()
+    await o.map(2)
+    await o.open('nas')
+    const answered = page.waitForResponse((response) => response.request().postData()?.includes('"publish"'))
+    answer()
+    await (await answered).finished()
+    await rename('nas', 'store')
+    await o.button('Publishing').click()
+    await o.panel.getByText('no answer').waitFor()
+    o.say('up')
+    await o.panel.getByText('nas name store').waitFor()
+    await o.panel.getByRole('button', { name: 'Take all back' }).click()
+    await o.changes(0)
+  })
+
   scenario('a link: what is tried first, and the last one a node has', async (o) => {
     const { page } = o
     await page.getByLabel('laptop – relay-home').focus()

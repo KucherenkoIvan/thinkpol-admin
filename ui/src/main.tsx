@@ -48,22 +48,22 @@ function App() {
           if (kind === 'sites') return { windows: [...now.windows.filter((w) => w !== there), window] }
           return { windows: [window], selected: on, panel: '', renaming: '' }
         }),
-      publish: async (action) => {
-        if ((await act(action)) === false) return
-        change(() => ({ selected: '', windows: [], panel: action.do === 'publish' ? 'publish' : '' }))
+      publish: (action) => {
+        change(() => ({ selected: '', windows: [], panel: action.do === 'publish' ? 'publish' : '' })) // not once it is done: the admin may have opened more by then
+        void act(action)
       },
     }
   }, [])
   const { act, change } = hands
 
-  // The panel stays until the map is out, and turns into who doesn't have it.
+  // The panel stays until the map is out, and turns into what was changed since, or who doesn't have it.
   const wasPublishing = useRef(false)
   useEffect(() => {
     if (!view) return
     const publishing = isPublishing(view)
     const done = wasPublishing.current && !publishing && !view.unsent
     wasPublishing.current = publishing
-    if (publishing || (!done && toPublish(view))) return
+    if (publishing || toPublish(view)) return
     change(({ panel }) => (panel === 'publish' ? { panel: done && view.upToDate < view.known ? 'maps' : '' } : {}))
   }, [view, change])
 
