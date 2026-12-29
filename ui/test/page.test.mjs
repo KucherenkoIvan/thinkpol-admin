@@ -593,6 +593,29 @@ describe('the page', { concurrency: 3 }, () => {
     await page.getByText('3 online', { exact: true }).waitFor()
   })
 
+  scenario('a link at rest and one never used are no trouble', async (o) => {
+    const { page } = o
+    for (const server of ['relay-home', 'relay']) {
+      await page.getByLabel(`laptop – ${server}`, { exact: true }).focus()
+      await page.keyboard.press('Enter')
+      await o.window(`laptop – ${server}`).getByLabel('While idle').selectOption('suspends when idle')
+      await page.keyboard.press('Escape')
+    }
+    await o.list()
+    await o.publish()
+    await o.map(2)
+    await page.keyboard.press('Escape')
+    await o.open('laptop')
+    const window = o.window('laptop')
+    await window.getByRole('tab', { name: 'Health' }).click()
+    await window.getByRole('button', { name: /suspended/ }).waitFor()
+    await window.getByRole('button', { name: /^relay.* up/ }).click() // never used here, so by the server's word
+    const link = o.window(/^laptop – relay/)
+    await link.getByText('1 h ago').waitFor()
+    await page.getByText('3 online', { exact: true }).waitFor()
+    assert.equal(await page.locator('.window .trouble, .broken, .alarm').count(), 0)
+  })
+
   scenario('wrong is told by the servers: a cut link between two, and a problem', async (o) => {
     const { page } = o
     const broken = page.locator('.wire.broken')
