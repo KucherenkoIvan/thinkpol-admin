@@ -628,7 +628,7 @@ func TestLinksAreRefused(t *testing.T) {
 	s.change(func() { s.version, s.handed = s.version+1, s.handed+1 })
 	s.refused("newer map", "link", "new", "eva", "-via", "server-1")
 	s.trust.SpaceID = netmap.SpaceID{1}
-	s.refused("another space than this folder's, home", "link", "new", "eva", "-via", "server-1")
+	s.refused("isn't in this folder's space, home", "link", "new", "eva", "-via", "server-1")
 	s.socket += "-gone"
 	s.refused("isn't installed on this computer, or is off", "link", "new", "eva", "-via", "server-1")
 }

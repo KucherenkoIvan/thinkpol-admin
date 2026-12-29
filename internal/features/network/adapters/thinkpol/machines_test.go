@@ -2,7 +2,10 @@ package thinkpol
 
 import (
 	"context"
+	"io"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
@@ -193,5 +196,101 @@ func TestOnlyALinkThatIsDownIsWrong(t *testing.T) {
 		if told := m.own(domain.Telemetry{}, links).Latest.Links[relay].State; told != want.told {
 			t.Errorf("%v: told as %q, want %q", state, told, want.told)
 		}
+	}
+}
+
+// changing is a thinkpol that takes a first map, and is away while it goes over to its space.
+type changing struct {
+	installed
+	file  string
+	space string
+	away  bool
+	takes func() error
+}
+
+func (c *changing) MapFile() string        { return c.file }
+func (c *changing) Trust() ([]byte, error) { return nil, nil }
+
+func (c *changing) set(space string, away bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.space, c.away = space, away
+}
+
+func (c *changing) WatchStatus(ctx context.Context, req *localapiv1.WatchStatusRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[localapiv1.WatchStatusResponse], error) {
+	wait := time.Duration(0)
+	return stream[localapiv1.WatchStatusResponse]{next: func() (*localapiv1.WatchStatusResponse, error) {
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		wait = req.GetInterval().AsDuration()
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.away {
+			return nil, io.EOF
+		}
+		return &localapiv1.WatchStatusResponse{Status: &localapiv1.Status{SpaceId: c.space, MapVersion: 7, DataPlane: &localapiv1.DataPlane{Interface: "tun0"}}}, nil
+	}}, nil
+}
+
+func (c *changing) HandInFirstMap(context.Context, *localapiv1.HandInFirstMapRequest, ...grpc.CallOption) (*localapiv1.HandInFirstMapResponse, error) {
+	c.set("", true)
+	<-time.After(3 * time.Second)
+	return &localapiv1.HandInFirstMapResponse{}, c.takes()
+}
+
+func TestThinkpolIsAwayWhileItChangesToTheSpace(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "map.bin")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, test := range map[string]struct {
+		back   bool
+		refuse error
+	}{"it comes back": {back: true}, "it stays away": {}, "it fails": {refuse: io.ErrUnexpectedEOF}} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				here := &changing{file: file}
+				here.takes = func() error {
+					if test.back {
+						here.set("home", false)
+					}
+					return test.refuse
+				}
+				m := New(here, here, func() {})
+				ctx, stop := context.WithCancel(t.Context())
+				ended, sent := make(chan error, 1), make(chan error, 1)
+				go func() { ended <- m.Run(ctx) }()
+				after := func(d time.Duration) domain.Health {
+					<-time.After(d)
+					synctest.Wait()
+					h, _ := m.Health(ctx)
+					return h
+				}
+				if h := after(time.Second); !h.Joins {
+					t.Fatalf("%+v", h)
+				}
+				go func() { sent <- m.Send(ctx) }()
+				for range 2 {
+					if h := after(1400 * time.Millisecond); h.Problem != "" || h.Sent.IsZero() {
+						t.Errorf("while it changes: %+v", h)
+					}
+				}
+				h := after(5 * time.Second)
+				if err := <-sent; (err != nil) != (test.refuse != nil) || h.Sent.IsZero() != (err != nil) {
+					t.Errorf("sent at %v: %v", h.Sent, err)
+				}
+				if in := !h.Joins && h.Self == "laptop"; in != test.back || (h.Problem != "") != (test.refuse != nil) {
+					t.Errorf("afterwards: %+v", h)
+				}
+				if h = after(domain.SpreadTime); (h.Problem == "") != test.back {
+					t.Errorf("a minute later: %+v", h)
+				}
+				stop()
+				<-ended
+			})
+		})
 	}
 }

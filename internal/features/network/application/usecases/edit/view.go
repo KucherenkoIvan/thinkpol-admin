@@ -23,8 +23,8 @@ type View struct {
 	RestoredOf int64         `json:"restoredOf"` // when the map in the backup was made, until the next is
 	Publishing bool          `json:"publishing"`
 	NodeCount  int           `json:"nodeCount"`
-	Online     int           `json:"online"` // of those that are known
-	Known      int           `json:"known"`  // nodes whose map is known
+	Online     int           `json:"online"`
+	Known      int           `json:"known"` // nodes whose map is known
 	UpToDate   int           `json:"upToDate"`
 	Alarms     []Alarm       `json:"alarms"`
 	Nodes      []NodeView    `json:"nodes"`
@@ -289,16 +289,17 @@ func NewView(m domain.CanvasReadModel, health domain.Health, now time.Time) View
 		v.Lacks = domain.ThisComputer
 	}
 	for _, n := range d.old.Nodes {
-		build, known := health.Builds[n.ID]
-		if !known || health.Joins { // the space isn't there yet
-			continue
+		if health.Joins { // the space isn't there yet
+			break
 		}
-		v.Known++
-		if build >= last.First {
-			v.UpToDate++
-		}
-		if l, linked := health.Links[domain.Between(health.Self, n.ID)]; !linked || l.Up {
+		if health.Online(n.ID) {
 			v.Online++
+		}
+		if build, known := health.Builds[n.ID]; known {
+			v.Known++
+			if build >= last.First {
+				v.UpToDate++
+			}
 		}
 	}
 	for _, n := range d.all.Nodes {
