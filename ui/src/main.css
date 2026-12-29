@@ -79,6 +79,10 @@ button.row.mine {
   color: var(--chosen-line);
 }
 
+button.row.mine:hover {
+  color: var(--ink);
+}
+
 .icon {
   width: 20px;
   height: 20px;
@@ -177,7 +181,6 @@ button.row.mine {
 .top button {
   height: 28px;
   padding: 0 12px;
-  border-radius: var(--radius);
   background: var(--control);
   white-space: nowrap;
 }
@@ -193,7 +196,7 @@ button.row.mine {
   background: none;
 }
 
-.top button:not(:disabled):hover,
+.top button:not(:disabled, .publish):hover,
 .top .flat[aria-pressed='true'] {
   background: var(--control);
 }
@@ -206,6 +209,10 @@ button.row.mine {
   margin-left: 6px;
   background: var(--new-tint);
   color: var(--new);
+}
+
+.top .publish:not(:disabled):hover {
+  box-shadow: inset 0 0 0 1px var(--new-line);
 }
 
 .publish i {
@@ -230,7 +237,6 @@ button.row.mine {
 .tabs button {
   height: 26px;
   padding: 0 14px;
-  border-radius: var(--radius);
 }
 
 .layers button[aria-pressed='true'],
@@ -313,7 +319,6 @@ main {
   grid-template: 54px 1fr / 52px minmax(0, 1fr) 28px;
   align-items: center;
   width: 212px;
-  height: 54px;
   border-radius: var(--radius-group);
   background: var(--card);
   box-shadow: 0 0 0 var(--ring-width) var(--around);
@@ -387,7 +392,6 @@ main {
 .card .plug {
   position: static;
   display: grid;
-  width: 28px;
   height: 100%;
   border: 0;
   background: none;
@@ -413,7 +417,6 @@ main {
 .card .cover {
   z-index: 1;
   top: 0;
-  left: 0;
   width: 100%;
   height: 100%;
   opacity: 0;
@@ -471,7 +474,6 @@ main {
 
 .card.gone .picture {
   background: none;
-  color: inherit;
 }
 
 .card.gone b {
@@ -497,8 +499,6 @@ main {
 }
 
 .card.asks {
-  --around: var(--new-line);
-  --ring-width: var(--ring);
   height: 92px;
 }
 
@@ -522,7 +522,6 @@ main {
 .chip,
 .version {
   position: absolute;
-  height: 18px;
   padding: 0 7px;
   border-radius: 9px;
   background: var(--card);
@@ -718,10 +717,6 @@ main {
   background: var(--area);
 }
 
-.internet svg {
-  display: none;
-}
-
 .internet > b {
   position: absolute;
   top: -24px;
@@ -764,7 +759,6 @@ main {
 .button {
   height: 28px;
   padding: 0 12px;
-  border-radius: var(--radius);
   background: var(--control);
   white-space: nowrap;
 }
@@ -785,7 +779,6 @@ main {
 
 .button.main.danger:not(:disabled) {
   background: var(--broken-fill);
-  color: var(--on-broken);
 }
 
 .button.remove {
@@ -861,7 +854,7 @@ select.field:hover {
 }
 
 .defaults .field {
-  width: 124px;
+  width: 112px;
 }
 
 .defaults .below {
@@ -1021,6 +1014,11 @@ select.field:hover {
   padding: 0 6px;
 }
 
+.tabs button:focus-visible {
+  position: relative;
+  z-index: 2; /* or the title bar covers the outline */
+}
+
 .tabs i {
   display: inline-block;
   width: 7px;
@@ -1089,7 +1087,7 @@ select.field:hover {
   display: none;
 }
 
-.row + .row.mono,
+.row + .row.mono:not(.below),
 .group > div:not(.scroll) > .row + .row:not(.old) {
   min-height: 0;
   margin-top: -7px;
@@ -1218,7 +1216,7 @@ button.row:focus-visible {
   color: var(--broken);
 }
 
-.row.below {
+.row.mono.below {
   justify-content: flex-end;
   min-height: 0;
 }
@@ -1232,8 +1230,7 @@ button.row:focus-visible {
 }
 
 .meter i {
-  float: left;
-  width: calc(100% / 23);
+  display: block;
   height: 100%;
   background: var(--chosen);
 }
@@ -1374,7 +1371,6 @@ button.row:focus-visible {
 }
 
 .maps b {
-  color: inherit;
   font: inherit;
   font-weight: 600;
 }
@@ -1492,7 +1488,6 @@ button.row:focus-visible {
   display: flex;
   align-items: center;
   gap: 7px;
-  height: 32px;
   padding: 0 13px 0 9px;
   cursor: grab;
   touch-action: none;
@@ -1505,8 +1500,8 @@ button.row:focus-visible {
   border-radius: var(--radius);
   background: var(--face);
   box-shadow: 0 0 0 1px var(--edge);
+  max-width: 222px; /* the page keeps it off the right edge by that */
   pointer-events: none;
-  white-space: nowrap;
 }
 
 .tag.no {

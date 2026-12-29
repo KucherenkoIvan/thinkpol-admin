@@ -143,7 +143,7 @@ function App() {
       )}
       {menu && <Menu menu={menu} view={view} close={closeMenu} />}
       {refusal?.text && (
-        <div className="tag" role="alert" style={{ left: refusal.x, top: refusal.y }}>
+        <div className="tag" role="alert" style={{ left: Math.min(refusal.x, window.innerWidth - 230), top: refusal.y }}>
           {refusal.text}
         </div>
       )}
