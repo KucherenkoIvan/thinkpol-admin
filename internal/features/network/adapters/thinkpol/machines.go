@@ -387,11 +387,13 @@ func (m *Machines) own(t domain.Telemetry, links map[domain.Pair]domain.LinkHeal
 		if !m.asked.IsZero() {
 			r.Delay, r.Speed = n.GetRtt().AsDuration(), l.Traffic
 		}
-		switch {
-		case n.GetSuspended():
+		switch n.GetState() {
+		case localapiv1.NeighborState_NEIGHBOR_STATE_SUSPENDED:
 			r.State = domain.LinkSuspended
-		case !n.GetUp():
+		case localapiv1.NeighborState_NEIGHBOR_STATE_DOWN:
 			r.State = domain.LinkDown
+		case localapiv1.NeighborState_NEIGHBOR_STATE_NEVER_USED, localapiv1.NeighborState_NEIGHBOR_STATE_CONNECTING:
+			continue // a record has no words for them
 		}
 		now.Links[id] = r
 	}
@@ -444,7 +446,7 @@ func (m *Machines) links(all map[domain.Pair]domain.LinkHealth) {
 	}
 	for _, n := range m.status.GetDataPlane().GetNeighbors() {
 		pair := domain.Between(m.self, domain.NodeID(n.GetNodeId()))
-		l := domain.LinkHealth{Up: n.GetUp() || n.GetSuspended(), Traffic: m.rates[n.GetNodeId()]}
+		l := domain.LinkHealth{Up: n.GetState() != localapiv1.NeighborState_NEIGHBOR_STATE_DOWN, Traffic: m.rates[n.GetNodeId()]}
 		if since := cmp.Or(n.GetUpSince(), n.GetDownSince()); since != nil {
 			l.Since = since.AsTime()
 		}
@@ -456,7 +458,7 @@ func (m *Machines) links(all map[domain.Pair]domain.LinkHealth) {
 		all[pair] = l
 		if sample {
 			delay := 0.0
-			if n.GetUp() {
+			if n.GetState() == localapiv1.NeighborState_NEIGHBOR_STATE_UP {
 				delay = float64(n.GetRtt().AsDuration().Microseconds()) / 1000
 			}
 			kept := append(m.samples[pair], delay)
