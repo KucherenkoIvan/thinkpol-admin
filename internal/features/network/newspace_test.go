@@ -489,3 +489,18 @@ func TestThisComputerRunsAnotherSpace(t *testing.T) {
 	b.healthy(inSpace)
 	b.publish()
 }
+
+func TestNoInviteFromOutsideTheSpace(t *testing.T) {
+	b := newBeginner(t)
+	server := b.drawn()
+	b.publish()
+	b.healthy(inSpace)
+	var device domain.NodeID
+	b.ok(b.edits.Act(t.Context(), edit.Add(nil, &device)))
+	b.here.Forget()
+	b.healthy(func(h domain.Health) bool { return h.Joins })
+	began := time.Now()
+	if err := b.edits.Pull(t.Context(), domain.Physical, device, server); reason(err) == "" || time.Since(began) > 5*time.Second {
+		t.Errorf("after %v: %v", time.Since(began), err)
+	}
+}

@@ -371,7 +371,7 @@ func (s Space) open(ctx context.Context, now time.Time) (*devmap.Published, erro
 	case err != nil:
 		err = Explain(err)
 	case st.GetSpaceId() != p.Space().String():
-		err = devmap.Refuse("thinkpol on this computer runs another space than this folder's, %s", cmp.Or(p.Spec.SpaceName, p.Space().String()))
+		err = devmap.Refuse("thinkpol on this computer isn't in this folder's space, %s", cmp.Or(p.Spec.SpaceName, p.Space().String()))
 	case st.GetMapVersion() > p.Version():
 		err = devmap.Refuse("the space has a newer map, version %d, than the last one built in this folder, %d: change the space where that one was built", st.GetMapVersion(), p.Version())
 	case st.GetMapVersion() < p.Version():

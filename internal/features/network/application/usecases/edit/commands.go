@@ -124,7 +124,7 @@ func (c *Commands) health(ctx context.Context, space *domain.Space) (domain.Heal
 // connected is the health, or why no map can go out from here.
 func (c *Commands) connected(ctx context.Context, space *domain.Space) (domain.Health, error) {
 	h, err := c.health(ctx, space)
-	return h, errors.Join(err, h.Check())
+	return h, errors.Join(err, h.CheckNext(space.Snapshot().Last(), time.Now()))
 }
 
 // SendFirst gives this computer its first map once every machine set up over SSH has it.

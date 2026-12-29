@@ -42,6 +42,27 @@ func (h Health) Check() error {
 	return nil
 }
 
+// CheckNext is Check for a map after the first, which only a node of the space can send.
+func (h Health) CheckNext(last Map, now time.Time) error {
+	switch {
+	case !h.Joins || last.Version == 0:
+		return h.Check()
+	case last.OnItsWay(h, now):
+		return Refuse("a map is on its way")
+	}
+	return Refuse("this computer isn't in this space")
+}
+
+// Online: this computer has a link to the node, maybe at rest, or knows its map and of no link that is down.
+func (h Health) Online(id NodeID) bool {
+	if mine, _ := h.Telemetry[h.Self].of(id); mine.there() {
+		return true
+	}
+	_, known := h.Builds[id]
+	l, linked := h.Links[Between(h.Self, id)]
+	return known && (!linked || l.Up)
+}
+
 // WithComputer is the health of a space that this computer is to join with its first map:
 // it is that node already, and has no map. The folder of a restored space is behind the
 // nodes, which is no problem: its next map is newer than theirs.

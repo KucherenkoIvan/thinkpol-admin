@@ -408,6 +408,28 @@ func TestNoInviteBeforeTheMapIsHere(t *testing.T) {
 	}
 }
 
+func TestTheNextMapGoesOutFromTheSpaceOnly(t *testing.T) {
+	last := Map{Version: 1, Last: 2, Network: Network{Nodes: []Node{{ID: "home"}}}}
+	joins := Health{Self: "home", Joins: true, Builds: map[NodeID]uint64{"home": 0}}
+	sent := joins
+	sent.Sent = now
+	for _, tt := range []struct {
+		last   Map
+		health Health
+		want   string
+	}{
+		{last, joins, "this computer isn't in this space"},
+		{last, sent, "a map is on its way"},
+		{last, Health{Self: "home"}, ""},
+		{last, Health{Problem: "thinkpol is off"}, "thinkpol is off"},
+		{Map{}, joins, ""},
+	} {
+		if err := tt.health.CheckNext(tt.last, now); tt.want == "" && err != nil || tt.want != "" && reason(err) != tt.want {
+			t.Errorf("%+v: %v, want %q", tt.health, err, tt.want)
+		}
+	}
+}
+
 // TestUndo runs edits at random, and checks what must hold after each.
 func TestUndo(t *testing.T) {
 	for seed := range uint64(60) {
@@ -884,6 +906,12 @@ func TestOnlyWhatThisMachineKnowsIsShown(t *testing.T) {
 	for id, want := range map[NodeID]int{"laptop": 2, "relay": 1, "relay-home": 0, "nas": 0} {
 		if got := node(t, s, h, id).Has; got != want {
 			t.Errorf("%s has map %d, want %d", id, got, want)
+		}
+	}
+	for state, want := range map[LinkState]int{LinkUp: 3, LinkSuspended: 3, LinkDown: 2} { // nas tells nobody its map
+		h.Telemetry = map[NodeID]Telemetry{"laptop": {Latest: &Record{Links: map[NodeID]LinkRecord{"nas": {State: state}}}}}
+		if got := edit.NewView(canvas(s), h, now); got.Online != want || got.Known != 3 {
+			t.Errorf("nas is %s: %d online, want %d, of %d known", state, got.Online, want, got.Known)
 		}
 	}
 	if len(v.Alarms) != 1 || v.Alarms[0].Name != "laptop – relay-home" || !slices.Equal(v.Alarms[0].Affects, []string{"laptop goes through relay"}) {

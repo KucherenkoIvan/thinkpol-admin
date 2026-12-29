@@ -97,19 +97,23 @@ func (m *Machines) Send(ctx context.Context) error {
 	if err != nil {
 		return &ports.FailedError{Reason: "not sent: there is no map.bin"}
 	}
-	if h, _ := m.Health(ctx); h.Joins {
-		var trust []byte
+	h, _ := m.Health(ctx)
+	var trust []byte
+	if h.Joins {
 		if trust, err = m.folder.Trust(); err != nil {
 			return err
 		}
+	}
+	before := m.sentAt(time.Now()) // a first map's answer comes once thinkpol has left the space before
+	if h.Joins {
 		err = links.HandInFirst(ctx, m.api, trust, env)
 	} else {
 		_, err = links.HandIn(ctx, m.api, env)
 	}
 	if err != nil {
+		m.sentAt(before)
 		return &ports.FailedError{Reason: "not sent: " + short(err)}
 	}
-	m.Sent()
 	return nil
 }
 
@@ -121,11 +125,14 @@ func (m *Machines) MakeKeys(ctx context.Context) ([]byte, error) {
 	return public, nil
 }
 
-func (m *Machines) Sent() {
+func (m *Machines) Sent() { m.sentAt(time.Now()) }
+
+func (m *Machines) sentAt(at time.Time) (before time.Time) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.sent = time.Now()
-	m.health.Sent = m.sent
+	before, m.sent, m.health.Sent = m.sent, at, at
+	m.mu.Unlock()
+	m.changed()
+	return before
 }
 
 func short(err error) string {
@@ -142,7 +149,9 @@ func (m *Machines) Run(ctx context.Context) error {
 		}
 		m.mu.Lock()
 		m.status, m.servers, m.told, m.asks, m.self, m.asked = nil, nil, nil, nil, "", time.Time{}
-		m.health = domain.Health{Problem: short(links.Explain(err)), Sent: m.sent}
+		if !m.health.Joins || time.Since(m.sent) > domain.SpreadTime { // or it is changing to the space
+			m.health = domain.Health{Problem: short(links.Explain(err)), Sent: m.sent}
+		}
 		m.mu.Unlock()
 		m.changed()
 		select {

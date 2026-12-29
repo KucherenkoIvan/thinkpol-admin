@@ -94,6 +94,12 @@ function admin(page, app) {
     window: (title) => page.getByRole('dialog', { name: title, exact: true }),
     pull: async (from, to, says) => drag(card(from).locator('.plug'), await middle(card(to)), { says }),
     open: (name) => card(name).locator('b').click(),
+    // knows waits until a node has told which map it has: it is online before that
+    knows: async (name) => {
+      await card(name).locator('b').click()
+      await page.getByRole('dialog', { name, exact: true }).getByText('Map', { exact: true }).waitFor()
+      await page.keyboard.press('Escape')
+    },
     changes: (count) => page.getByRole('button', { name: count ? new RegExp(`^Publish ?${count}$`) : /^Publish$/, disabled: !count }).waitFor(),
     list: () => page.getByRole('button', { name: /^Publish/ }).click(),
     publish: () => panel.getByRole('button', { name: /^Publish/ }).click(),
@@ -514,6 +520,7 @@ describe('the page', { concurrency: 3 }, () => {
       await opened
       await route.fulfill({ response })
     })
+    await o.knows('relay')
     o.say('down relay') // the map goes out for as long as it doesn't answer
     await page.locator('.alarm').waitFor()
     await o.open('desktop')
@@ -672,6 +679,7 @@ describe('the page', { concurrency: 3 }, () => {
 
   scenario('trouble: the alarm leads to it, and nothing is known when thinkpol is off', async (o) => {
     const { page } = o
+    await o.knows('relay')
     o.say('down relay')
     await page.locator('.alarm').click()
     await o.window('laptop – relay').getByText('no answer').waitFor()

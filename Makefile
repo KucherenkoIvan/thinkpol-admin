@@ -32,9 +32,9 @@ build: ui/node_modules $(LINUX) ## the page and the binary with it, into bin/
 	cd ui && npm run build
 	CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o bin/tpol-admin ./cmd/tpol-admin
 
-bin/thinkpol-linux-%: go.mod go.sum ## the thinkpol for the machines it sets up, of the version that go.mod names
-	cd "$$(go list -m -f '{{.Dir}}' $(THINKPOL))" && GOOS=linux GOARCH=$* CGO_ENABLED=0 go build -trimpath \
-		-ldflags "-s -w -X main.version=$$(go list -m -f '{{.Version}}' $(THINKPOL))" -o "$(CURDIR)/$@" ./cmd/thinkpol
+bin/thinkpol-linux-%: Makefile go.mod go.sum ## the thinkpol for the machines it sets up, of the version that go.mod names
+	version="$$(go list -m -f '{{.Version}}' $(THINKPOL))" && cd "$$(go list -m -f '{{.Dir}}' $(THINKPOL))" && GOOS=linux GOARCH=$* CGO_ENABLED=0 go build -trimpath \
+		-ldflags "-s -w -X main.version=$$version" -o "$(CURDIR)/$@" ./cmd/thinkpol
 
 test: ## all tests
 	go test ./...
