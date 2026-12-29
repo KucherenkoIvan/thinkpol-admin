@@ -541,6 +541,7 @@ describe('the page', { concurrency: 3 }, () => {
     await o.window('laptop').getByText('example.com, example.net').waitFor()
     await o.window('laptop').getByText('direct', { exact: true }).waitFor()
 
+    await page.keyboard.press('Escape') // its window lies over the door
     await o.button('example.org').click()
     await add(o.window('Sites through relay'), 'example.net')
     await o.button('example.org example.net').waitFor()
