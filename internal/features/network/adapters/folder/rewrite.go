@@ -148,6 +148,11 @@ func (s *source) setNodes(want domain.Network, before []source) error {
 	}
 	for _, o := range want.Nodes {
 		now := s.network().Node(o.ID)
+		if now.LAN && !o.LAN { // the spec has no path to it then
+			if err := s.dropTalks(want); err != nil {
+				return err
+			}
+		}
 		if now.ButTunnel() != o.ButTunnel() {
 			if err := s.take(s.SetSwitches(o.Name, netmap.Switches(o.Switches), listening(o))); err != nil {
 				return err
@@ -257,6 +262,10 @@ func (s *source) setRoutes(want domain.Network, _ []source) error {
 			}
 		}
 	}
+	return s.dropTalks(want)
+}
+
+func (s *source) dropTalks(want domain.Network) error {
 	for _, p := range s.network().Talks {
 		if !slices.Contains(want.Talks, p) {
 			if err := s.take(s.SetTalk(s.name(p.A), s.name(p.B), false)); err != nil {
@@ -310,7 +319,7 @@ func (s *source) setWays(want domain.Network, was []domain.Pair, before domain.N
 			goes := d.ExitNode == server.ID ||
 				slices.ContainsFunc(is.Rules, func(r domain.Rule) bool { return r.Server == server.ID })
 			if goes && (alone || old == nil || d.ExitNode != old.ExitNode || slices.Contains(was, domain.Between(d.ID, server.ID))) {
-				_ = s.take(s.Reach(d.Name, server.Name))
+				_ = s.take(s.ReachExit(d.Name, server.Name))
 			}
 		}
 	}

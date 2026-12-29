@@ -514,6 +514,116 @@ chains:
 	}
 }
 
+// A member's machine is an exit node for the others. Its own traffic, which would leave from
+// itself, goes direct, and those who only talk to it still have their way to it.
+func TestAMembersMachineIsAnExitNode(t *testing.T) {
+	spec := `nodes:
+  - {name: home, egress: true}
+  - {name: a}
+  - {name: b, exit: far}
+  - {name: s, lan: false, tunnel: false, endpoints: ["udp://192.0.2.1:4500"], ingress: true, relay: true, egress: true}
+paths:
+  - [home, s]
+  - [a, s]
+  - [b, s]
+  - [a, s, home]
+  - [b, s, home]
+rules:
+  - domain-suffix:example.com -> chain:far
+  - default -> chain:home
+chains:
+  - {name: home, exit_node: home}
+  - {name: far, exit_node: s}
+presets: {chain: home}
+`
+	f := newFixture(t, "spec.yaml", []byte(spec), nil)
+	_, secs, _ := f.sections(t, 1)
+	for name, want := range map[string]struct{ chains, exits []string }{
+		"home": {[]string{"far"}, nil}, "a": {[]string{"home", "far"}, []string{"home"}}, "b": {[]string{"far"}, []string{"far"}},
+	} {
+		if s := secs[name]; !slices.Equal(chainNames(s), want.chains) || !slices.Equal(s.Presets.Exits, want.exits) {
+			t.Errorf("%s: chains %v, exits %v", name, chainNames(s), s.Presets.Exits)
+		}
+	}
+	home := secs["home"]
+	if n := len(home.Rules); !home.Node.Egress || !home.Node.Tunnel || n != 2 || home.Rules[0].Action != netmap.ToChain("far") || home.Rules[1].Action.Kind != netmap.ActionDirect {
+		t.Errorf("home: %+v, rules %v", home.Node.Switches, home.Rules)
+	}
+	if !slices.ContainsFunc(secs["b"].Peers, func(p netmap.Peer) bool { return p.ID == f.keys.Nodes["home"].ID }) {
+		t.Error("b has another exit node and lost its way to home")
+	}
+}
+
+// The map has the ways to a member's machine that lets traffic out, for its default exit and for
+// a site's, and says who comes for that alone; a path between the two in the spec says that
+// they talk.
+func TestWhoOnlyComesForAMembersExit(t *testing.T) {
+	spec := `nodes:
+  - {name: home, egress: true}
+  - {name: attic, egress: true}
+  - {name: a}
+  - {name: b, exit: far}
+  - {name: c, tunnel: false}
+  - {name: s, lan: false, tunnel: false, endpoints: ["udp://192.0.2.1:4500"], ingress: true, relay: true, egress: true}
+  - {name: s2, lan: false, tunnel: false, endpoints: ["udp://192.0.2.2:4500"], ingress: true, relay: true}
+paths:
+  - [home, s]
+  - [home, s2]
+  - [attic, s]
+  - [a, s]
+  - [a, s2]
+  - [b, s]
+  - [c, s]
+rules:
+  - domain-suffix:example.com -> chain:attic
+  - default -> chain:home
+chains:
+  - {name: home, exit_node: home}
+  - {name: attic, exit_node: attic}
+  - {name: far, exit_node: s}
+presets: {chain: home}
+`
+	check := func(what, spec string, want map[string][]string) {
+		t.Helper()
+		f := newFixture(t, "spec.yaml", []byte(spec), nil)
+		_, secs, names := f.sections(t, 1)
+		for name, sec := range secs {
+			if name[0] == 's' {
+				continue
+			}
+			var got []string
+			for _, p := range sec.Peers {
+				if name := names[p.ID]; p.ExitOnly {
+					got = append(got, name+" exit")
+				} else if name[0] != 's' {
+					got = append(got, name)
+				}
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, want[name]) {
+				t.Errorf("%s: %s has the peers %q, want %q", what, name, got, want[name])
+			}
+		}
+		if hops := secs["a"].Peers[slices.IndexFunc(secs["a"].Peers, func(p netmap.Peer) bool { return names[p.ID] == "home" })].Paths; len(hops) != 2 {
+			t.Errorf("%s: a has %d ways to home, want one through each server", what, len(hops))
+		}
+	}
+	// home and attic go out through each other: each comes for the other's exit alone.
+	want := map[string][]string{
+		"home": {"a exit", "attic exit"}, "attic": {"a exit", "b exit", "home exit"}, "a": {"attic", "home"}, "b": {"attic"},
+	}
+	check("nobody talks", spec, want)
+	want["home"] = []string{"a", "attic exit"}
+	check("a and home talk", strings.Replace(spec, "rules:", "  - [a, s, home]\n  - [a, s2, home]\nrules:", 1), want)
+	want["home"], want["c"] = []string{"a exit", "attic exit", "c"}, []string{"home"}
+	check("c talks to home and goes out by itself", strings.Replace(spec, "rules:", "  - [c, s, home]\nrules:", 1), want)
+
+	cut := newFixture(t, "spec.yaml", []byte(strings.Replace(spec, "  - [attic, s]\n", "", 1)), nil)
+	if _, _, err := Plan(cut.spec, cut.keys, 1, nil); err == nil || !strings.Contains(err.Error(), "no path to attic, the exit node of chain attic") {
+		t.Errorf("no way to an exit: %v", err)
+	}
+}
+
 // A geoip rule goes to every device, so every device names its list.
 func TestDevicesNeedTheListsOfGeoIPRules(t *testing.T) {
 	spec := `lists:

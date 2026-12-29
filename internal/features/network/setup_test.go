@@ -195,7 +195,7 @@ func (a *admin) stage(want setup.Stage) setup.MachineView {
 func (a *admin) bare() domain.NodeID {
 	a.t.Helper()
 	var id domain.NodeID
-	a.ok(a.edits.Act(a.t.Context(), edit.AddMachine(nil, &id, a.views.CanRun)))
+	a.ok(a.edits.Act(a.t.Context(), edit.AddMachine(nil, &id)))
 	return id
 }
 
@@ -573,6 +573,27 @@ func TestSwitchesOfANode(t *testing.T) {
 	}
 }
 
+// A machine that somebody works on lets others in and out beside its own LAN.
+func TestAMembersMachineThatLetsOthersInAndOut(t *testing.T) {
+	c, a := newComputer(t)
+	id := a.connected("root@rented")
+	a.pick(id, "lan", "ingress", "egress")
+	a.ok(a.setups.Set(t.Context(), id, domain.SetSite("www.example.net")))
+	a.until(canSetUp)
+	a.ok(a.setups.SetUp(t.Context(), id))
+	id = a.until(func(v setup.MachineView) bool { return v.Card == "ready" }).Node
+	if n := a.space().Draft.Node(id); n.ClosedOff || len(n.Endpoints) != 1 || c.Allowed() != "egress,ingress" || c.Modes() != "lan" {
+		t.Errorf("%+v, allows %q with %q", n, c.Allowed(), c.Modes())
+	}
+	a.ok(a.edits.Act(t.Context(), domain.Do(domain.SetExit(a.node("laptop"), a.node("relay")))))
+	a.publish()
+	a.until(func(v setup.MachineView) bool { return idle(v) && v.Card == "" })
+
+	a.pick(id, "egress")
+	a.publish()
+	a.until(func(v setup.MachineView) bool { return c.Allowed() == "ingress" && len(v.Allows) == 0 })
+}
+
 // A node that is in the space already keeps what it does, whoever set it up.
 func TestAServerThatIsDraggedInAgain(t *testing.T) {
 	for _, published := range []bool{false, true} {
@@ -619,7 +640,7 @@ func TestTheAddressOfAnotherNode(t *testing.T) {
 		args   []string
 		input  []byte
 	}{
-		{"install -m 755", []string{"nothing"}, nil}, {"Storage=volatile", nil, nil}, {"node keys", []string{"bare"}, trust}, {"service install", []string{"ingress"}, nil},
+		{"install -m 755", []string{"nothing"}, nil}, {"Storage=volatile", nil, nil}, {"node keys", []string{"bare"}, trust}, {"service install", []string{"ingress", "isolation"}, nil},
 	} {
 		if _, err := other.Run(run.script, run.args, run.input); err != nil {
 			t.Fatal(err)
@@ -640,14 +661,12 @@ func TestTheAddressOfAnotherNode(t *testing.T) {
 
 func TestWhatCantBeSetUp(t *testing.T) {
 	for look, want := range map[string]string{
-		"system Darwin":      "it runs Darwin, not Linux",
-		"arch riscv64":       "no thinkpol for riscv64",
-		"systemd no":         "it has no systemd",
-		"tun no":             "it has no /dev/net/tun",
-		"old yes":            "its thinkpol is too old: update it there",
-		"address 10.0.0.7":   "it has no public address",
-		"address 100.64.0.7": "it has no public address",
-		"space another-one":  "it is a node of another space",
+		"system Darwin":     "it runs Darwin, not Linux",
+		"arch riscv64":      "no thinkpol for riscv64",
+		"systemd no":        "it has no systemd",
+		"tun no":            "it has no /dev/net/tun",
+		"old yes":           "its thinkpol is too old: update it there",
+		"space another-one": "it is a node of another space",
 		"system \x1b[31m<b>" + strings.Repeat("x", 500): "it runs [31m<b>",
 	} {
 		c, a := newComputer(t)
@@ -674,6 +693,23 @@ func TestWhatCantBeSetUp(t *testing.T) {
 	}
 }
 
+// A machine behind a home router can do all but let others in by a port.
+func TestAMachineWithoutAPublicAddress(t *testing.T) {
+	for _, address := range []string{"10.0.0.7", "100.64.0.7"} {
+		c, a := newComputer(t)
+		a.ok(c.Set("look", "address "+address))
+		id := a.connected("root@rented")
+		a.pick(id, "ingress")
+		if err := a.setups.SetUp(t.Context(), id); err == nil || reason(err) != "it has no public address" {
+			t.Errorf("%s, ingress: %v", address, reason(err))
+		}
+		a.pick(id, "ingress", "lan", "egress")
+		a.until(canSetUp)
+		a.ok(a.setups.SetUp(t.Context(), id))
+		a.until(func(v setup.MachineView) bool { return v.Card == "ready" })
+	}
+}
+
 func TestWhatKeepsSetUpWaiting(t *testing.T) {
 	c, a := newComputer(t)
 	a.ok(c.Set("holder", "nginx"))
@@ -693,11 +729,11 @@ func TestWhatKeepsSetUpWaiting(t *testing.T) {
 	for _, s := range v.Switches {
 		cant[s.Name] = s.Cant != ""
 	}
-	if want := map[domain.Switch]bool{"ingress": false, "relay": false, "egress": false, "lan": true, "tunnel": true}; fmt.Sprint(cant) != fmt.Sprint(want) {
+	if want := map[domain.Switch]bool{"ingress": false, "relay": false, "egress": false, "lan": false, "tunnel": true}; fmt.Sprint(cant) != fmt.Sprint(want) {
 		t.Errorf("greyed out: %v", cant)
 	}
-	if a.setups.Switch(t.Context(), id, "lan") == nil {
-		t.Error("LAN beside ingress")
+	if a.setups.Switch(t.Context(), id, "tunnel") == nil {
+		t.Error("tunnel over SSH")
 	}
 
 	a.ok(c.Set("holder", ""))

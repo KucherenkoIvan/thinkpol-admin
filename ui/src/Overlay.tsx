@@ -2,7 +2,7 @@ import { ViewportPortal } from '@xyflow/react'
 import { memo, type ReactNode } from 'react'
 import type { Route, View } from './api.gen'
 import { cx, useHands } from './desk'
-import { bounds, CARD, curve, line, middle, type Places } from './drawing'
+import { around, bounds, CARD, curve, line, middle, type Places } from './drawing'
 
 const Band = memo(function Band({ path, width, look }: { path: string; width: number; look: string }) {
   return <path className={cx('route', look)} d={path} style={{ strokeWidth: width }} />
@@ -45,9 +45,10 @@ export function Overlay({ view, places, selected }: { view: View; places: Places
       const own = routes.filter((r) => r.device === device)
       const from = places.get(device)!
       const look = cx(sites && 'sites', state, selected && selected !== device && selected !== server && 'dim')
-      const path = curve(
+      const beside = Math.abs(at.x - from.x) < CARD.width // one above the other: around them, on the right
+      const path = (beside ? around : curve)(
         { x: from.x + CARD.width, y: from.y + CARD.height / 2 + (own.indexOf(route) - (own.length - 1) / 2) * 10 },
-        { x: at.x, y: centre + (i - (mine.length - 1) / 2) * step },
+        { x: beside ? at.x + CARD.width : at.x, y: centre + (i - (mine.length - 1) / 2) * step },
       )
       bands.push(<Band key={`${device} ${server} ${sites}`} path={path} width={width(1)} look={look} />)
     })

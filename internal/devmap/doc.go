@@ -68,8 +68,9 @@
 //
 // # Switches
 //
-// Egress needs a node that runs closed off, which one with LAN or tunnel on can't, so
-// the spec is refused: such a node may let others in and relay. Whether a node with both
+// A node with LAN or tunnel on may let others in, relay and let traffic out as well. Its
+// own traffic goes out by itself where the space's rules or its exit name it as the exit
+// node. Whether a node with both
 // off runs closed off is for its config.json; where the map depends on it, one that the
 // space has a use for (ingress, relay, egress or a listener) counts as closed off and
 // any other as a member's machine ([Node.RunsClosedOff]): who sleeps, who picks entry
@@ -144,6 +145,9 @@
 //     chains' exit nodes are left out before anything is derived from them, so
 //     neither section knows of the other node; an exit node that is also inside
 //     a path the node keeps stays visible as what it is there.
+//   - Ways to a member's exit: a path between two members' machines says that they talk, so
+//     the spec needs none to one that is an exit node. The map gets them, over the links there
+//     are, and tells the exit node that such a peer only comes for its exit.
 //   - Telemetry: a node with ingress, relay or egress on gets the public half of the app's
 //     key. The admin's computer keeps all its paths and gets one, over the links there are,
 //     to each of those nodes that runs closed off, as a node answers its peers only: none

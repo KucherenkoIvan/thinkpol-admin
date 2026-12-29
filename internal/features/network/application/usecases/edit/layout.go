@@ -27,8 +27,8 @@ func Add(at *domain.Position, added *domain.NodeID) domain.Action {
 }
 
 // AddMachine puts one to set up on the canvas, as Add does a device.
-func AddMachine(at *domain.Position, added *domain.NodeID, canRun func(domain.Switches) error) domain.Action {
-	return add(at, true, func(s *domain.Space, at domain.Position) (domain.NodeID, error) { return s.AddMachine(at, canRun) }, added)
+func AddMachine(at *domain.Position, added *domain.NodeID) domain.Action {
+	return add(at, true, (*domain.Space).AddMachine, added)
 }
 
 func add(at *domain.Position, closedOff bool, put func(*domain.Space, domain.Position) (domain.NodeID, error), added *domain.NodeID) domain.Action {

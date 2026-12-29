@@ -63,16 +63,6 @@ func (s Switches) Without(o Switches) Switches {
 	return s
 }
 
-// thatRun leaves out each one that can't run beside those before it.
-func (s Switches) thatRun(canRun func(Switches) error) (all Switches) {
-	for _, name := range s.Names() {
-		if on := all.With(name, true); canRun(on) == nil {
-			all = on
-		}
-	}
-	return all
-}
-
 // ToAllow are those that the machine's own config.json has to allow.
 func (s Switches) ToAllow() Switches {
 	return Switches{Ingress: s.Ingress, Relay: s.Relay, Egress: s.Egress}
@@ -102,14 +92,23 @@ const (
 	bareName  = "node"
 )
 
-// AddMachine puts one on the canvas that isn't set up yet. The switches that are on by
-// default are picked, but for one that can't run beside those before it.
-func (s *Space) AddMachine(at Position, canRun func(Switches) error) (NodeID, error) {
+// forMachine leaves out tunnel, which goes with an exit node, and LAN beside a switch that a
+// server has: a new machine is taken for one then.
+func (s Switches) forMachine() Switches {
+	if serves := s.ToAllow(); serves != (Switches{}) {
+		return serves
+	}
+	return s.ButTunnel()
+}
+
+// AddMachine puts one on the canvas that isn't set up yet, with the switches picked that are
+// on by default.
+func (s *Space) AddMachine(at Position) (NodeID, error) {
 	id := s.nextID()
 	if err := s.put(id, at); err != nil {
 		return "", err
 	}
-	s.state.Machines[id] = Machine{Port: usualPort, Picked: s.state.Draft.SwitchDefaults().thatRun(canRun)}
+	s.state.Machines[id] = Machine{Port: usualPort, Picked: s.state.Draft.SwitchDefaults().forMachine()}
 	node := Node{ID: id, Bare: true, ClosedOff: true, Icon: "server", Name: s.freeName(bareName)}
 	return id, s.Edit(edit(func(n *Network) { n.Nodes = append(n.Nodes, node) }))
 }
@@ -250,26 +249,29 @@ func (m Machine) becomes(node Node, as NodeID) Edit {
 	})
 }
 
-// HereSwitches are those of a node that people sit at which its admin turns on and off. Each
-// needs the one before.
-var HereSwitches = []Switch{"lan", "ingress", "relay"}
+// HereSwitches are those of a node that people sit at which its admin turns on and off.
+var HereSwitches = []Switch{"lan", "ingress", "relay", "egress"}
+
+// needs is the switch that has to be on for one of HereSwitches: without LAN no other
+// member's machine has a way to it.
+var needs = map[Switch]Switch{"ingress": "lan", "relay": "ingress"}
 
 // SwitchHere turns one of HereSwitches on or off.
 func SwitchHere(id NodeID, name Switch) Edit {
 	return onNode(id, func(n *Network, node *Node) error {
-		all := HereSwitches
-		i := slices.Index(all, name)
-		switch on := node.Has(name); {
-		case node.ClosedOff || i < 0:
+		if node.ClosedOff || !slices.Contains(HereSwitches, name) {
 			return &NotFoundError{}
-		case !on && i > 0 && !node.Has(all[i-1]):
-			return Refuse(string(name) + " needs " + string(all[i-1]))
-		case on && i < len(all)-1 && node.Has(all[i+1]):
-			return Refuse(string(all[i+1]) + " needs " + string(name))
-		case on && name == "lan" && slices.ContainsFunc(n.Talks, func(p Pair) bool { return p.Has(id) }):
-			return Refuse("devices still talk to " + node.Name)
-		case on:
+		}
+		if node.Has(name) {
+			for _, o := range HereSwitches {
+				if needs[o] == name && node.Has(o) {
+					return Refuse(string(o) + " needs " + string(name))
+				}
+			}
 			return SwitchOff(id, name)(n)
+		}
+		if first := needs[name]; first != "" && !node.Has(first) {
+			return Refuse(string(name) + " needs " + string(first))
 		}
 		node.Switches = node.With(name, true)
 		return nil
@@ -285,6 +287,12 @@ func SwitchOff(id NodeID, name Switch) Edit {
 		}
 		if off == (Switches{}) {
 			return Refuse("one has to stay on")
+		}
+		if node.LAN && !off.LAN && slices.ContainsFunc(n.Talks, func(p Pair) bool { return p.Has(id) }) {
+			return Refuse("devices still talk to " + node.Name)
+		}
+		if !node.ClosedOff && !off.LAN && !off.Tunnel {
+			return Refuse("only a server does the rest without LAN") // its config.json says which it is
 		}
 		if node.Egress && !off.Egress && (n.Default == id || len(n.SitesThrough(id)) > 0 || slices.ContainsFunc(n.Nodes, func(o Node) bool { return o.ExitNode == id })) {
 			return Refuse("traffic still goes out through " + node.Name)

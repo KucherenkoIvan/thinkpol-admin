@@ -222,6 +222,9 @@ func SetExit(device, server NodeID) Edit {
 		if d.ClosedOff {
 			return Refuse("only a device's traffic goes out")
 		}
+		if server == device {
+			return Refuse("its own traffic goes out there anyway")
+		}
 		if err := n.letsOut(server); err != nil {
 			return err
 		}

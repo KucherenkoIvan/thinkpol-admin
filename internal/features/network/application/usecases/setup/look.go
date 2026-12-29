@@ -93,15 +93,13 @@ func (c *Commands) look(ctx context.Context, id domain.NodeID) bool {
 		refused = "it is a node of another space"
 	case is["old"] == "yes":
 		refused = "its thinkpol is too old: update it there"
-	case len(f.addresses) == 0:
-		refused = "it has no public address"
 	}
 	c.update(ctx, id, func(j *job) {
 		if j.found = f; refused != "" {
 			j.stage, j.says = Refused, refused
 		}
 	})
-	if refused == "" && !m.Address.IsValid() {
+	if refused == "" && !m.Address.IsValid() && len(f.addresses) > 0 {
 		err := c.editor.Act(ctx, domain.SetMachine(id, func(m *domain.Machine) error { m.Address = f.addresses[0]; return nil }))
 		if err != nil {
 			c.notReached(ctx, id, err)

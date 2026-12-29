@@ -192,6 +192,8 @@ type Path struct {
 	Pos   Pos
 	// Fastest: the first node picks the fastest second one.
 	Fastest bool
+	// ExitOnly: no line has it, one end goes out through the other (withPathsToExits).
+	ExitOnly bool
 }
 
 // Pos is 1-based; zero when unknown.
@@ -820,20 +822,15 @@ func (c *checker) nodeName(rn rawNode) (name, label string) {
 	return name, label
 }
 
-// switches refuses what no node can run yet. Unwritten, LAN and tunnel are on and the
-// others off, as on a member's machine.
+// switches: unwritten, LAN and tunnel are on and the others off, as on a member's machine.
 func (c *checker) switches(label string, rn rawNode) netmap.Switches {
-	n := netmap.Switches{
+	return netmap.Switches{
 		Ingress: c.trueOrFalse(label, "ingress", rn.Ingress, false),
 		Relay:   c.trueOrFalse(label, "relay", rn.Relay, false),
 		Egress:  c.trueOrFalse(label, "egress", rn.Egress, false),
 		LAN:     c.trueOrFalse(label, "lan", rn.LAN, true),
 		Tunnel:  c.trueOrFalse(label, "tunnel", rn.Tunnel, true),
 	}
-	if n.Egress && n.LANOrTunnel() {
-		c.errorf(rn.Egress.pos, "%s: egress needs a node that runs closed off, so with lan: false and tunnel: false", label)
-	}
-	return n
 }
 
 func (c *checker) nodeIPv4(s *Spec, label string, v scalar, ipv4s map[netip.Addr]string) netip.Addr {

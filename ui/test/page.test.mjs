@@ -320,7 +320,8 @@ describe('the page', { concurrency: 3 }, () => {
     await window.getByText('nginx').waitFor()
     const setUp = window.getByRole('button', { name: 'Set up' })
     assert.ok(await setUp.isDisabled())
-    assert.ok(await window.getByRole('switch', { name: 'LAN' }).isDisabled())
+    assert.ok(await window.getByRole('switch', { name: 'Tunnel' }).isDisabled())
+    assert.ok(await window.getByRole('switch', { name: 'LAN' }).isEnabled())
     await o.button('Cancel').click()
     await o.gone(window)
 
@@ -347,6 +348,35 @@ describe('the page', { concurrency: 3 }, () => {
     await window.getByRole('switch', { name: 'Relay' }).click()
     await o.list()
     await o.panel.getByText('rented').first().waitFor()
+  })
+
+  scenario("a member's machine lets another device's traffic out", async (o) => {
+    let window = await o.addNode('root@rented')
+    await window.getByText('memory only').waitFor()
+    await window.getByRole('switch', { name: 'LAN' }).click()
+    await window.getByRole('switch', { name: 'Egress' }).click()
+    await window.getByRole('button', { name: 'Set up' }).click()
+    await o.card('rented').getByText('ready').waitFor()
+    await o.pull('rented', 'relay', 'link rented – relay')
+
+    await o.button('Overlay').click()
+    await o.open('rented')
+    window = o.window('rented')
+    const exits = window.getByLabel('everything else').locator('option')
+    assert.deepEqual(await exits.allTextContents(), ['none', 'relay-home', 'relay'])
+    await o.page.keyboard.press('Escape')
+    await o.open('laptop')
+    window = o.window('laptop')
+    await window.getByLabel('everything else').selectOption('rented')
+    await o.card('laptop').getByText('via rented').waitFor()
+    await window.getByRole('switch', { name: 'rented', checked: false }).waitFor() // they don't talk
+    await o.page.keyboard.press('Escape')
+    await o.open('rented')
+    await o.window('rented').getByText('Traffic out').waitFor()
+    await o.window('rented').getByText('Add sites').click()
+    await o.page.getByLabel('Add a site').fill('example.net')
+    await o.page.keyboard.press('Enter')
+    await o.button('Remove example.net').waitFor()
   })
 
   scenario('a machine joins, its exit node is set, undone, taken back; a restart keeps it all', async (o, restart) => {

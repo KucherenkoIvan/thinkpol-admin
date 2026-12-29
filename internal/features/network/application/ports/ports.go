@@ -141,8 +141,6 @@ type SpaceFiles interface {
 	NodeOf(public []byte) (domain.NodeID, error)
 	// AddPublic keeps the public file of a node under its name.
 	AddPublic(name string, public []byte) error
-	// CanRun is an error where thinkpol doesn't run these switches together.
-	CanRun(switches domain.Switches) error
 }
 
 // Shell runs commands on other machines, as the admin's own ssh does.

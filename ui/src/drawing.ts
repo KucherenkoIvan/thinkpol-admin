@@ -60,6 +60,12 @@ export function curve(a: Point, b: Point) {
   return `M${a.x},${a.y}C${a.x + pull},${a.y} ${b.x - pull},${b.y} ${b.x},${b.y}`
 }
 
+// around leaves both ends to the right.
+export function around(a: Point, b: Point) {
+  const out = Math.max(a.x, b.x) + 40
+  return `M${a.x},${a.y}C${out},${a.y} ${out},${b.y} ${b.x},${b.y}`
+}
+
 const WALL = { gap: 96, width: 150 } // the internet, right of everything
 
 export function bounds(places: Places) {

@@ -66,7 +66,9 @@ func New(api localapiv1.LocalServiceClient, folder ports.LiveMap, changed func()
 func (m *Machines) Health(context.Context) (domain.Health, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.health, nil // its maps are replaced and never written
+	h := m.health // its maps are replaced and never written
+	h.LetsOut = runtime.GOOS == "linux"
+	return h, nil
 }
 
 func (m *Machines) Samples(_ context.Context, link domain.Pair) ([]float64, error) {

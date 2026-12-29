@@ -173,7 +173,7 @@ func TestTheDefaultsOfANewSpace(t *testing.T) {
 	set("kill_switch", "on")
 	set("link_redial_interval_ms", "500")
 	set("transports.p2p.idle_check", "30s-1m") // no link has it yet
-	// LAN and tunnel don't run beside the first two on a machine reached over SSH
+	// with the first two on, a machine reached over SSH is taken for a server
 	bare := b.bare()
 	if got := b.space().Machines[bare].Picked; got != (domain.Switches{Relay: true, Egress: true}) {
 		t.Errorf("a machine has %+v", got)

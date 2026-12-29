@@ -253,18 +253,30 @@ func (p *planner) fail(n Node, format string, args ...any) error {
 	return &Error{File: p.s.File, Pos: n.Pos, Msg: n.Name + ": " + fmt.Sprintf(format, args...)}
 }
 
-// rulesOf are the space's, with a node's own exit in them.
+// rulesOf are the space's, with a node's own exit in them. What would leave from the node
+// itself goes direct.
 func (s *Spec) rulesOf(n Node) ([]netmap.Rule, netmap.RulePresets) {
 	rules, presets := slices.Clone(s.Rules), s.Presets
-	if n.Exit == "" {
-		return rules, presets
+	if n.Exit != "" {
+		if len(rules) == 0 {
+			rules = []netmap.Rule{{Match: netmap.Match{Kind: netmap.MatchDefault}}}
+		}
+		rules[len(rules)-1].Action = netmap.ToChain(n.Exit)
+		presets.Chain = n.Exit
 	}
-	if len(rules) == 0 {
-		rules = []netmap.Rule{{Match: netmap.Match{Kind: netmap.MatchDefault}}}
+	for i, r := range rules {
+		if s.endsAt(r.Action.Chain, n) {
+			rules[i].Action = netmap.Action{Kind: netmap.ActionDirect}
+		}
 	}
-	rules[len(rules)-1].Action = netmap.ToChain(n.Exit)
-	presets.Chain = n.Exit
+	if s.endsAt(presets.Chain, n) {
+		presets = netmap.RulePresets{}
+	}
 	return rules, presets
+}
+
+func (s *Spec) endsAt(chain string, n Node) bool {
+	return slices.ContainsFunc(s.Chains, func(ch Chain) bool { return ch.Name == chain && s.Nodes[ch.ExitNode].Name == n.Name })
 }
 
 // exitsOf are the chains that a node's member may pick from, the usual one first.
@@ -305,19 +317,46 @@ func (s *Spec) chainsOf(n Node) []Chain {
 }
 
 // withNeededPaths leaves out paths to the exit nodes of chains that their other end
-// doesn't get, so a seized machine gives away no exit node it had no use for.
+// doesn't get, so a seized machine gives away no exit node it had no use for. A member's
+// machine that is one may be there to talk to.
 func (s *Spec) withNeededPaths() *Spec {
 	hidden := func(node, peer int) bool {
-		endsAtPeer := func(ch Chain) bool { return ch.ExitNode == peer }
-		return node != s.node(s.computer) && s.Nodes[node].Tunnel && slices.ContainsFunc(s.Chains, endsAtPeer) &&
-			!slices.ContainsFunc(s.chainsOf(s.Nodes[node]), endsAtPeer)
+		return node != s.node(s.computer) && s.Nodes[node].Tunnel && s.Nodes[peer].RunsClosedOff() &&
+			slices.ContainsFunc(s.Chains, func(ch Chain) bool { return ch.ExitNode == peer }) && !s.goesOutBy(node, peer)
 	}
-	out := *s
-	out.Paths = slices.DeleteFunc(slices.Clone(s.Paths), func(p Path) bool {
+	out := *s.withPathsToExits()
+	out.Paths = slices.DeleteFunc(slices.Clone(out.Paths), func(p Path) bool {
 		a, b := p.Nodes[0], p.Nodes[len(p.Nodes)-1]
 		return hidden(a, b) || hidden(b, a)
 	})
 	return out.withPathsToTelemetry()
+}
+
+// withPathsToExits adds the ways of each node to the members' machines it goes out through.
+// A path that the spec has to one of those says that the two talk.
+func (s *Spec) withPathsToExits() *Spec {
+	out := s
+	for from, n := range s.Nodes {
+		for _, ch := range s.chainsOf(n) {
+			to := ch.ExitNode
+			if to == from || s.Nodes[to].RunsClosedOff() || out.pathTo(from, to) {
+				continue
+			}
+			for _, nodes := range s.pathsTo(from, to) {
+				next := *out
+				next.Paths = append(slices.Clone(out.Paths), Path{Nodes: nodes, ExitOnly: true})
+				if _, err := next.routes(); err == nil {
+					out = &next
+				}
+			}
+		}
+	}
+	return out
+}
+
+// goesOutBy: a chain of the node ends at exit.
+func (s *Spec) goesOutBy(node, exit int) bool {
+	return slices.ContainsFunc(s.chainsOf(s.Nodes[node]), func(ch Chain) bool { return ch.ExitNode == exit })
 }
 
 // of has the admin's computer in it.
@@ -529,7 +568,7 @@ func (p *planner) addPeersAndRoutes() error {
 	s := p.s
 	// A path's ends are peers, each with its neighbour on the path as a first
 	// hop; every node in between routes to both ends through its neighbours.
-	addPeer := func(at, peer, firstHop int, fastest, follow bool) {
+	addPeer := func(at, peer, firstHop int, fastest, follow, exitOnly bool) {
 		sec := &p.sections[at]
 		j := slices.IndexFunc(sec.Peers, func(pp netmap.Peer) bool { return pp.ID == p.ids[peer] })
 		if j < 0 {
@@ -538,6 +577,7 @@ func (p *planner) addPeersAndRoutes() error {
 				WireGuardKey: p.k.Nodes[s.Nodes[peer].Name].WireGuard,
 				Addresses:    []netip.Addr{p.ipv4[peer], p.ipv6[peer]},
 				Sleeps:       s.Nodes[peer].sleeps(),
+				ExitOnly:     exitOnly && s.goesOutBy(peer, at),
 			})
 			j = len(sec.Peers) - 1
 		}
@@ -549,8 +589,8 @@ func (p *planner) addPeersAndRoutes() error {
 	}
 	for _, path := range s.Paths {
 		a, b := path.Nodes[0], path.Nodes[len(path.Nodes)-1]
-		addPeer(a, b, path.Nodes[1], path.Fastest, false)
-		addPeer(b, a, path.Nodes[len(path.Nodes)-2], false, path.Fastest)
+		addPeer(a, b, path.Nodes[1], path.Fastest, false, path.ExitOnly)
+		addPeer(b, a, path.Nodes[len(path.Nodes)-2], false, path.Fastest, path.ExitOnly)
 	}
 	routes, err := s.routes()
 	if err != nil {

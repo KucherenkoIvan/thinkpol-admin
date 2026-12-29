@@ -68,11 +68,3 @@ func (f *Folder) AddPublic(name string, public []byte) error {
 	}
 	return f.outcome(devmap.WriteNodePublic(f.links.KeysDir, name, pub))
 }
-
-// CanRun refuses LAN or tunnel beside a public port too, which only the spec can say.
-func (f *Folder) CanRun(switches domain.Switches) error {
-	if err := netmap.Switches(switches).CanRun(switches.Ingress); err != nil {
-		return &ports.RefusedError{Reason: err.Error()}
-	}
-	return nil
-}

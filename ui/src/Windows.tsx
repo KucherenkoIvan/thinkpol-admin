@@ -293,7 +293,7 @@ function NodeOnOverlay({ view, node }: { view: View; node: NodeView }) {
         <div className="row mono strong">{node.hostname}</div>
         <div className="row mono">{node.ipv4}</div>
       </Section>
-      {node.closedOff ? (
+      {(node.closedOff || node.letsOut || here.some((n) => n.exitNode === node.id) || sites.some((e) => e.server === node.id)) && (
         <Section title="Traffic out">
           {here
             .filter((n) => n.exitNode === node.id)
@@ -312,11 +312,14 @@ function NodeOnOverlay({ view, node }: { view: View; node: NodeView }) {
                 <span className="mono">all devices</span>
               </div>
             ))}
-          <button className="row" onClick={() => open('sites', node.id)}>
-            Add sites
-          </button>
+          {(node.closedOff || node.letsOut) && (
+            <button className="row" onClick={() => open('sites', node.id)}>
+              Add sites
+            </button>
+          )}
         </Section>
-      ) : (
+      )}
+      {!node.closedOff && (
         <>
           <Section title="Internet through">
             <label className="row">
@@ -324,7 +327,7 @@ function NodeOnOverlay({ view, node }: { view: View; node: NodeView }) {
               <select className="field" value={node.exitNode} onChange={(event) => act({ do: 'exit', on: node.id, to: event.target.value })}>
                 <option value="">none</option>
                 {here
-                  .filter((n) => n.closedOff)
+                  .filter((n) => n.letsOut && n.id !== node.id)
                   .map((n) => (
                     <option key={n.id} value={n.id}>
                       {n.name}
@@ -332,12 +335,14 @@ function NodeOnOverlay({ view, node }: { view: View; node: NodeView }) {
                   ))}
               </select>
             </label>
-            {sites.map((e) => (
-              <div key={e.server} className="row">
-                <span>{e.sites.join(', ')}</span>
-                <span className="mono">{nameOf(view, e.server) || 'direct'}</span>
-              </div>
-            ))}
+            {sites
+              .filter((e) => e.server !== node.id)
+              .map((e) => (
+                <div key={e.server} className="row">
+                  <span>{e.sites.join(', ')}</span>
+                  <span className="mono">{nameOf(view, e.server) || 'direct'}</span>
+                </div>
+              ))}
           </Section>
           <Section title="Talks to">
             <div className="scroll">

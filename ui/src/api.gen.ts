@@ -82,6 +82,7 @@ export type NodeView = {
   id: string
   name: string
   closedOff: boolean
+  letsOut: boolean
   switches: HereSwitch[]
   icon: string
   x: number
