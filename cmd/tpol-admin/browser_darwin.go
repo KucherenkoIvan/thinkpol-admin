@@ -12,3 +12,7 @@ func openBrowser(link string) error {
 	osascript.Stdin = strings.NewReader(`open location "` + link + `"`)
 	return osascript.Run()
 }
+
+func showFile(path string) error { return exec.Command("open", "-R", path).Run() }
+
+func thinkpolProgram() (string, error) { return exec.LookPath("thinkpol") }

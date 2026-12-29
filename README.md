@@ -53,6 +53,8 @@ A backup is as old as its map. What was let in after it has to join again.
 
 An edit is written into `spec.yaml` at once, and only the lines it is about: comments, order and what the canvas doesn't show stay. A device given another exit node keeps its link to the old one, which the spec then says with `chains:`. The spec may be edited by hand as well, also while the app runs; the canvas follows, and Undo starts anew. Cards' places, the history and what the app knows of the machines it set up are in `tpol-admin.db` beside the spec, the host keys you accepted in `known_hosts`.
 
+**Save report** puts a file on the desktop, to send to whoever helps you when something doesn't work: how this computer's thinkpol is and what it logged, without keys, join links or public addresses. The app sends it nowhere.
+
 | Key | |
 |---|---|
 | Cmd or Ctrl+Z, with Shift | undo, redo |

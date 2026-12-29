@@ -33,18 +33,19 @@ let last: Promise<unknown> = Promise.resolve()
 
 // send does one thing at a time, so that they arrive in order.
 export function send(action: Action): Promise<Answer> {
-  const answer = last.then(() => post(action))
+  if (action.do === 'report') return post('report', {}) // it changes nothing here, and may take seconds
+  const answer = last.then(() => post('actions', action))
   last = answer
   return answer
 }
 
-async function post(action: Action): Promise<Answer> {
+async function post(path: string, body: object): Promise<Answer> {
   try {
-    const response = await fetch(url('actions'), { method: 'POST', body: JSON.stringify(action) })
-    const body = await response.json()
-    if (response.ok) return body as ActionResponse
-    const reason: string | undefined = body.error.details?.reason
-    return { refused: reason ?? (body.error.code === 'not_found' ? 'it is no longer there' : 'not saved') }
+    const response = await fetch(url(path), { method: 'POST', body: JSON.stringify(body) })
+    const answer = await response.json()
+    if (response.ok) return answer as ActionResponse
+    const reason: string | undefined = answer.error.details?.reason
+    return { refused: reason ?? (answer.error.code === 'not_found' ? 'it is no longer there' : 'not saved') }
   } catch {
     return { refused: 'not saved' }
   }

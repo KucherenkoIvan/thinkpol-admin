@@ -92,7 +92,7 @@ func serve(ctx context.Context, cfg config, out io.Writer) error {
 	}
 
 	session := web.NewSession(lis.Addr())
-	r := newRouter(lis.Addr(), session, cfg.devUI, page, networkFeature)
+	r := newRouter(lis.Addr(), session, cfg, page, networkFeature)
 
 	_, _ = fmt.Fprintln(out, session.Link())
 	if !cfg.noOpen {
@@ -111,17 +111,19 @@ func serve(ctx context.Context, cfg config, out io.Writer) error {
 	)
 }
 
-func newRouter(addr net.Addr, session *web.Session, devUI string, page http.Handler, networkFeature *network.Feature) *gin.Engine {
+func newRouter(addr net.Addr, session *web.Session, cfg config, page http.Handler, networkFeature *network.Feature) *gin.Engine {
 	r := httpapi.NewRouter(
 		httpapi.WithAllowedHosts(addr.String()),
 		httpapi.WithErrorStatus("not_found", http.StatusNotFound),
 		httpapi.WithErrorStatus("failed", http.StatusInternalServerError),
 	)
 	r.RedirectTrailingSlash = false // gin redirects before any middleware runs
-	r.Use(web.Headers(devUI), session.SameOrigin)
+	r.Use(web.Headers(cfg.devUI), session.SameOrigin)
 	r.GET("/open", session.Open)
 	r.Use(session.RequireCookie) // every route below, unknown ones included
-	networkFeature.RegisterRoutes(r.Group("/api", session.RequireKey))
+	api := r.Group("/api", session.RequireKey)
+	networkFeature.RegisterRoutes(api)
+	api.POST("/report", reportRoute(cfg.socket))
 	r.NoRoute(gin.WrapH(page))
 	return r
 }
