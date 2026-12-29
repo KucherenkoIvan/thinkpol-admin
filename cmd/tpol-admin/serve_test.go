@@ -260,7 +260,7 @@ func TestOnlyTheAdminsBrowserGetsIn(t *testing.T) {
 	routes := []struct{ method, path string }{
 		{"GET", "/"}, {"GET", "/index.html"}, {"GET", "/nowhere"}, {"GET", api}, {"GET", "/api/view/"}, {"POST", post}, {"POST", "/open"},
 		{"GET", "/api/pulls/network/laptop?key=" + admin.key}, {"GET", "/api/samples/laptop~relay?key=" + admin.key},
-		{"GET", "/api/addresses?key=" + admin.key}, {"GET", "/api/recovery-key?key=" + admin.key},
+		{"GET", "/api/addresses?key=" + admin.key}, {"GET", "/api/recovery-key?key=" + admin.key}, {"POST", "/api/report?key=" + admin.key},
 	}
 	for _, r := range routes {
 		if code := stranger.do(r.method, r.path, move, nil).StatusCode; code != http.StatusUnauthorized {
@@ -273,7 +273,7 @@ func TestOnlyTheAdminsBrowserGetsIn(t *testing.T) {
 		}
 	}
 
-	for _, r := range []struct{ method, path string }{{"GET", "/api/view"}, {"GET", "/api/recovery-key"}, {"POST", "/api/actions?key=guess"}} {
+	for _, r := range []struct{ method, path string }{{"GET", "/api/view"}, {"GET", "/api/recovery-key"}, {"POST", "/api/actions?key=guess"}, {"POST", "/api/report"}} {
 		if code := admin.do(r.method, r.path, move, nil).StatusCode; code != http.StatusUnauthorized {
 			t.Errorf("%s %s with the cookie but not the key: %d", r.method, r.path, code)
 		}

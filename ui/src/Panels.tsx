@@ -12,6 +12,15 @@ const Eye = () => (
   </span>
 )
 
+function SaveReport() {
+  const { act } = useHands()
+  return (
+    <button className="flat" title="A file on the desktop to send to whoever helps you" onClick={() => void act({ do: 'report' })}>
+      Save report
+    </button>
+  )
+}
+
 export function TopBar({ view, desk, connected }: { view: View; desk: Desk; connected: boolean }) {
   const { change } = useHands()
   const toggle = (panel: Desk['panel']) =>
@@ -28,6 +37,9 @@ export function TopBar({ view, desk, connected }: { view: View; desk: Desk; conn
           <span className="trouble">{!connected && wrong}</span>
         </div>
         <div />
+        <div>
+          <SaveReport />
+        </div>
       </header>
     )
   return (
@@ -51,6 +63,7 @@ export function TopBar({ view, desk, connected }: { view: View; desk: Desk; conn
         ))}
       </div>
       <div>
+        <SaveReport />
         <button className="flat" aria-pressed={desk.panel === 'defaults'} onClick={() => toggle('defaults')}>
           Defaults
         </button>
