@@ -11,6 +11,8 @@ const paths = {
   undo: 'M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10h-4',
   redo: 'm16 5 4 4-4 4M20 9H10a5 5 0 0 0 0 10h4',
   link: 'M2.6 12a2.4 2.4 0 1 0 4.8 0 2.4 2.4 0 1 0-4.8 0M16.6 12a2.4 2.4 0 1 0 4.8 0 2.4 2.4 0 1 0-4.8 0M7.4 12h9.2',
+  // the apps' eye: its lids, and rings that fill the pupil
+  eye: 'M2.5 12C5.5 7 8.5 5 12 5s6.5 2 9.5 7c-3 5-6 7-9.5 7s-6.5-2-9.5-7zM11.2 12a.8.8 0 1 0 1.6 0 .8.8 0 1 0-1.6 0M9.8 12a2.2 2.2 0 1 0 4.4 0 2.2 2.2 0 1 0-4.4 0',
   key: 'M4 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0M12 12h9M18 12v4',
   globe: 'M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0M4 12h16M12 4c5 5 5 11 0 16M12 4c-5 5-5 11 0 16',
 }
@@ -39,7 +41,7 @@ export const Mark = ({ of }: { of: keyof typeof marks }) => (
 export const Section = ({ title, children }: { title?: string; children: ReactNode }) => (
   <div className="section">
     {title && <h4>{title}</h4>}
-    {children}
+    <div className="group">{children}</div>
   </div>
 )
 

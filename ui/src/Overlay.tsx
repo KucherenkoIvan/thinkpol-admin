@@ -1,5 +1,5 @@
 import { ViewportPortal } from '@xyflow/react'
-import { memo, type ReactNode, useId } from 'react'
+import { memo, type ReactNode } from 'react'
 import type { Route, View } from './api.gen'
 import { cx, useHands } from './desk'
 import { bounds, CARD, curve, line, middle, type Places } from './drawing'
@@ -12,7 +12,6 @@ const Band = memo(function Band({ path, width, look }: { path: string; width: nu
 // from there one band as wide as they are together.
 export function Overlay({ view, places, selected }: { view: View; places: Places; selected: string }) {
   const { open } = useHands()
-  const hatch = useId()
   if (!places.size) return null
   const height = (id: string) => middle(places.get(id)!).y
   const routes = view.routes.filter((r) => places.has(r.device) && places.has(r.server))
@@ -91,12 +90,6 @@ export function Overlay({ view, places, selected }: { view: View; places: Places
         {talks}
       </svg>
       <div className="internet" style={{ left: box.wall, top, width: box.end - box.wall, height: Math.max(box.bottom + 14, free + 6) - top }}>
-        <svg aria-hidden>
-          <pattern id={hatch} width="8.5" height="8.5" patternUnits="userSpaceOnUse">
-            <path d="M0,8.5L8.5,0" />
-          </pattern>
-          <rect width="100%" height="100%" fill={`url(#${hatch})`} />
-        </svg>
         <b>internet</b>
         {doors}
       </div>

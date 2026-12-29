@@ -100,7 +100,7 @@ function Address({ machine: { node, ssh, stage, system, bare } }: { machine: Mac
         }}
       >
         <input
-          className="field mono wide"
+          className="field mono"
           list={`known-${node}`}
           value={text}
           placeholder="root@"
@@ -158,7 +158,7 @@ function Entrance({ machine: { node, address, port, site, portCheck, siteCheck }
         />
         {check && <Mark of={markOf(check)} />}
       </div>
-      {check?.says && <div className={cx('row mono below', check.state !== 'ok' && 'trouble')}>{check.says}</div>}
+      {check?.says && <div className={cx('row mono below', check.state === 'bad' && 'trouble')}>{check.says}</div>}
     </>
   )
   return (
@@ -186,9 +186,7 @@ function Steps({ machine: { steps, says } }: { machine: MachineView }) {
   return (
     <>
       <div className="meter" role="progressbar" aria-valuenow={done} aria-valuemax={steps.length} aria-label="Set up">
-        {Array.from({ length: steps.length && Math.round((done * METER) / steps.length) }, (_, i) => (
-          <i key={i} />
-        ))}
+        <i style={{ width: `${(100 * done) / (steps.length || 1)}%` }} />
       </div>
       {says && (
         <Section>
@@ -211,5 +209,3 @@ function Steps({ machine: { steps, says } }: { machine: MachineView }) {
     </>
   )
 }
-
-const METER = 23 // blocks in a full one
