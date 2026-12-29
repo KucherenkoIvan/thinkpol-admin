@@ -132,7 +132,7 @@ function Frame({ window: { key, kind, on, tab }, view, desk: { layer }, places, 
           ))}
         </div>
       )}
-      <div className={paged ? 'page' : undefined} role={paged ? 'tabpanel' : undefined}>
+      <div role={paged ? 'tabpanel' : undefined}>
         {shown === 'health' && (link ? <LinkHealth view={view} link={link} /> : <NodeHealth view={view} node={node!} links={links} />)}
         {shown === 'defaults' && <Defaults of={node!.defaults} node={on} />}
         {shown === 'settings' && !machine?.bare && children}
@@ -313,7 +313,7 @@ function NodeOnOverlay({ view, node }: { view: View; node: NodeView }) {
               </div>
             ))}
           {(node.closedOff || node.letsOut) && (
-            <button className="row mine" onClick={() => open('sites', node.id)}>
+            <button className="row" onClick={() => open('sites', node.id)}>
               Add sites
             </button>
           )}
@@ -443,11 +443,15 @@ function NodeHealth({ view, node, links }: { view: View; node: NodeView; links: 
           </div>
         </Section>
       )}
-      {links.map((link) => (
-        <Section key={link.id}>
-          <Told told={link.told.find((t) => t.by === node.id) ?? link.told[0]} wrong={link.down} title={nameOf(view, link.from === node.id ? link.to : link.from)} press={() => open('link', link.id, 'health')} />
+      {links.length > 0 && (
+        <Section>
+          {links.map((link) => (
+            <div key={link.id}>
+              <Told told={link.told.find((t) => t.by === node.id) ?? link.told[0]} wrong={link.down} title={nameOf(view, link.from === node.id ? link.to : link.from)} press={() => open('link', link.id, 'health')} />
+            </div>
+          ))}
         </Section>
-      ))}
+      )}
       {problems.length > 0 && (
         <Section title="Problems">
           {problems.map((problem) => (

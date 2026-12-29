@@ -6,6 +6,12 @@ import type { Point } from './drawing'
 import { Age, Field, Icon, KeyField, Mark, Section, when } from './parts'
 import { Close } from './Windows'
 
+const Eye = () => (
+  <span className="eye">
+    <Icon name="eye" />
+  </span>
+)
+
 export function TopBar({ view, desk, connected }: { view: View; desk: Desk; connected: boolean }) {
   const { change } = useHands()
   const toggle = (panel: Desk['panel']) =>
@@ -17,6 +23,7 @@ export function TopBar({ view, desk, connected }: { view: View; desk: Desk; conn
     return (
       <header className="top">
         <div>
+          <Eye />
           <h1>{view.name || 'tpol-admin'}</h1>
           <span className="trouble">{!connected && wrong}</span>
         </div>
@@ -26,8 +33,9 @@ export function TopBar({ view, desk, connected }: { view: View; desk: Desk; conn
   return (
     <header className="top">
       <div>
+        <Eye />
         <h1>{view.name}</h1>
-        <span role="status" className={cx(wrong && 'trouble')}>
+        <span role="status" className={cx(wrong && 'trouble')} title={wrong}>
           {wrong || (view.restoredOf > 0 && `backup · ${when(view.restoredOf)}`) || (view.known > 0 && `${online === nodeCount ? 'all ' : ''}${online} online`)}
         </span>
         <button className="flat" aria-label="Backups" aria-pressed={desk.panel === 'backups'} onClick={() => toggle('backups')}>
