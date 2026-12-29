@@ -104,6 +104,9 @@ export type NodeView = {
   inviteUrl: string
   expires: number
   joinCode: string
+  asksLan: boolean
+  asksTunnel: boolean
+  wayOut: boolean
   wrong: string
   health: NodeHealth
 }

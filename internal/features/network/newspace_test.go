@@ -324,6 +324,13 @@ func TestASpaceWithoutAServer(t *testing.T) {
 	b.twoHomes()
 }
 
+// added is a device that is linked to nothing.
+func (b *beginner) added() (id domain.NodeID) {
+	b.t.Helper()
+	b.ok(b.edits.Act(b.t.Context(), edit.Add(nil, &id)))
+	return id
+}
+
 func (b *beginner) twoHomes() {
 	t := b.t
 	act := func(says string, a domain.Action) {
@@ -376,19 +383,40 @@ func (b *beginner) twoHomes() {
 			t.Errorf("%+v", s)
 		}
 	}
+	b.here.Off()
+	b.healthy(func(h domain.Health) bool { return h.Problem != "" })
+	for what, err := range map[string]error{
+		"pull": b.edits.Pull(t.Context(), domain.Physical, b.added(), me), "new invite": b.edits.NewInvite(t.Context(), device),
+		"approve": b.edits.Approve(t.Context(), device, "", domain.Switches{LAN: true}), "decline": b.edits.Decline(t.Context(), device),
+		"remove": b.edits.Cut(t.Context(), domain.Remove(device)), "publish": b.edits.Publish(t.Context(), false),
+	} {
+		if reason(err) != "this computer isn't connected" {
+			t.Errorf("%s: %v", what, reason(err))
+		}
+	}
+	act("", (*domain.Space).Undo)
+	b.here.Up()
+	b.healthy(func(h domain.Health) bool { return h.Builds[me] == b.space().Last().Last })
 	invite := b.space().Draft.Node(device).Invite
 	if invite == nil || invite.URL == "" {
 		t.Fatalf("no link: %+v", invite)
 	}
 	code, err := b.here.Ask(invite.URL) // as its own thinkpol would
 	b.ok(err)
-	b.healthy(func(h domain.Health) bool { return h.Codes[string(invite.Place)] == code })
-	b.ok(b.edits.Approve(t.Context(), device, code))
+	b.healthy(func(h domain.Health) bool {
+		return h.Requests[string(invite.Place)] == domain.JoinRequest{Code: code, LAN: true, Tunnel: true}
+	})
+	if err := b.edits.Approve(t.Context(), device, code, domain.Switches{}); reason(err) != "switch one on" {
+		t.Errorf("approved with nothing on: %v", reason(err))
+	}
+	if err := b.edits.Approve(t.Context(), device, code, domain.Switches{LAN: true, Tunnel: true}); err == nil {
+		t.Error("a tunnel that leads nowhere")
+	}
+	b.ok(b.edits.Approve(t.Context(), device, code, domain.Switches{LAN: true}))
 	own, err := b.here.Section("")
 	if err != nil || len(own.Inbound) != 1 {
 		t.Fatalf("the map here: %v, %+v", err, own)
 	}
-	// it asked for the tunnel, and the space has no way out for it
 	if n := b.space().Draft.Node(b.node("laptop-2")); n.Tunnel || !n.LAN {
 		t.Errorf("the second computer has %+v", n.Switches)
 	}

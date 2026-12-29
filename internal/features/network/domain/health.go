@@ -24,15 +24,22 @@ type Health struct {
 	// Asked is since when the nodes are asked again and again: silence says something then.
 	// Zero while they only tell what changes.
 	Asked time.Time
-	// Codes are the join codes of the machines that ask to join, by their invites' places:
-	// both screens show the same.
-	Codes map[string]string
+	// Requests are by the places of their invites.
+	Requests map[string]JoinRequest
 	// Refuses are the switches that the map has on for this computer and its config.json
 	// doesn't allow, and Allow is what the admin runs here so that it does.
 	Refuses Switches
 	Allow   string
 	// Sent is when the last map was handed in by the app.
 	Sent time.Time
+}
+
+// Check refuses what goes out from here while nothing is known.
+func (h Health) Check() error {
+	if h.Problem != "" {
+		return Refuse(h.Problem)
+	}
+	return nil
 }
 
 // WithComputer is the health of a space that this computer is to join with its first map:

@@ -121,6 +121,12 @@ func (c *Commands) health(ctx context.Context, space *domain.Space) (domain.Heal
 	return h.WithComputer(state.Computer, state.Last(), state.Restored), err
 }
 
+// connected is the health, or why no map can go out from here.
+func (c *Commands) connected(ctx context.Context, space *domain.Space) (domain.Health, error) {
+	h, err := c.health(ctx, space)
+	return h, errors.Join(err, h.Check())
+}
+
 // SendFirst gives this computer its first map once every machine set up over SSH has it.
 func (c *Commands) SendFirst(ctx context.Context) error {
 	c.mu.Lock()
@@ -162,11 +168,11 @@ func (c *Commands) NewInvite(ctx context.Context, id domain.NodeID) error {
 }
 
 func (c *Commands) invite(ctx context.Context, space *domain.Space, device, server domain.Node) error {
-	via, err := space.NameInMap(server.ID)
+	health, err := c.connected(ctx, space)
 	if err != nil {
 		return err
 	}
-	health, err := c.health(ctx, space)
+	via, err := space.NameInMap(server.ID)
 	if err != nil {
 		return err
 	}
@@ -180,17 +186,21 @@ func (c *Commands) invite(ctx context.Context, space *domain.Space, device, serv
 	return errors.Join(c.sent(err), c.change(ctx, func(s *domain.Space) error { return s.Invited(device.ID, server.ID, *invite) }))
 }
 
-// Approve lets the machine in that shows the join code.
-func (c *Commands) Approve(ctx context.Context, id domain.NodeID, code string) error {
+// Approve lets the machine in that shows the join code, with LAN and Tunnel as the admin has them.
+func (c *Commands) Approve(ctx context.Context, id domain.NodeID, code string, on domain.Switches) error {
 	return c.onWaiting(ctx, id, func(space *domain.Space, device, server domain.Node) error {
+		if on == (domain.Switches{}) {
+			return domain.Refuse("switch one on")
+		}
 		_, err := space.NameInMap(server.ID)
 		exit := ""
-		if err == nil && device.ExitNode != "" {
+		if err == nil && on.Tunnel && device.ExitNode != "" {
 			exit, err = space.NameInMap(device.ExitNode)
 		}
 		if err != nil {
 			return err
 		}
+		device.Switches = on
 		return errors.Join(c.sent(c.builder.Approve(ctx, device, exit, code)), c.refresh(ctx))
 	})
 }
@@ -219,6 +229,9 @@ func (c *Commands) onWaiting(ctx context.Context, id domain.NodeID, do func(spac
 	if err != nil {
 		return err
 	}
+	if _, err := c.connected(ctx, space); err != nil {
+		return err
+	}
 	return do(space, device, server)
 }
 
@@ -233,6 +246,11 @@ func (c *Commands) Cut(ctx context.Context, edit domain.Edit) error {
 	invites, err := space.InvitesEndedBy(edit)
 	if err != nil {
 		return err
+	}
+	if len(invites) > 0 {
+		if _, err := c.connected(ctx, space); err != nil {
+			return err
+		}
 	}
 	for _, invite := range invites {
 		if err := c.sent(c.builder.Decline(ctx, invite.Name)); err != nil {

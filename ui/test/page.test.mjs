@@ -294,6 +294,7 @@ describe('the page', { concurrency: 3 }, () => {
     await page.keyboard.press('Escape')
     await o.pull('tablet', 'laptop', 'link tablet – laptop')
     await o.asks('tablet')
+    assert.equal(await o.card('tablet').getByRole('switch').count(), 1) // LAN: there is no way out
     await o.button('Approve').click()
     await o.window('tablet').waitFor({ state: 'detached' })
     await o.map(2)
@@ -408,6 +409,41 @@ describe('the page', { concurrency: 3 }, () => {
     await restart()
     await o.card('tablet').waitFor()
     await o.changes(0)
+  })
+
+  scenario("a device gets less than it asks for, leaves, and its name goes to the next one", async (o) => {
+    const { page } = o
+    const join = async () => {
+      await o.addDevice('tablet')
+      await o.pull('tablet', 'relay')
+      await o.asks('tablet')
+      await page.keyboard.press('Escape')
+    }
+    const ask = (name, checked) => o.card('tablet').getByRole('switch', { name, checked })
+    await join()
+    await ask('LAN', true).waitFor()
+    await ask('Tunnel', true).click()
+    await ask('LAN', true).click()
+    await o.button('Approve').click()
+    await page.getByRole('alert').getByText('switch one on').waitFor()
+    await ask('LAN', false).click()
+    await o.button('Approve').click()
+    await o.card('tablet').locator('.code').waitFor({ state: 'detached' })
+    await o.button('Overlay').click()
+    await o.card('tablet').getByText('direct').waitFor()
+    await o.button('Network').click()
+
+    await o.card('tablet').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Remove' }).click()
+    await o.list()
+    await o.publish()
+    await o.gone(o.card('tablet'))
+    await o.changes(0)
+    await join()
+    await o.button('Approve').click()
+    await o.card('tablet').locator('.code').waitFor({ state: 'detached' })
+    await o.button('Overlay').click()
+    await o.card('tablet').getByText('via relay-home').waitFor()
   })
 
   scenario('an invite is declined, and only its machine goes out with Approve', async (o) => {
@@ -652,7 +688,11 @@ describe('the page', { concurrency: 3 }, () => {
     await o.changes(0)
 
     o.say('off')
-    await page.getByText('thinkpol is off on this computer').waitFor()
+    await page.getByText("this computer isn't connected").waitFor()
+    await o.undo()
+    await o.addDevice('tablet')
+    await o.pull('tablet', 'relay')
+    await page.getByRole('alert').getByText("this computer isn't connected").waitFor()
     await o.undo()
     o.say('up')
     await page.getByText('3 online', { exact: true }).waitFor()

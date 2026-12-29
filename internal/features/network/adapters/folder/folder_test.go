@@ -841,6 +841,64 @@ func TestARenameMovesThePublicFileOnly(t *testing.T) {
 	}
 }
 
+func TestARemovedNodesNameIsFreeOnceItIsOut(t *testing.T) {
+	o := newAdmin(t, example.Spec)
+	keys := func(name string) string {
+		_, keys, _ := strings.Cut(o.file("keys/"+name+".pub"), "\n") // after the comment, which has a name
+		return keys
+	}
+	nas, desktop := o.id("nas"), o.id("desktop")
+	nasKeys, desktopKeys := keys("nas"), keys("desktop")
+	k := keyfile.NewNodeKeys()
+	machine := keyfile.NodePublic().Text("", map[keyfile.Field]string{
+		keyfile.NodeID(): k.ID.String(), keyfile.MapPublicKey(): k.Map.Public().String(), keyfile.WireGuardPublicKey(): k.WireGuard.Public().String(),
+	})
+	rename := domain.Do(domain.Rename(desktop, "nas"))
+	refused := func(what string, err error) {
+		t.Helper()
+		if taken := (*ports.KeyTakenError)(nil); !errors.As(err, &taken) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+
+	o.do(domain.Do(domain.Remove(nas)))
+	refused("a rename before the map is out", o.try(rename))
+	refused("a machine before the map is out", o.AddPublic("nas", machine))
+	o.do((*domain.Space).Undo)
+	if o.id("nas") != nas || keys("nas") != nasKeys {
+		t.Error("undo didn't bring it back")
+	}
+	o.do(domain.Do(domain.Remove(nas)))
+	if err := example.Build(o.dir); err != nil {
+		t.Fatal(err)
+	}
+
+	o.do(func(s *domain.Space) error { return s.Restore(1) })
+	refused("a machine while the node is back in the draft", o.AddPublic("nas", machine))
+	o.do((*domain.Space).Undo)
+
+	o.do(rename)
+	if keys("nas") != desktopKeys || o.id("nas") != desktop {
+		t.Error("the name leads to the removed node's keys")
+	}
+	o.do(func(s *domain.Space) error { return s.Restore(1) })
+	if o.id("nas") != nas || keys("nas") != nasKeys || keys("desktop") != desktopKeys {
+		t.Error("the earlier map didn't bring them back")
+	}
+	if v := o.view(); v.CantBuild != "" {
+		t.Error(v.CantBuild)
+	}
+	o.do((*domain.Space).TakeAllBack)
+
+	if err := o.AddPublic("nas", machine); err != nil {
+		t.Fatal(err)
+	}
+	refused("the only copy of a machine's keys", o.try(rename))
+	if !strings.Contains(o.file("keys/nas.pub"), k.ID.String()) {
+		t.Error("it is gone")
+	}
+}
+
 // A machine that was set up is a node like those that the admin wrote.
 func TestAMachineInTheSpec(t *testing.T) {
 	o := newAdmin(t, example.Spec)

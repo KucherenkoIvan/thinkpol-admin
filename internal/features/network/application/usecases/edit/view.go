@@ -101,7 +101,10 @@ type NodeView struct {
 	InviteURL  string        `json:"inviteUrl"`
 	Expires    int64         `json:"expires"`
 	JoinCode   string        `json:"joinCode"`
-	Wrong      string        `json:"wrong"` // what is, as the card says it
+	AsksLAN    bool          `json:"asksLan"`
+	AsksTunnel bool          `json:"asksTunnel"`
+	WayOut     bool          `json:"wayOut"` // it may have the tunnel
+	Wrong      string        `json:"wrong"`  // what is, as the card says it
 	Health     NodeHealth    `json:"health"`
 }
 
@@ -401,7 +404,9 @@ func (d drawing) node(n domain.Node) NodeView {
 		v.IPv4 = n.IPv4.String()
 	}
 	if v.Waiting && n.Invite.URL != "" && d.now.Linked(n.ID) { // without a link there is nothing to join
-		v.Invite, v.InviteURL, v.Expires, v.JoinCode = "ready", n.Invite.URL, millis(n.Invite.Expires), d.health.Codes[string(n.Invite.Place)]
+		v.Invite, v.InviteURL, v.Expires = "ready", n.Invite.URL, millis(n.Invite.Expires)
+		asks := d.health.Requests[string(n.Invite.Place)]
+		v.JoinCode, v.AsksLAN, v.AsksTunnel, v.WayOut = asks.Code, asks.LAN, asks.Tunnel, d.now.WayOut(n.ID)
 		if n.Invite.Over {
 			v.Invite = "expired"
 		} else if v.JoinCode != "" {

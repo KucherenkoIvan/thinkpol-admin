@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -86,6 +87,15 @@ func (last *Published) History(keysDir string) ([]PastMap, error) {
 	}
 	slices.SortFunc(all, func(a, b PastMap) int { return int(a.Version) - int(b.Version) }) //nolint:gosec // Unix times
 	return append(all, PastMap{last.Version(), last.Spec, last.keys.Nodes}), nil
+}
+
+// Left says that a machine with these keys was in the space, and isn't in the last map. Its
+// public file may go then: the earlier maps have the keys.
+func Left(history []PastMap, pub NodePublic) bool {
+	has := func(m PastMap) bool {
+		return slices.Contains(slices.Collect(maps.Values(m.Nodes)), pub)
+	}
+	return slices.ContainsFunc(history, has) && !has(history[len(history)-1])
 }
 
 // Preview is what a map built from a spec now would do.

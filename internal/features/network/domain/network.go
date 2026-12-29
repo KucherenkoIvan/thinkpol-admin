@@ -223,6 +223,11 @@ func (n Network) ExitNodeFor(device NodeID) NodeID {
 	return ""
 }
 
+// WayOut says that a device's tunnel would lead somewhere.
+func (n Network) WayOut(device NodeID) bool {
+	return n.Default != "" || n.ExitNodeFor(device) != ""
+}
+
 // SitesThrough no server are the direct ones.
 func (n Network) SitesThrough(server NodeID) []string {
 	var sites []string

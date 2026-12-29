@@ -82,8 +82,8 @@ type Builder interface {
 	LastMap() (sealed []byte, version uint64, err error)
 	// Invite may return an invite with an error: then only its map wasn't sent.
 	Invite(ctx context.Context, device, server string) (*domain.Invite, error)
-	// Approve lets the machine that shows the join code in, as the device is drawn. Exit is
-	// empty for a device that has none.
+	// Approve lets the machine that shows the join code in, with the device's name and
+	// switches. Exit is empty for one that has none of its own.
 	Approve(ctx context.Context, device domain.Node, exit, code string) error
 	Decline(ctx context.Context, invite string) error
 }
@@ -121,9 +121,8 @@ type LiveMap interface {
 	MapFile() string
 	// Trust is the space's public file.
 	Trust() ([]byte, error)
-	// Codes are the join codes of the machines that ask to join, by the places they ask for:
-	// sealed is what they left at the servers.
-	Codes(sealed map[string][]byte) (map[string]string, error)
+	// Requests are by the places they ask for: sealed is what the machines left at the servers.
+	Requests(sealed map[string][]byte) (map[string]domain.JoinRequest, error)
 	// Records opens what a node said of itself, and leaves out what this app has no key for.
 	// Unreadable: the last one is such.
 	Records(node domain.NodeID, sealed [][]byte) (records []domain.Record, unreadable bool, err error)

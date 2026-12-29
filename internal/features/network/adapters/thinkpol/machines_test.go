@@ -32,7 +32,7 @@ func (i *installed) Live() ports.Live {
 	return ports.Live{Space: "home", Version: 7, Nodes: map[netip.Addr]domain.NodeID{netip.MustParseAddr("192.0.2.1"): "laptop"}, Telling: []domain.NodeID{"relay", "far"}, Servers: []domain.NodeID{"relay", "far"}}
 }
 
-func (*installed) Codes(map[string][]byte) (map[string]string, error) { return nil, nil }
+func (*installed) Requests(map[string][]byte) (map[string]domain.JoinRequest, error) { return nil, nil }
 
 func (*installed) Records(_ domain.NodeID, sealed [][]byte) (all []domain.Record, locked bool, err error) {
 	for _, b := range sealed {

@@ -479,6 +479,39 @@ func TestTheSwitchesOfAMachine(t *testing.T) {
 	}
 }
 
+func TestARemovedMachinesNameIsFree(t *testing.T) {
+	s := newSpace(t)
+	spec := s.read("spec.yaml")
+	join := func() keyfile.NodeKeys {
+		t.Helper()
+		k, code := s.machine(s.cli("link", "new", "tv", "-via", "server-1"), "server-1", true, true)
+		s.cli("link", "approve", "tv", code)
+		return k
+	}
+	old := join()
+	s.write("spec.yaml", spec)
+	s.refused("a node tv already", "link", "new", "tv", "-via", "server-1") // the space still has it
+	mustRunCLI(t, "map", "build", "-force", "spec.yaml")
+	s.cli("map", "send")
+	now := join()
+	pub, err := devmap.ReadNodePublic("keys/tv.pub")
+	if err != nil || pub.ID != now.ID || pub.Map != now.Map.Public() {
+		t.Errorf("tv has the keys of %v: %v", pub.ID, err)
+	}
+	mustRunCLI(t, "map", "build", "spec.yaml")
+	s.cli("map", "send")
+	s.open(now)
+	m, err := netmap.Verify(s.env, s.trust)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Open(old.Map); err == nil {
+		t.Error("the removed machine is back")
+	}
+	nodeKeys(t, "keys", "radio")
+	s.refused("never in the space", "link", "new", "radio", "-via", "server-1")
+}
+
 func TestDeclinedAndEndedLinks(t *testing.T) {
 	s := newSpace(t)
 	text := s.cli("link", "new", "olya", "-via", "server-2")

@@ -51,7 +51,7 @@ type Machines struct {
 	pages   int       // that are open
 	close   int       // of them, those that look at one node
 	asked   time.Time // since when the nodes say it again and again
-	codes   map[string]string
+	asks    map[string]domain.JoinRequest
 	self    domain.NodeID
 }
 
@@ -141,7 +141,7 @@ func (m *Machines) Run(ctx context.Context) error {
 			return nil
 		}
 		m.mu.Lock()
-		m.status, m.servers, m.told, m.codes, m.self, m.asked = nil, nil, nil, nil, "", time.Time{}
+		m.status, m.servers, m.told, m.asks, m.self, m.asked = nil, nil, nil, nil, "", time.Time{}
 		m.health = domain.Health{Problem: short(links.Explain(err)), Sent: m.sent}
 		m.mu.Unlock()
 		m.changed()
@@ -200,7 +200,7 @@ func (m *Machines) follow(ctx context.Context) error {
 		}
 		m.mu.Lock()
 		if now.tun != asked.tun {
-			m.self, m.servers, m.told, m.codes = "", nil, nil, nil
+			m.self, m.servers, m.told, m.asks = "", nil, nil, nil
 		}
 		maps.DeleteFunc(m.servers, func(id string, _ *localapiv1.WatchServersResponse) bool { return !slices.Contains(servers, id) })
 		// After a sleep it takes the nodes a while to answer again.
@@ -282,9 +282,9 @@ func (m *Machines) ask(ctx context.Context, q question, servers []string) {
 		}
 		if !reflect.DeepEqual(sealed, asking) { // a code takes a second to make
 			m.mu.Unlock()
-			codes, err := m.folder.Codes(sealed)
+			asks, err := m.folder.Requests(sealed)
 			if m.mu.Lock(); err == nil {
-				m.codes, asking = codes, sealed
+				m.asks, asking = asks, sealed
 			}
 		}
 		m.show(m.folder.Live())
@@ -337,7 +337,7 @@ func (m *Machines) took(st *localapiv1.Status) {
 
 // show makes what Health says from all that is known, and unlocks.
 func (m *Machines) show(live ports.Live) {
-	h := domain.Health{Newer: m.status.GetSpaceId() == live.Space && m.status.GetMapVersion() > live.Version, Self: m.self, Problem: problem(m.status, live), Codes: m.codes, Sent: m.sent}
+	h := domain.Health{Newer: m.status.GetSpaceId() == live.Space && m.status.GetMapVersion() > live.Version, Self: m.self, Problem: problem(m.status, live), Requests: m.asks, Sent: m.sent}
 	runs := live.Space != "" && m.status.GetSpaceId() == live.Space
 	if h.Joins = h.Problem == "" && !runs; h.Joins { // its addresses are another space's
 		h.Self = ""
@@ -433,7 +433,7 @@ func problem(st *localapiv1.Status, live ports.Live) string {
 	case st.GetRemoved():
 		return "this computer isn't in the space"
 	case st.GetDataPlane() == nil:
-		return "thinkpol is off on this computer"
+		return "this computer isn't connected"
 	}
 	return ""
 }
