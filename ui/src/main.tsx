@@ -61,7 +61,7 @@ function App() {
   useEffect(() => {
     if (!view) return
     const publishing = isPublishing(view)
-    const done = wasPublishing.current && !publishing && !view.unsent
+    const done = wasPublishing.current
     wasPublishing.current = publishing
     if (publishing || toPublish(view)) return
     change(({ panel }) => (panel === 'publish' ? { panel: done && view.upToDate < view.known ? 'maps' : '' } : {}))

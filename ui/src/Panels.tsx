@@ -35,7 +35,7 @@ export function TopBar({ view, desk, connected }: { view: View; desk: Desk; conn
       <div>
         <Eye />
         <h1>{view.name}</h1>
-        <span role="status" className={cx(wrong && 'trouble')}>
+        <span role="status" className={cx(wrong && 'trouble')} title={wrong}>
           {wrong || (view.restoredOf > 0 && `backup · ${when(view.restoredOf)}`) || (view.known > 0 && `${online === nodeCount ? 'all ' : ''}${online} online`)}
         </span>
         <button className="flat" aria-label="Backups" aria-pressed={desk.panel === 'backups'} onClick={() => toggle('backups')}>

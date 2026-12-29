@@ -437,7 +437,6 @@ describe('the page', { concurrency: 3 }, () => {
   scenario('what the admin opens while a map goes out stays open', async (o) => {
     const { page } = o
     const rename = async (name, to) => {
-      await o.open(name)
       await o.window(name).getByLabel('Name').fill(to)
       await page.keyboard.press('Enter')
     }
@@ -451,6 +450,7 @@ describe('the page', { concurrency: 3 }, () => {
     })
     o.say('down relay') // the map goes out for as long as it doesn't answer
     await page.locator('.alarm').waitFor()
+    await o.open('desktop')
     await rename('desktop', 'desk')
     await o.list()
     await o.publish()

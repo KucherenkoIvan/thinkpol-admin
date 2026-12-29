@@ -100,7 +100,7 @@ function Address({ machine: { node, ssh, stage, system, bare } }: { machine: Mac
         }}
       >
         <input
-          className="field mono wide"
+          className="field mono"
           list={`known-${node}`}
           value={text}
           placeholder="root@"

@@ -65,7 +65,6 @@ button:disabled {
   color: var(--broken);
 }
 
-.strong,
 .row.strong,
 .row .strong {
   color: var(--ink);
@@ -73,14 +72,6 @@ button:disabled {
 
 .row.mine {
   color: var(--new);
-}
-
-button.row.mine {
-  color: var(--chosen-line);
-}
-
-button.row.mine:hover {
-  color: var(--ink);
 }
 
 .icon {
@@ -120,7 +111,7 @@ button.row.mine:hover {
 
 .top > :first-child {
   display: grid;
-  grid-template: auto auto / auto auto 1fr;
+  grid-template: auto auto / auto minmax(0, max-content) 1fr;
   column-gap: 10px;
   justify-items: start;
   line-height: 1.25;
@@ -166,7 +157,10 @@ button.row.mine:hover {
 .top h1 + span {
   grid-area: 2 / 2;
   font: var(--font-figures);
+  max-width: 100%;
+  overflow: hidden;
   line-height: 1.25;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -595,19 +589,13 @@ main {
   stroke: var(--ink);
 }
 
-.wire.on .line,
-.react-flow__edge:focus-visible .line {
+.wire.on .line {
   stroke: var(--chosen-line);
-}
-
-.react-flow__edge:focus-visible {
-  outline: 0; /* its line shows it, a box around a slanting one is no help */
 }
 
 .wire.on .line,
 .wire.new .line,
-.wire.broken .line,
-.react-flow__edge:focus-visible .line {
+.wire.broken .line {
   stroke-width: calc(var(--stroke-strong) + var(--busy));
 }
 
@@ -630,7 +618,7 @@ main {
   opacity: 0.22;
 }
 
-[data-layer='overlay'] .react-flow__edges {
+[data-layer='overlay'] .react-flow__edges:not(:has(:focus-visible)) {
   opacity: 0.3;
 }
 
@@ -649,6 +637,15 @@ main {
 
 [data-layer='overlay'] .wire .flow {
   display: none;
+}
+
+.react-flow__edge:focus-visible {
+  outline: 0; /* its line shows it, a box around a slanting one is no help */
+}
+
+.canvas .react-flow__edge:focus-visible .line {
+  stroke: var(--chosen-line);
+  stroke-width: calc(var(--stroke-strong) + var(--busy));
 }
 
 .pulled path {
@@ -785,6 +782,10 @@ main {
   color: var(--broken);
 }
 
+.button.remove:hover {
+  background: var(--broken-tint);
+}
+
 .button.square {
   display: grid;
   width: 32px;
@@ -845,6 +846,7 @@ select.field:hover {
 }
 
 .row .field.changed {
+  background-color: var(--new-tint);
   color: var(--new);
 }
 
@@ -855,10 +857,6 @@ select.field:hover {
 
 .defaults .field {
   width: 112px;
-}
-
-.defaults .below {
-  margin-right: 0;
 }
 
 .row .field.port {
@@ -1114,7 +1112,7 @@ button.row:focus-visible {
   outline-offset: -2px;
 }
 
-.row.old,
+.row.old > span,
 .was {
   text-decoration: line-through;
 }
@@ -1348,11 +1346,10 @@ button.row:focus-visible {
 }
 
 .list li:hover:has(.small) {
-  background: var(--control);
+  background: var(--new-tint);
 }
 
 .list .small {
-  background: var(--card);
   opacity: 0;
 }
 

@@ -132,7 +132,7 @@ function Frame({ window: { key, kind, on, tab }, view, desk: { layer }, places, 
           ))}
         </div>
       )}
-      <div className={paged ? 'page' : undefined} role={paged ? 'tabpanel' : undefined}>
+      <div role={paged ? 'tabpanel' : undefined}>
         {shown === 'health' && (link ? <LinkHealth view={view} link={link} /> : <NodeHealth view={view} node={node!} links={links} />)}
         {shown === 'defaults' && <Defaults of={node!.defaults} node={on} />}
         {shown === 'settings' && !machine?.bare && children}
@@ -312,7 +312,7 @@ function NodeOnOverlay({ view, node }: { view: View; node: NodeView }) {
                 <span className="mono">all devices</span>
               </div>
             ))}
-          <button className="row mine" onClick={() => open('sites', node.id)}>
+          <button className="row" onClick={() => open('sites', node.id)}>
             Add sites
           </button>
         </Section>
