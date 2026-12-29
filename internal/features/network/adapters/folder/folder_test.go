@@ -856,7 +856,7 @@ func TestARemovedNodesNameIsFreeOnceItIsOut(t *testing.T) {
 	rename := domain.Do(domain.Rename(desktop, "nas"))
 	refused := func(what string, err error) {
 		t.Helper()
-		if taken := (*ports.KeyTakenError)(nil); !errors.As(err, &taken) {
+		if no := (*ports.RefusedError)(nil); !errors.As(err, &no) || no.Reason != "nas is in the space until you publish" {
 			t.Errorf("%s: %v", what, err)
 		}
 	}
@@ -874,7 +874,9 @@ func TestARemovedNodesNameIsFreeOnceItIsOut(t *testing.T) {
 	}
 
 	o.do(func(s *domain.Space) error { return s.Restore(1) })
-	refused("a machine while the node is back in the draft", o.AddPublic("nas", machine))
+	if taken := (*ports.KeyTakenError)(nil); !errors.As(o.AddPublic("nas", machine), &taken) {
+		t.Error("the name of a node that is back in the draft is free")
+	}
 	o.do((*domain.Space).Undo)
 
 	o.do(rename)
@@ -893,7 +895,9 @@ func TestARemovedNodesNameIsFreeOnceItIsOut(t *testing.T) {
 	if err := o.AddPublic("nas", machine); err != nil {
 		t.Fatal(err)
 	}
-	refused("the only copy of a machine's keys", o.try(rename))
+	if taken := (*ports.KeyTakenError)(nil); !errors.As(o.try(rename), &taken) {
+		t.Error("the only copy of a machine's keys isn't in the way")
+	}
 	if !strings.Contains(o.file("keys/nas.pub"), k.ID.String()) {
 		t.Error("it is gone")
 	}

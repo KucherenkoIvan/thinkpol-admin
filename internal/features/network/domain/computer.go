@@ -17,10 +17,7 @@ func (s SpaceSnapshot) CheckComputer(on Switches) error {
 	if on.ToAllow() != (Switches{}) {
 		return Refuse("this computer takes LAN and Tunnel only")
 	}
-	if on == (Switches{}) {
-		return Refuse("switch one on")
-	}
-	return nil
+	return on.Some()
 }
 
 // AddComputer puts this computer into the draft as the node that its keys make it. In the

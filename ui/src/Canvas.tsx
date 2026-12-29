@@ -82,7 +82,8 @@ const Card = memo(function Card({ data }: NodeProps<CardNode>) {
 function Answer({ node }: { node: NodeView }) {
   const { act, publish } = useHands()
   const [lan, setLan] = useState(node.asksLan)
-  const [tunnel, setTunnel] = useState(node.asksTunnel)
+  const [chosen, setTunnel] = useState<boolean>()
+  const tunnel = chosen ?? (node.asksTunnel || node.exitNode !== '')
   return (
     <span className="answer nodrag nopan" onClick={(event) => event.stopPropagation()}>
       <span>

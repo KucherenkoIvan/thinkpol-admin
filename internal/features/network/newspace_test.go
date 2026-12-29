@@ -2,6 +2,8 @@ package network_test
 
 import (
 	"context"
+	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/KucherenkoIvan/go-kernel/ddd"
 
+	"github.com/KucherenkoIvan/thinkpol-vpn/keyfile"
 	localapiv1 "github.com/KucherenkoIvan/thinkpol-vpn/proto/gen/thinkpol/localapi/v1"
 
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/devmap"
@@ -143,6 +146,31 @@ func TestTheFirstMapComesHereLast(t *testing.T) {
 	}
 	if len(b.space().Maps) != 1 || b.here.Handed != 1 {
 		t.Errorf("%d maps, %d handed in", len(b.space().Maps), b.here.Handed)
+	}
+}
+
+// A space made here has no default exit node.
+func TestADeviceGetsTheTunnelThroughTheOnlyWayOut(t *testing.T) {
+	b := newBeginner(t)
+	server := b.drawn()
+	b.ok(b.edits.Act(t.Context(), domain.Do(domain.Rename(server, "relay"))))
+	b.publish()
+	b.healthy(func(h domain.Health) bool { return inSpace(h) && h.Builds[server] == b.space().Last().Last })
+	var device domain.NodeID
+	b.ok(b.edits.Act(t.Context(), edit.Add(nil, &device)))
+	b.ok(b.edits.Pull(t.Context(), domain.Physical, device, server))
+	invite := b.space().Draft.Node(device).Invite
+	var k keyfile.NodeKeys // the servers that Ask plays have theirs in the folder
+	b.ok(json.Unmarshal([]byte(b.there.Keys()), &k))
+	b.ok(os.WriteFile(filepath.Join(b.dir, "keys", keyfile.NodeKeyFile("relay")), []byte(keyfile.NodeKey().Text("", map[keyfile.Field]string{
+		keyfile.NodeID(): k.ID.String(), keyfile.MapPrivateKey(): hex.EncodeToString(k.Map[:]), keyfile.WireGuardPrivateKey(): hex.EncodeToString(k.WireGuard[:]),
+	})), 0o600))
+	code, err := b.here.Ask(invite.URL)
+	b.ok(err)
+	b.healthy(func(h domain.Health) bool { return h.Requests[string(invite.Place)].Tunnel })
+	b.ok(b.edits.Approve(t.Context(), device, code, domain.Switches{LAN: true, Tunnel: true}))
+	if n := b.space().Last().Network.Node(b.node("laptop-2")); n == nil || !n.Tunnel || n.ExitNode != server {
+		t.Errorf("it is in the map as %+v", n)
 	}
 }
 

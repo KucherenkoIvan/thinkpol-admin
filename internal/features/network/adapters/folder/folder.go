@@ -65,6 +65,7 @@ type reading struct {
 	lacks domain.Part // of a new space, and nothing but its name is read then
 	name  string
 
+	all    []devmap.PastMap
 	maps   []domain.Map // the live one first
 	past   []source     // theirs
 	known  map[domain.NodeID]devmap.NodePublic
@@ -179,7 +180,7 @@ func (f *Folder) read() (reading, error) {
 }
 
 func (f *Folder) readMaps(r *reading) error {
-	r.places, r.known, r.maps, r.past, r.live = nil, map[domain.NodeID]devmap.NodePublic{}, nil, nil, ports.Live{}
+	r.places, r.all, r.known, r.maps, r.past, r.live = nil, nil, map[domain.NodeID]devmap.NodePublic{}, nil, nil, ports.Live{}
 	if devmap.NeverBuilt(f.links.KeysDir, f.links.Map) {
 		_, err := devmap.LoadKeys(f.links.KeysDir, &devmap.Spec{})
 		return err
@@ -192,6 +193,7 @@ func (f *Folder) readMaps(r *reading) error {
 	if err != nil {
 		return err
 	}
+	r.all = all
 	for _, p := range published.Places() {
 		r.places = append(r.places, domain.Place{
 			Node: domain.NodeID(p.Node), Approved: p.Decision == devmap.Approved, Declined: p.Decision == devmap.Declined, Until: p.Until,
@@ -508,8 +510,10 @@ func (f *Folder) nameFree(r reading, name string, pub devmap.NodePublic) (there 
 		return false, nil
 	case err == nil && has == pub:
 		return true, nil
-	case err == nil && r.known[id] == has && len(r.maps) > 0 && r.maps[0].Network.Node(id) == nil && r.shown.Node(id) == nil:
+	case err == nil && r.shown.Node(id) == nil && devmap.Left(r.all, has):
 		return false, nil
+	case err == nil && r.shown.Node(id) == nil && len(r.maps) > 0 && r.maps[0].Network.Node(id) != nil:
+		return false, &ports.RefusedError{Reason: name + " is in the space until you publish"}
 	}
 	return false, &ports.KeyTakenError{File: "keys/" + keyfile.NodePublicFile(name)}
 }

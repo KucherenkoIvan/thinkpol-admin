@@ -63,6 +63,14 @@ func (s Switches) Without(o Switches) Switches {
 	return s
 }
 
+// Some refuses none.
+func (s Switches) Some() error {
+	if s == (Switches{}) {
+		return Refuse("switch one on")
+	}
+	return nil
+}
+
 // ToAllow are those that the machine's own config.json has to allow.
 func (s Switches) ToAllow() Switches {
 	return Switches{Ingress: s.Ingress, Relay: s.Relay, Egress: s.Egress}

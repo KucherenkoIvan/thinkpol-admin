@@ -406,7 +406,7 @@ func (d drawing) node(n domain.Node) NodeView {
 	if v.Waiting && n.Invite.URL != "" && d.now.Linked(n.ID) { // without a link there is nothing to join
 		v.Invite, v.InviteURL, v.Expires = "ready", n.Invite.URL, millis(n.Invite.Expires)
 		asks := d.health.Requests[string(n.Invite.Place)]
-		v.JoinCode, v.AsksLAN, v.AsksTunnel, v.WayOut = asks.Code, asks.LAN, asks.Tunnel, d.now.WayOut(n.ID)
+		v.JoinCode, v.AsksLAN, v.AsksTunnel, v.WayOut = asks.Code, asks.LAN, asks.Tunnel, len(d.now.WaysOut(n.ID)) > 0
 		if n.Invite.Over {
 			v.Invite = "expired"
 		} else if v.JoinCode != "" {

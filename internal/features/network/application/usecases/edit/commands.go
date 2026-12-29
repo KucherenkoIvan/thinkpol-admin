@@ -189,16 +189,21 @@ func (c *Commands) invite(ctx context.Context, space *domain.Space, device, serv
 // Approve lets the machine in that shows the join code, with LAN and Tunnel as the admin has them.
 func (c *Commands) Approve(ctx context.Context, id domain.NodeID, code string, on domain.Switches) error {
 	return c.onWaiting(ctx, id, func(space *domain.Space, device, server domain.Node) error {
-		if on == (domain.Switches{}) {
-			return domain.Refuse("switch one on")
-		}
-		_, err := space.NameInMap(server.ID)
-		exit := ""
-		if err == nil && on.Tunnel && device.ExitNode != "" {
-			exit, err = space.NameInMap(device.ExitNode)
-		}
-		if err != nil {
+		if err := on.Some(); err != nil {
 			return err
+		}
+		if _, err := space.NameInMap(server.ID); err != nil {
+			return err
+		}
+		exit := ""
+		if on.Tunnel {
+			way, err := space.Snapshot().Draft.TunnelExit(id)
+			if err == nil && way != "" {
+				exit, err = space.NameInMap(way)
+			}
+			if err != nil {
+				return err
+			}
 		}
 		device.Switches = on
 		return errors.Join(c.sent(c.builder.Approve(ctx, device, exit, code)), c.refresh(ctx))

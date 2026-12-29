@@ -597,13 +597,24 @@ func TestADeviceJoins(t *testing.T) {
 		t.Error(err)
 	}
 	h.Requests["abc"] = JoinRequest{Code: "123 456", Tunnel: true}
-	if n := node(t, s, h, id); n.JoinCode != "123 456" || n.Invite != "opened" || n.AsksLAN || !n.AsksTunnel || n.WayOut {
+	if n := node(t, s, h, id); n.JoinCode != "123 456" || n.Invite != "opened" || n.AsksLAN || !n.AsksTunnel || !n.WayOut {
 		t.Fatalf("%+v", n)
 	}
-	do(t, s, Do(SetExit(id, "relay")))
-	if !node(t, s, h, id).WayOut {
-		t.Error("no way out, and it has an exit node")
+	n := s.Snapshot().Draft
+	ways := func(want ...NodeID) {
+		t.Helper()
+		if got := n.WaysOut(id); !slices.Equal(got, want) {
+			t.Errorf("ways out: %q, want %q", got, want)
+		}
 	}
+	ways("relay-home", "relay")
+	n.Default = "relay-home"
+	ways("relay-home")
+	do(t, s, Do(SetExit(id, "relay")))
+	n = s.Snapshot().Draft
+	ways("relay")
+	n.Default = "relay-home"
+	ways("relay")
 	for _, back := range []Action{(*Space).TakeAllBack, func(s *Space) error { return s.Restore(1) }} {
 		do(t, s, back)
 		if n := node(t, s, h, id); !n.Waiting || n.ExitNode != "relay" || n.Invite != "opened" {
