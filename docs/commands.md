@@ -18,6 +18,8 @@ The commands that make a space's signed maps from a YAML spec. `tpol-admin <comm
 
 A node's own keys are made on that machine by `thinkpol keygen`; the builder needs only their public file.
 
+`tpol-admin version` prints which version it is.
+
 ## Letting a machine in by a join link
 
 Run these in the space's folder, on one of its devices with thinkpol running. The space's last map must be built and sent.

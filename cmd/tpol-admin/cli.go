@@ -29,6 +29,7 @@ func commands() []command {
 		{"link approve", "<name> <join code> [-name new] [-lan=false] [-tunnel=false] [-spec file]", "let the machine that shows this join code into the space", runLinkApprove},
 		{"link decline", "<name>", "end a join link; the machine that waits is told", runLinkDecline},
 		{"lists build", "[-format v2fly|dbip] [-only ru,by] [-out dir] <source>", "build GeoIP list blobs (<out>/<name>.geoip) from a local v2fly geoip.dat or DB-IP Lite CSV; prints the source's attribution", runListsBuild},
+		{"version", "", "print the version", runVersion},
 	}
 }
 
