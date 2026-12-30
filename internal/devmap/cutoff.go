@@ -215,13 +215,27 @@ func (m *mapShape) groups(works func(path []string) bool) map[string]string {
 	return group
 }
 
+// cutOff is for the map that was planned last.
+func (s *Secrets) cutOff(order []string) []CutNode {
+	computer := ""
+	if !s.computer.IsZero() {
+		computer = s.computer.String()
+	}
+	return s.last.cutOff(s.next, order, computer)
+}
+
 // CutNode is one that a map cuts off, why, and what to do instead.
 type CutNode struct{ Name, Reason, instead string }
 
 // cutOff returns the nodes, of those in both maps, that next would separate from
 // the others: neither next nor the map after it could reach them through the
-// network. Those that nothing reached before either aren't among them.
-func (m *mapShape) cutOff(next *mapShape, order []string) []CutNode {
+// network. Those that nothing reached before either aren't among them, nor is one that
+// stays alone in the space: there is nobody to be cut off from. The maps go out from the
+// computer, the admin's, which is empty where that is unknown.
+func (m *mapShape) cutOff(next *mapShape, order []string, computer string) []CutNode {
+	if _, stays := next.Nodes[computer]; len(next.Nodes) == 1 && (stays || computer == "") {
+		return nil
+	}
 	was := m.groups(func([]string) bool { return true })
 	now := m.groups(func(path []string) bool { return m.breaks(next, path) == nil })
 	order = slices.DeleteFunc(slices.Clone(order), func(id string) bool { return now[id] == "" })
@@ -238,6 +252,9 @@ func (m *mapShape) cutOff(next *mapShape, order []string) []CutNode {
 		if g := now[id]; hasServer[g] && size[g] > size[network[was[id]]] {
 			network[was[id]] = g
 		}
+	}
+	if network[was[computer]] == "" { // no server stays with it
+		network[was[computer]] = now[computer]
 	}
 	var cut []CutNode
 	for _, id := range order {

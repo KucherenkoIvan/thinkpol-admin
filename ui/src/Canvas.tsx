@@ -83,7 +83,7 @@ function Answer({ node }: { node: NodeView }) {
   const { act, publish } = useHands()
   const [lan, setLan] = useState(node.asksLan)
   const [chosen, setTunnel] = useState<boolean>()
-  const tunnel = chosen ?? (node.asksTunnel || node.exitNode !== '')
+  const tunnel = node.wayOut && !node.noWay && (chosen ?? (node.asksTunnel || node.exitNode !== ''))
   return (
     <span className="answer nodrag nopan" onClick={(event) => event.stopPropagation()}>
       <span>
@@ -91,12 +91,12 @@ function Answer({ node }: { node: NodeView }) {
         <Switch label="LAN" on={lan} press={() => setLan(!lan)} />
       </span>
       {node.wayOut && (
-        <span>
-          Tunnel
-          <Switch label="Tunnel" on={tunnel} press={() => setTunnel(!tunnel)} />
+        <span className={cx(node.noWay && 'no-way')} title={node.noWay && `No way to ${node.noWay}`}>
+          <span className="cut">{node.noWay ? `No way to ${node.noWay}` : 'Tunnel'}</span>
+          <Switch label="Tunnel" on={tunnel} disabled={node.noWay !== ''} press={() => setTunnel(!tunnel)} />
         </span>
       )}
-      <button className="button main" onClick={() => publish({ do: 'approve', on: node.id, to: node.joinCode, lan, tunnel: node.wayOut && tunnel })}>
+      <button className="button main" onClick={() => publish({ do: 'approve', on: node.id, to: node.joinCode, lan, tunnel })}>
         Approve
       </button>
       <button className="button" onClick={() => act({ do: 'decline', on: node.id })}>

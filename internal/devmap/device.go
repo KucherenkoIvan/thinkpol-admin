@@ -63,15 +63,17 @@ func (s *Spec) AddDevice(d Device) (_ *Spec, unreachable []string, err error) {
 			return nil, nil, err
 		}
 		node = append(node, settings...)
+		if exit := s.unreached(server, exits); exit != "" {
+			return nil, nil, fmt.Errorf("%s: no way from %s to the exit node %s", s.File, d.Server, exit)
+		}
 		for _, exit := range exits {
-			member := !s.Nodes[exit].RunsClosedOff() // the map has the way (withPathsToExits)
-			if member && len(s.ways(server, exit)) == 0 || !member && !addPaths(exit) {
-				return nil, nil, fmt.Errorf("%s: no way from %s to the exit node %s", s.File, d.Server, s.Nodes[exit].Name)
+			if s.Nodes[exit].RunsClosedOff() { // to a member's machine the map has the way (withPathsToExits)
+				addPaths(exit)
 			}
 		}
 	}
 	for i, n := range s.Nodes {
-		if d.LAN && n.LAN && !addPaths(i) {
+		if d.LAN && n.LAN && i != server && !addPaths(i) {
 			unreachable = append(unreachable, n.Name)
 		}
 	}
@@ -91,6 +93,26 @@ func (s *Spec) AddDevice(d Device) (_ *Spec, unreachable []string, err error) {
 		return nil, nil, fmt.Errorf("with %s added: %w", d.Name, err)
 	}
 	return out, unreachable, nil
+}
+
+// NoWayOut is an exit node that the tunnel of a device at a server needs, with this exit
+// for its own, and that it can't have from there. Empty: AddDevice finds them all.
+func (s *Spec) NoWayOut(server, exit string) string {
+	at := s.node(server)
+	if !s.Nodes[s.node(exit)].Egress {
+		return exit
+	}
+	_, exits, _ := s.tunnelNeeds(at, exit) // only without an exit is there an error
+	return s.unreached(at, exits)
+}
+
+func (s *Spec) unreached(server int, exits []int) string {
+	for _, exit := range exits {
+		if len(s.ways(server, exit)) == 0 {
+			return s.Nodes[exit].Name
+		}
+	}
+	return ""
 }
 
 // tunnelNeeds are the settings and the exit nodes, the server left out, that the

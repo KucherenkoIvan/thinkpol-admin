@@ -98,6 +98,9 @@ type Ahead struct {
 	Problem   string
 	CutOff    []CutOff
 	Reconnect []Pair
+	// NoWay has the exit nodes that can't be reached from where a device joins: by that node
+	// and the exit node that its tunnel is to have. A site's exit node may be the one.
+	NoWay map[NodeID]map[NodeID]NodeID
 	// Unseen: the draft differs in what the canvas doesn't show, too. Seen is a
 	// spec without that, if there is one.
 	Unseen bool

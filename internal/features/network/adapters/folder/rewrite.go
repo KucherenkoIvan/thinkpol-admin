@@ -137,8 +137,11 @@ func (s *source) setNodes(want domain.Network, before []source) error {
 			s.ids[o.Name] = o.ID
 			continue
 		}
-		name := before[i].name(o.ID)
-		if err := s.take(s.CopyNode(before[i].Spec, name)); err != nil {
+		name, now := before[i].name(o.ID), map[string]string{}
+		for name, id := range before[i].ids {
+			now[name] = s.name(id)
+		}
+		if err := s.take(s.CopyNode(before[i].Spec, name, now)); err != nil {
 			return err
 		}
 		s.ids[name] = o.ID

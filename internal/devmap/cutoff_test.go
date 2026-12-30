@@ -108,6 +108,8 @@ func TestAMapThatCutsNodesOff(t *testing.T) {
 		{"a transport of a link goes", pairSpec, []string{"paths:", "links: [{between: [s, a], transports: [udp]}]\npaths:"}, nil, ""},
 		{"a link turns to the other transport", pairSpec + "links: [{between: [a, s], transports: [udp]}]\n", []string{"[udp]", "[reality]"}, []string{"a"}, "transport"},
 		{"a p2p link is added", pairSpec, []string{"paths:", "links: [{between: [s, a], transports: [p2p, udp]}]\npaths:"}, nil, ""},
+		{"only one stays, without its server", pairSpec, []string{pairSpec, "nodes: [{name: a}]\n"}, nil, ""},
+		{"only one stays, without the home computer it met", homesSpec, []string{homesSpec, "nodes: [{name: a}]\n"}, nil, ""},
 		{"only the p2p link of a link stays", homeWithUDP, []string{"[p2p, udp]", "[p2p]", "  - [a, home]\n", "  - [a, home]\n  - [a, relay, home]\n"}, []string{"home"}, "a"},
 		{"a p2p link goes", homeSpec, []string{"  - [a, home]\n", "", "links:\n  - {between: [a, home], transports: [p2p]}\n", ""}, nil, ""},
 		{"the only link of a home computer goes", homesSpec, []string{"  - [a, s]\n", "", "links:\n  - {between: [a, s], transports: [p2p]}\n", ""}, []string{"a"}, "link to s"},
@@ -165,6 +167,47 @@ func TestAMapThatCutsNodesOff(t *testing.T) {
 				t.Errorf("the same spec after the forced map: %v", err)
 			}
 		})
+	}
+}
+
+// The maps go out from the admin's computer: without a server it is the others that are cut
+// off from it, but for those that find it by themselves.
+func TestTheLastServerGoes(t *testing.T) {
+	const s = `  - {name: s, lan: false, tunnel: false, endpoints: ["udp://192.0.2.1:4500"], ingress: true}` + "\n"
+	const spec = `space: {name: home, stun: ["192.0.2.7:3478"], nostr: ["wss://192.0.2.17"]}
+nodes:
+  - {name: home, ingress: true}
+` + s + `  - {name: phone}
+  - {name: far}
+links: [{between: [phone, home], transports: [p2p]}]
+paths:
+  - [phone, home]
+  - [home, s]
+  - [far, s]
+`
+	without := strings.NewReplacer(s, "", "  - [home, s]\n", "", "  - [far, s]\n", "")
+	for _, tt := range []struct {
+		name, computer, next string
+		cut                  []string
+	}{
+		{"from the home computer", "home", without.Replace(spec), []string{"far"}},
+		{"from nobody knows where", "", without.Replace(spec), []string{"home", "far"}},
+		{"from a phone, which the home computer never asks", "phone", without.Replace(spec), []string{"home", "far"}},
+		{"another stays alone", "home", "nodes: [{name: far}]\n", []string{"far"}},
+		{"a server stays without the computer", "home", strings.Replace(spec, "  - [home, s]\n", "", 1), []string{"home"}},
+	} {
+		b := newBuilder(t)
+		b.spec(spec)
+		if tt.computer != "" {
+			b.opts.Computer = b.f.keys.Nodes[tt.computer].ID
+		}
+		if _, err := b.at(day0, false, false); err != nil {
+			t.Fatalf("%s: %v", tt.name, err)
+		}
+		b.spec(tt.next)
+		if _, err := b.at(day0.Add(day), false, false); !slices.Equal(refused(t, err), tt.cut) {
+			t.Errorf("%s: want %v cut off: %v", tt.name, tt.cut, err)
+		}
 	}
 }
 

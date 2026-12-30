@@ -517,6 +517,21 @@ main {
   justify-content: space-between;
 }
 
+.card.asks:has(.no-way) {
+  height: 124px;
+}
+
+.card .answer .no-way {
+  grid-column: 1 / -1;
+  color: var(--ink-off);
+}
+
+.card .answer .cut {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .card .answer .main {
   grid-column: 1; /* below the switches, also where there is one */
 }
@@ -1499,7 +1514,8 @@ button.row:focus-visible {
   border-radius: var(--radius);
   background: var(--face);
   box-shadow: 0 0 0 1px var(--edge);
-  max-width: 222px; /* the page keeps it off the right edge by that */
+  max-width: 222px;
+  overflow-wrap: anywhere;
   pointer-events: none;
 }
 

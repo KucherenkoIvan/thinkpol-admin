@@ -258,7 +258,7 @@ func BuildFile(s *Spec, k Keys, o BuildOptions) (Built, error) {
 	}
 	b.Size = len(env)
 	if secrets.last != nil {
-		if err := b.compare(s, k, secrets.last, secrets.next, o.AllowCutOff); err != nil {
+		if err := b.compare(s, k, secrets, o.AllowCutOff); err != nil {
 			return Built{}, err
 		}
 	}
@@ -317,8 +317,8 @@ func (k Keys) order(s *Spec) []string {
 	return ids
 }
 
-func (b *Built) compare(s *Spec, k Keys, last, next *mapShape, allowCutOff bool) error {
-	cut := last.cutOff(next, k.order(s))
+func (b *Built) compare(s *Spec, k Keys, secrets *Secrets, allowCutOff bool) error {
+	last, next, cut := secrets.last, secrets.next, secrets.cutOff(k.order(s))
 	if len(cut) > 0 && !allowCutOff {
 		return cutOffError(cut)
 	}

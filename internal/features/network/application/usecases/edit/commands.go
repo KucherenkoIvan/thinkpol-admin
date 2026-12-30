@@ -192,6 +192,9 @@ func (c *Commands) Approve(ctx context.Context, id domain.NodeID, code string, o
 		if err := on.Some(); err != nil {
 			return err
 		}
+		if !on.LAN && !server.ClosedOff { // which nobody without LAN has a path to
+			return domain.Refuse("switch LAN on to join at " + server.Name)
+		}
 		if _, err := space.NameInMap(server.ID); err != nil {
 			return err
 		}

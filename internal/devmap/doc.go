@@ -253,7 +253,9 @@
 // listener must also take the name the other map's dialer asks for. The nodes
 // that are in both maps must hang together over such paths as they did over all
 // of the last map's. Of the parts they fall into, the largest with one that runs closed off is
-// the network, and the others are cut off. One comparison covers this map and
+// the network, and the others are cut off. Where the admin's computer has none left that
+// runs closed off, its part is the network: the maps go out from it. A node that stays alone
+// in the space has nobody to be cut off from. One comparison covers this map and
 // the next: what stays works before, while and after this one spreads, and the
 // next build compares with this one. A file without the last map, or none, means
 // there is nothing to compare with.

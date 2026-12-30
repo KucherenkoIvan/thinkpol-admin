@@ -198,7 +198,8 @@ function Unsent() {
 
 function Changes({ view }: { view: View }) {
   const { act, change, publish } = useHands()
-  const { changes, reconnect, cutOff, cantBuild } = view
+  const { changes, reconnect, cutOff, cantBuild, cantGoOut } = view
+  const anyway = cutOff.length > 0 && !cantGoOut
   // what the line under the hand is about steps forward on the canvas
   const point = (on: string) =>
     change((desk) => ({ selected: on, layer: isPair(on) && !view.links.some((l) => l.id === on) ? 'overlay' : desk.layer }))
@@ -222,6 +223,7 @@ function Changes({ view }: { view: View }) {
         <dd>{reconnect.join(', ') || 'none'}</dd>
         <dt>Cut off</dt>
         <dd className={cx(cutOff.length > 0 && 'trouble')}>{cutOff.join(', ') || 'none'}</dd>
+        {cantGoOut && <dd className="trouble">{cantGoOut}</dd>}
         {view.movedAway && (
           <dd>
             <button className="button" onClick={() => act({ do: 'keep-old-addresses' })}>
@@ -234,8 +236,8 @@ function Changes({ view }: { view: View }) {
         <button className="button" disabled={!changes.length} onClick={() => act({ do: 'take-all-back' })}>
           Take all back
         </button>
-        <button className={cx('button main', cutOff.length > 0 && 'danger')} onClick={() => publish({ do: 'publish', to: cutOff.length ? 'anyway' : '' })}>
-          {cutOff.length ? 'Publish anyway' : 'Publish'}
+        <button className={cx('button main', anyway && 'danger')} disabled={cantGoOut !== ''} onClick={() => publish({ do: 'publish', to: anyway ? 'anyway' : '' })}>
+          {anyway ? 'Publish anyway' : 'Publish'}
         </button>
       </footer>
     </>

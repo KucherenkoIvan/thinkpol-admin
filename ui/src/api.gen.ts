@@ -23,6 +23,7 @@ export type View = {
   cutOff: string[]
   unsent: boolean
   cantBuild: string
+  cantGoOut: string
   movedAway: boolean
   maps: MapSummary[]
   defaults: DefaultView[]
@@ -107,6 +108,7 @@ export type NodeView = {
   asksLan: boolean
   asksTunnel: boolean
   wayOut: boolean
+  noWay: string
   wrong: string
   health: NodeHealth
 }

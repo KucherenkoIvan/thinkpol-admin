@@ -1,8 +1,9 @@
-// Command play runs the app on the example space (make play), or with -new in an empty
-// folder. On its input it takes what happens there: down <server>, cut <node> <node>, stop <server>, ails
-// <server> <problem>, off, up, allow, join <link>,
-// restart, spec <words>, by which somebody else writes the spec, and machine <name> <file>
-// <words>, which is how a machine reached over SSH is (see example.Machine).
+// Command play runs the app on the example space (make play), with -home on the one of this
+// computer and a server, or with -new in an empty folder. On its input it takes what
+// happens there: down <server>, cut <node> <node>, stop <server>, ails <server> <problem>,
+// off, up, allow, join <link>, restart, spec <words>, by which somebody else writes the
+// spec, and machine <name> <file> <words>, which is how a machine reached over SSH is (see
+// example.Machine).
 package main
 
 import (
@@ -35,6 +36,8 @@ func run(program string, flags []string) error {
 	empty := len(flags) > 0 && flags[0] == "-new"
 	if empty {
 		flags, err = flags[1:], os.Mkdir(dir, 0o700)
+	} else if len(flags) > 0 && flags[0] == "-home" {
+		flags, err = flags[1:], example.New(dir, example.AtHome)
 	} else {
 		err = example.New(dir, example.Spec)
 	}

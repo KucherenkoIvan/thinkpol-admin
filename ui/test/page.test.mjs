@@ -41,7 +41,7 @@ const scenario = (name, steps, flags = []) =>
     page.on('pageerror', (error) => errors.push(error.message))
     const open = async () => {
       await page.goto(await app.next())
-      if (!flags.includes('-new')) await page.getByText('3 online', { exact: true }).waitFor()
+      if (!flags.length) await page.getByText('3 online', { exact: true }).waitFor()
     }
     try {
       await open()
@@ -416,6 +416,93 @@ describe('the page', { concurrency: 3 }, () => {
     await o.card('tablet').waitFor()
     await o.changes(0)
   })
+
+  scenario('a space of a home computer and its exit lets devices in, and is taken apart', async (o) => {
+    const { page } = o
+    const publish = async (version) => {
+      await o.list()
+      await o.publish()
+      await o.map(version)
+      await o.changes(0)
+    }
+    const press = async (name) => {
+      await o.open('laptop')
+      await o.window('laptop').getByRole('switch', { name }).click()
+      await page.keyboard.press('Escape')
+    }
+    const join = async (name) => {
+      await o.addDevice(name)
+      await o.pull(name, 'laptop')
+      await o.asks(name)
+      await page.keyboard.press('Escape')
+    }
+    const tunnel = (name) => o.card(name).getByRole('switch', { name: 'Tunnel' })
+    const approve = async (name) => {
+      await o.button('Approve').click()
+      await o.card(name).locator('.code').waitFor({ state: 'detached' })
+    }
+    await join('first')
+    await o.card('first').getByText('No way to relay').waitFor()
+    assert.ok(await tunnel('first').isDisabled())
+    assert.equal(await tunnel('first').getAttribute('aria-checked'), 'false')
+    await approve('first')
+
+    await join('second')
+    await press('Relay') // in the draft alone
+    await o.changes(1)
+    assert.ok(await tunnel('second').isDisabled())
+    await approve('second')
+    await publish(4)
+
+    await join('third')
+    await o.card('third').getByText('Tunnel', { exact: true }).waitFor()
+    assert.equal(await tunnel('third').getAttribute('aria-checked'), 'true')
+    const lan = o.card('third').getByRole('switch', { name: 'LAN' })
+    await lan.click()
+    await o.button('Approve').click()
+    await page.getByRole('alert').getByText('switch LAN on').waitFor()
+    await lan.click()
+    await approve('third')
+    await page.keyboard.press('2')
+    await o.card('third').getByText('via relay').waitFor()
+    await page.keyboard.press('1')
+
+    await o.open('relay')
+    await o.window('relay').getByLabel('Name').fill('away')
+    await page.keyboard.press('Enter')
+    await o.changes(1)
+    await publish(6)
+
+    const remove = async (name) => {
+      await o.card(name).click({ button: 'right' })
+      await page.getByRole('menuitem', { name: 'Remove' }).click()
+      await o.card(name).getByText('removed').waitFor()
+    }
+    await remove('laptop')
+    await o.list()
+    await o.panel.getByText('this computer would leave the space').waitFor()
+    assert.ok(await o.panel.getByRole('button', { name: /^Publish/ }).isDisabled())
+    await o.button('Take all back').click()
+    await remove('away') // the others find this computer by themselves
+    await publish(7)
+    await o.gone(o.card('away'))
+    for (const name of ['first', 'second', 'third']) await remove(name)
+    await publish(8)
+    await o.gone(o.card('third'))
+
+    // a refusal at the edge of the window is read whole
+    await o.button('Device').click()
+    const name = page.locator('.card .name:focus')
+    const { y, height } = await name.boundingBox()
+    const edge = Math.round(y + height) + 6
+    await page.setViewportSize({ width: 1280, height: edge })
+    await name.fill('Not a name')
+    await page.keyboard.press('Enter')
+    const alert = page.getByRole('alert')
+    await alert.waitFor()
+    const said = await alert.boundingBox()
+    assert.ok(said.y + said.height <= edge, `${said.y + said.height} of ${edge}`)
+  }, ['-home'])
 
   scenario("a device gets less than it asks for, leaves, and its name goes to the next one", async (o) => {
     const { page } = o

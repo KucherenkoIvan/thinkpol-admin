@@ -263,7 +263,7 @@ func TestAnEditChangesOnlyItsLines(t *testing.T) {
 			if err != nil {
 				return nil, err
 			}
-			return without.CopyNode(s, "server-1")
+			return without.CopyNode(s, "server-1", nil)
 		}, `
 -- [laptop, server-1]
 -- [laptop, [server-1, server-2], server-3]  # δύο δρόμοι
@@ -280,6 +280,44 @@ func TestAnEditChangesOnlyItsLines(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		} else if got := diff(s.Source, out.Source); got != strings.TrimPrefix(test.want, "\n") {
 			t.Errorf("%s:\n%s", name, got)
+		}
+	}
+}
+
+// An exit is called as its machine, also where another has the name. One with a name of
+// its own keeps it.
+func TestAnExitIsRenamedWithItsMachine(t *testing.T) {
+	const text = `nodes:
+  - {name: a, lan: false, tunnel: false, endpoints: ["udp://192.0.2.1:4500"], ingress: true, egress: true}
+  - {name: b, lan: false, tunnel: false, endpoints: ["udp://192.0.2.2:4500"], ingress: true, egress: true}
+  - {name: x, exit: a-exit, chains: [a], exits: [a, own]}
+paths:
+  - [x, a]
+  - [x, b]
+rules:
+  - domain-suffix:example.com -> chain:own
+  - domain-suffix:example.org -> chain:a # work
+  - default -> chain:a
+chains:
+  - {name: a, exit_node: a}
+  - {name: a-exit, exit_node: a}
+  - {name: own, exit_node: a}
+  - {name: c, exit_node: b}
+lists:
+  - {name: dm, file: dm.geoip}
+presets: {domestic: dm, chain: a}
+`
+	s := newFixture(t, "spec.yaml", []byte(text), nil).spec
+	for now, want := range map[string][2]string{"new": {"new", "new-exit"}, "c": {"c-exit", "c-exit-exit"}} {
+		got, err := s.Rename("a", now)
+		if err != nil {
+			t.Fatalf("%s: %v", now, err)
+		}
+		name, second := want[0], want[1]
+		if n := got.Nodes[2]; got.Chains[0].Name != name || got.Chains[1].Name != second || got.Chains[2].Name != "own" || got.Chains[3].Name != "c" ||
+			n.Exit != second || !slices.Equal(n.Chains, []int{0}) || !slices.Equal(n.Exits, []int{0, 2}) || got.Presets.Chain != name ||
+			got.Rules[0].Action.Chain != "own" || got.Rules[1].Action.Chain != name || got.DefaultChain() != name || !strings.Contains(got.Source, "# work") {
+			t.Errorf("%s:\n%s", now, got.Source)
 		}
 	}
 }

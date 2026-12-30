@@ -1063,3 +1063,46 @@ paths:
 		t.Errorf("desktop %s, relay %s: %+v", desktop, relay, live)
 	}
 }
+
+// The exit of a node is named after its machine, and has another name in the map that the node
+// is copied back from. It is copied where the spec was written by hand.
+func TestANodeComesBackAfterItsExitWasRenamed(t *testing.T) {
+	o := newAdmin(t, example.Spec)
+	desktop, relay := o.id("desktop"), o.id("relay")
+	o.write(strings.NewReplacer("chain:far", "chain:relay", "name: far", "name: relay", "{name: desktop}", "{name: desktop, exit: relay}").Replace(example.Spec))
+	if err := example.Build(o.dir); err != nil {
+		t.Fatal(err)
+	}
+	o.write(o.text() + "# by hand\n")
+	o.do(domain.Do(domain.Rename(relay, "away")), domain.Do(domain.Remove(desktop)))
+	if strings.Contains(o.text(), "chain:relay") || !strings.Contains(o.text(), "{name: away, exit_node: away}") {
+		t.Errorf("the exit kept its name:\n%s", o.text())
+	}
+	o.do(func(s *domain.Space) error { return s.TakeBack(o.view().Changes[1].ID) }) // the desktop is gone
+	if n := o.node(desktop); o.view().CantBuild != "" || n.ExitNode != relay || !strings.Contains(o.text(), "exit: away") {
+		t.Errorf("%q\n%q\n%s", n.ExitNode, o.lines(), o.text())
+	}
+}
+
+// Approve adds a device to the last map's spec and to the draft, so both need the way.
+func TestWhereAWayOutIsMissing(t *testing.T) {
+	o := newAdmin(t, example.AtHome)
+	laptop, relay := o.id("laptop"), o.id("relay")
+	want := func(what string, no domain.NodeID) {
+		t.Helper()
+		if got := o.get().Snapshot().Ahead.NoWay[laptop][relay]; got != no {
+			t.Errorf("%s: no way to %q, want %q", what, got, no)
+		}
+	}
+	want("nothing relays", relay)
+	o.do(domain.Do(domain.SwitchHere(laptop, "relay")))
+	want("only in the draft", relay)
+	if err := example.Build(o.dir); err != nil {
+		t.Fatal(err)
+	}
+	want("published", "")
+	o.do(domain.Do(domain.Rename(relay, "away")))
+	want("under another name in the draft", "")
+	o.do(domain.Do(domain.SwitchHere(laptop, "relay")))
+	want("only in the last map", relay)
+}

@@ -111,6 +111,7 @@ func (s *Spec) addChain(t *specText, server string) {
 	}
 }
 
+// Rename gives the chains that are named after a node its new name too.
 func (s *Spec) Rename(was, now string) (*Spec, error) {
 	node := s.node(was)
 	return s.edit(func(t *specText) {
@@ -124,7 +125,47 @@ func (s *Spec) Rename(was, now string) (*Spec, error) {
 				t.set(now, "chains", i, "exit_node")
 			}
 		}
+		s.renameChains(t, node, was, now)
 	})
+}
+
+// renameChains leaves alone a chain with a name of its own: chainTo calls one as its exit
+// node, with -exit behind where that is taken.
+func (s *Spec) renameChains(t *specText, node int, was, now string) {
+	taken := map[string]bool{}
+	for _, ch := range s.Chains {
+		taken[ch.Name] = true
+	}
+	for i, ch := range s.Chains {
+		rest, after := strings.CutPrefix(ch.Name, was)
+		if ch.ExitNode != node || !after || strings.ReplaceAll(rest, "-exit", "") != "" {
+			continue
+		}
+		name := now + rest
+		for taken[name] {
+			name += "-exit"
+		}
+		taken[name] = true
+		t.set(name, "chains", i, "name")
+		for j, r := range s.Rules {
+			if r.Action.Chain == ch.Name {
+				r.Action.Chain = name
+				t.set(r.String(), "rules", j)
+			}
+		}
+		if s.Presets.Chain == ch.Name {
+			t.set(name, "presets", "chain")
+		}
+		for j := range s.Nodes {
+			t.replaceChain(ch.Name, name, j)
+		}
+	}
+}
+
+func (t *specText) replaceChain(was, now string, node int) {
+	for _, field := range []string{"exit", "chains", "exits"} {
+		t.replaceNames(was, now, "nodes", node, field)
+	}
 }
 
 // Remove takes out what needs the node too: its paths, and the sites that go
@@ -222,9 +263,16 @@ func oneMember(paths []Path, gone func(Path) bool) []any {
 	return nil
 }
 
-// CopyNode brings a node over from another spec, without its paths.
-func (s *Spec) CopyNode(from *Spec, name string) (*Spec, error) {
+// CopyNode brings a node over from another spec, without its paths. now has the names here
+// of the nodes there: a chain that goes by another name here is found by its exit node.
+func (s *Spec) CopyNode(from *Spec, name string, now map[string]string) (*Spec, error) {
 	old := specText{text: from.Source}
+	for _, ch := range from.Chains {
+		exit := now[from.Nodes[ch.ExitNode].Name]
+		if exit != "" && !slices.ContainsFunc(s.Chains, func(o Chain) bool { return o.Name == ch.Name }) {
+			old.replaceChain(ch.Name, s.chainTo(exit), from.node(name))
+		}
+	}
 	lines := old.item("nodes", from.node(name))
 	if old.err != nil {
 		return nil, fmt.Errorf("%s: %w", from.File, old.err)

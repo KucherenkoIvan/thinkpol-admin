@@ -165,3 +165,67 @@ func TestDevicesThatCantBeAdded(t *testing.T) {
 		}
 	}
 }
+
+// homeAndExit is a home computer that others join at, beside a server that is the exit.
+const homeAndExit = `space: {name: home, stun: ["192.0.2.7:3478"], nostr: ["wss://192.0.2.17"]}
+nodes:
+  - {name: home, ingress: true, exit: out}
+  - {name: out, lan: false, tunnel: false, endpoints: ["udp://192.0.2.4:4500"], ingress: true, relay: true, egress: true}
+paths:
+  - [home, out]
+chains: [{name: out, exit_node: out}]
+rules: [default -> direct]
+`
+
+func TestADeviceJoinsAtAHomeComputerBesideAnExit(t *testing.T) {
+	relays := strings.Replace(homeAndExit, "name: home, ingress: true,", "name: home, ingress: true, relay: true,", 1)
+	for _, tc := range []struct {
+		name, text  string
+		lan, tunnel bool
+		paths       int // the device's
+	}{
+		{"LAN", homeAndExit, true, false, 1},
+		{"LAN at a relay", relays, true, false, 1},
+		{"both at a relay", relays, true, true, 2},
+	} {
+		s := parseDeviceSpec(t, tc.text)
+		d := Device{Name: "new", Server: "home", LAN: tc.lan, Tunnel: tc.tunnel}
+		if tc.tunnel {
+			d.Exit = "out"
+		}
+		got, unreachable, err := s.AddDevice(d)
+		if err != nil {
+			t.Errorf("%s: %v", tc.name, err)
+			continue
+		}
+		if len(got.Paths) != len(s.Paths)+tc.paths || len(unreachable) > 0 {
+			t.Errorf("%s: not reached %q\n%s", tc.name, unreachable, got.Source)
+		}
+		f := newFixture(t, "spec.yaml", []byte(got.Source), nil)
+		if _, _, err := Plan(f.spec, f.keys, 1, nil); err != nil {
+			t.Errorf("%s: no map can be built: %v", tc.name, err)
+		}
+	}
+}
+
+// What NoWayOut finds is what AddDevice refuses.
+func TestNoWayOut(t *testing.T) {
+	const site = "rules: [domain-suffix:example.com -> chain:far, default -> chain:exit2]"
+	far := strings.NewReplacer("rules: [default -> chain:exit2]", site, "chains:\n", "chains:\n  - {name: far, exit_node: alone}\n").Replace(deviceSpec)
+	for _, tc := range []struct{ text, server, exit, want string }{
+		{homeAndExit, "home", "out", "out"},
+		{strings.Replace(homeAndExit, "ingress: true, exit", "ingress: true, relay: true, exit", 1), "home", "out", ""},
+		{homeAndExit, "out", "out", ""},
+		{homeAndExit, "out", "home", "home"}, // it lets nothing out
+		{deviceSpec, "in-1", "out", ""},
+		{far, "in-1", "out", "alone"}, // a site's exit
+	} {
+		s := parseDeviceSpec(t, tc.text)
+		if got := s.NoWayOut(tc.server, tc.exit); got != tc.want {
+			t.Errorf("%s to %s: %q, want %q", tc.server, tc.exit, got, tc.want)
+		}
+		if _, _, err := s.AddDevice(Device{Name: "new", Server: tc.server, LAN: true, Tunnel: true, Exit: tc.exit}); (err != nil) != (tc.want != "") {
+			t.Errorf("%s to %s: %v", tc.server, tc.exit, err)
+		}
+	}
+}

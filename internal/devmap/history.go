@@ -124,7 +124,7 @@ func LookAhead(s *Spec, k Keys, keysDir string, now time.Time) (Preview, error) 
 	if secrets.last == nil || secrets.published == nil {
 		return p, nil
 	}
-	p.CutOff = secrets.last.cutOff(secrets.next, k.order(s))
+	p.CutOff = secrets.cutOff(k.order(s))
 	was, err := secrets.published.spec()
 	if err != nil {
 		return Preview{}, err

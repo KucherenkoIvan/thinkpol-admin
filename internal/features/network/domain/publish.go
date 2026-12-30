@@ -120,21 +120,31 @@ func (s *Space) CheckPublish(h Health, now time.Time, anyway bool) error {
 		return Refuse(s.state.Ahead.Problem)
 	case len(s.changes()) == 0 && !s.state.Restored.Is():
 		return Refuse("nothing to publish")
-	case s.state.Draft.Node(h.Self) == nil:
-		return Refuse("this computer would leave the space")
+	}
+	if err := h.CheckStays(s.state.Draft, s.state.Ahead); err != nil {
+		return err
 	}
 	if err := s.state.checkDraft(h); err != nil {
 		return err
 	}
 	var names []string
 	for _, c := range s.state.Ahead.CutOff {
-		if c.ID == h.Self {
-			return Refuse("this computer would be cut off")
-		}
 		names = append(names, s.state.Draft.Node(c.ID).Name)
 	}
 	if len(names) > 0 && !anyway {
 		return Refuse("it would cut off " + strings.Join(names, ", "))
+	}
+	return nil
+}
+
+// CheckStays refuses a map that this computer wouldn't be reached with, which is no question
+// of who else is cut off: the next one goes out from here.
+func (h Health) CheckStays(draft Network, ahead Ahead) error {
+	switch {
+	case draft.Node(h.Self) == nil:
+		return Refuse("this computer would leave the space")
+	case slices.ContainsFunc(ahead.CutOff, func(c CutOff) bool { return c.ID == h.Self }):
+		return Refuse("this computer would be cut off")
 	}
 	return nil
 }

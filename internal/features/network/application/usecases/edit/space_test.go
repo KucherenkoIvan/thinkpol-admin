@@ -637,6 +637,26 @@ func TestADeviceJoins(t *testing.T) {
 	ways("relay")
 	n.Default = "relay-home"
 	ways("relay")
+	for _, test := range []struct {
+		exit  NodeID
+		noWay map[NodeID]NodeID
+		want  string
+	}{
+		{"relay", map[NodeID]NodeID{"relay-home": "relay-home"}, ""},
+		{"relay-home", map[NodeID]NodeID{"relay-home": "relay-home"}, "relay-home"},
+		{"relay", map[NodeID]NodeID{"relay": "relay-home"}, "relay-home"}, // a site goes there
+		{"", map[NodeID]NodeID{"relay-home": "relay-home"}, ""},           // one of the two will do
+		{"", map[NodeID]NodeID{"relay-home": "relay-home", "relay": "relay"}, "relay-home, relay"},
+	} {
+		m := canvas(s)
+		m.Ahead.NoWay, m.Draft.Node(id).ExitNode = map[NodeID]map[NodeID]NodeID{"relay": test.noWay}, test.exit
+		v := edit.NewView(m, h, now)
+		i := slices.IndexFunc(v.Nodes, func(n edit.NodeView) bool { return n.ID == id })
+		if got := v.Nodes[i]; got.NoWay != test.want || !got.WayOut {
+			t.Errorf("through %q: no way to %q, want %q", test.exit, got.NoWay, test.want)
+		}
+	}
+	do(t, s, Do(SetExit(id, "relay")))
 	for _, back := range []Action{(*Space).TakeAllBack, func(s *Space) error { return s.Restore(1) }} {
 		do(t, s, back)
 		if n := node(t, s, h, id); !n.Waiting || n.ExitNode != "relay" || n.Invite != "opened" {
@@ -751,6 +771,11 @@ func TestWhatMayBePublished(t *testing.T) {
 		}
 		if err := s.CheckPublish(h, now, test.anyway); reason(err) != want {
 			t.Errorf("%q, want %q", reason(err), want)
+		}
+		// what no press can change is said before one
+		said := edit.NewView(canvas(s), h, now).CantGoOut
+		if whatever := want == "this computer would leave the space" || want == "this computer would be cut off"; (said == want) != whatever || !whatever && said != "" {
+			t.Errorf("%s: the view says %q", want, said)
 		}
 	}
 	s, h := small(), well()

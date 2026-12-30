@@ -271,7 +271,7 @@ func (f *Folder) readDraft(r *reading) error {
 }
 
 func (f *Folder) lookAhead(r *reading) {
-	r.ahead = domain.Ahead{}
+	r.ahead = domain.Ahead{NoWay: noWay(r)}
 	if len(r.maps) == 0 && len(r.draft.Nodes) == 0 { // nothing is wrong with a new space
 		return
 	}
@@ -296,6 +296,29 @@ func (f *Folder) lookAhead(r *reading) {
 	if r.ahead.Unseen = err != nil || !reflect.DeepEqual(plain(seen.Spec), plain(r.draft.Spec)); err == nil {
 		r.ahead.Seen = seen.Source
 	}
+}
+
+// noWay looks in the last map's spec and in the draft: Approve adds the device to both.
+func noWay(r *reading) map[domain.NodeID]map[domain.NodeID]domain.NodeID {
+	all := map[domain.NodeID]map[domain.NodeID]domain.NodeID{}
+	for _, server := range r.liveSpec().Nodes {
+		if !server.Ingress {
+			continue
+		}
+		id := r.liveSpec().ids[server.Name]
+		all[id] = map[domain.NodeID]domain.NodeID{}
+		for _, exit := range r.draft.ids {
+			for _, s := range []source{r.liveSpec(), r.draft} {
+				from, to := s.name(id), s.name(exit)
+				if to == "" {
+					all[id][exit] = exit
+				} else if from != "" && all[id][exit] == "" {
+					all[id][exit] = s.ids[s.NoWayOut(from, to)]
+				}
+			}
+		}
+	}
+	return all
 }
 
 func (f *Folder) preview(s *devmap.Spec) (devmap.Preview, error) {

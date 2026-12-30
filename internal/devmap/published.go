@@ -274,7 +274,7 @@ func (p *Published) Write() (version uint64, env []byte, err error) {
 		return 0, nil, err
 	}
 	if p.secrets.last != nil {
-		if cut := p.secrets.last.cutOff(p.secrets.next, p.keys.order(p.Spec)); len(cut) > 0 {
+		if cut := p.secrets.cutOff(p.keys.order(p.Spec)); len(cut) > 0 {
 			return 0, nil, cutOffError(cut)
 		}
 	}

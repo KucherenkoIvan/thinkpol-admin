@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/KucherenkoIvan/thinkpol-admin/internal/features/network/domain"
@@ -37,6 +38,7 @@ type View struct {
 	CutOff     []string      `json:"cutOff"`
 	Unsent     bool          `json:"unsent"`    // the last map is built and not out
 	CantBuild  string        `json:"cantBuild"` // why no map can be made
+	CantGoOut  string        `json:"cantGoOut"` // why no map can go out from this computer, whoever else is cut off
 	MovedAway  bool          `json:"movedAway"` // some are cut off for a new address
 	Maps       []MapSummary  `json:"maps"`
 	Defaults   []DefaultView `json:"defaults"` // the space's
@@ -103,7 +105,8 @@ type NodeView struct {
 	JoinCode   string        `json:"joinCode"`
 	AsksLAN    bool          `json:"asksLan"`
 	AsksTunnel bool          `json:"asksTunnel"`
-	WayOut     bool          `json:"wayOut"` // it may have the tunnel
+	WayOut     bool          `json:"wayOut"` // there is an exit node for its tunnel
+	NoWay      string        `json:"noWay"`  // the exit nodes that can't be reached from where it joins, where none can
 	Wrong      string        `json:"wrong"`  // what is, as the card says it
 	Health     NodeHealth    `json:"health"`
 }
@@ -288,6 +291,10 @@ func NewView(m domain.CanvasReadModel, health domain.Health, now time.Time) View
 	if joins := health.Joins || last.Version == 0 && health.Self == ""; v.Lacks == "" && joins && m.Draft.Node(m.Computer) == nil {
 		v.Lacks = domain.ThisComputer
 	}
+	var refused *domain.Refusal
+	if err := health.CheckStays(m.Draft, m.Ahead); errors.As(err, &refused) && health.Self != "" && v.Lacks != domain.ThisComputer {
+		v.CantGoOut = refused.Reason
+	}
 	for _, n := range d.old.Nodes {
 		if health.Joins { // the space isn't there yet
 			break
@@ -408,6 +415,7 @@ func (d drawing) node(n domain.Node) NodeView {
 		v.Invite, v.InviteURL, v.Expires = "ready", n.Invite.URL, millis(n.Invite.Expires)
 		asks := d.health.Requests[string(n.Invite.Place)]
 		v.JoinCode, v.AsksLAN, v.AsksTunnel, v.WayOut = asks.Code, asks.LAN, asks.Tunnel, len(d.now.WaysOut(n.ID)) > 0
+		v.NoWay = d.noWay(n.ID)
 		if n.Invite.Over {
 			v.Invite = "expired"
 		} else if v.JoinCode != "" {
@@ -455,6 +463,21 @@ func (d drawing) node(n domain.Node) NodeView {
 		v.CutOff, v.Network, v.Overlay = true, d.Ahead.CutOff[i].Reason, d.Ahead.CutOff[i].Reason
 	}
 	return v
+}
+
+func (d drawing) noWay(device domain.NodeID) string {
+	link := d.now.Links[slices.IndexFunc(d.now.Links, func(l domain.Link) bool { return l.Has(device) })]
+	var missing []string
+	for _, exit := range d.now.WaysOut(device) {
+		to := d.Ahead.NoWay[link.Other(device)][exit]
+		if to == "" {
+			return ""
+		}
+		if name := d.name(to); !slices.Contains(missing, name) {
+			missing = append(missing, name)
+		}
+	}
+	return strings.Join(missing, ", ")
 }
 
 func defaults(was, now []domain.Default, published bool) []DefaultView {

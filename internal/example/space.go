@@ -66,6 +66,25 @@ chains:
   - {name: far, exit_node: relay}
 `
 
+// AtHome is a space of this computer, that others join at, and a server that is its exit.
+const AtHome = `space: {name: example, stun: ["192.0.2.7:3478"], nostr: ["wss://192.0.2.17"]}
+nodes:
+  - {name: laptop, ingress: true, exit: relay}
+  - name: relay
+    lan: false
+    tunnel: false
+    endpoints: ["udp://192.0.2.10:443"]
+    ingress: true
+    relay: true
+    egress: true
+paths:
+  - [laptop, relay]
+rules:
+  - default -> direct
+chains:
+  - {name: relay, exit_node: relay}
+`
+
 // New makes the folder and builds its map.
 func New(dir, spec string) error {
 	keys := filepath.Join(dir, "keys")

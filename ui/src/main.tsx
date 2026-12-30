@@ -143,7 +143,15 @@ function App() {
       )}
       {menu && <Menu menu={menu} view={view} close={closeMenu} />}
       {refusal?.text && (
-        <div className="tag" role="alert" style={{ left: Math.min(refusal.x, window.innerWidth - 230), top: refusal.y }}>
+        <div
+          className="tag"
+          role="alert"
+          ref={(tag) => {
+            if (!tag) return
+            tag.style.left = `${Math.max(8, Math.min(refusal.x, window.innerWidth - tag.offsetWidth - 8))}px`
+            tag.style.top = `${Math.max(8, Math.min(refusal.y, window.innerHeight - tag.offsetHeight - 8))}px`
+          }}
+        >
           {refusal.text}
         </div>
       )}
