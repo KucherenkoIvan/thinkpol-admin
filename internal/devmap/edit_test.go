@@ -297,6 +297,7 @@ paths:
 rules:
   - domain-suffix:example.com -> chain:own
   - domain-suffix:${SITE} -> chain:a # work
+  - domain-suffix:example.net -> chain:${EXIT}
   - default -> chain:a
 chains:
   - {name: a, exit_node: a}
@@ -307,7 +308,7 @@ lists:
   - {name: dm, file: dm.geoip}
 presets: {domestic: dm, chain: a}
 `
-	s := newFixture(t, "spec.yaml", []byte(text), map[string]string{"SITE": "example.org"}).spec
+	s := newFixture(t, "spec.yaml", []byte(text), map[string]string{"SITE": "example.org", "EXIT": "a"}).spec
 	long := strings.Repeat("n", 33) // a machine may have such a name, a chain may not
 	for now, want := range map[string][2]string{"new": {"new", "new-exit"}, "c": {"c-exit", "c-exit-exit"}, long: {"a", "a-exit"}} {
 		got, err := s.Rename("a", now)
@@ -317,7 +318,7 @@ presets: {domestic: dm, chain: a}
 		name, second := want[0], want[1]
 		if n := got.Nodes[2]; got.Chains[0].Name != name || got.Chains[1].Name != second || got.Chains[2].Name != "own" || got.Chains[3].Name != "c" ||
 			n.Exit != second || !slices.Equal(n.Chains, []int{0}) || !slices.Equal(n.Exits, []int{0, 2}) || got.Presets.Chain != name ||
-			got.Rules[0].Action.Chain != "own" || got.Rules[1].Action.Chain != name || got.DefaultChain() != name || !strings.Contains(got.Source, "${SITE} -> chain:"+name+" # work") {
+			got.Rules[0].Action.Chain != "own" || got.Rules[1].Action.Chain != name || got.Rules[2].Action.Chain != name || got.DefaultChain() != name || !strings.Contains(got.Source, "${SITE} -> chain:"+name+" # work") {
 			t.Errorf("%s:\n%s", now, got.Source)
 		}
 	}

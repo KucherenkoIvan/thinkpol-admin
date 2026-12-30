@@ -197,6 +197,7 @@ paths:
 		{"from a phone, which the home computer never asks", "phone", without.Replace(spec), []string{"home", "far", "tablet"}},
 		{"another stays alone", "home", "nodes: [{name: far}]\n", []string{"far"}},
 		{"a server stays without the computer", "home", strings.Replace(spec, "  - [home, s]\n", "", 1), []string{"home", "phone"}},
+		{"a server stays without the computer, a phone", "phone", strings.Replace(spec, "  - [home, s]\n", "", 1), []string{"home", "phone"}},
 	} {
 		b := newBuilder(t)
 		b.spec(spec)

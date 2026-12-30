@@ -265,7 +265,7 @@ func (m *mapShape) cutOff(next *mapShape, order []string, computer string) []Cut
 		if goes(id) {
 			cut = append(cut, m.explain(next, now, id))
 		} else if alone(id) {
-			cut = append(cut, m.unmet(next, id, func(to string) bool { return goes(to) && id != computer })...)
+			cut = append(cut, m.unmet(next, id, func(to string) bool { return goes(to) && (id != computer || hasServer[network[was[to]]]) })...)
 		}
 	}
 	return cut

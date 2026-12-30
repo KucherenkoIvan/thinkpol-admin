@@ -156,10 +156,13 @@ func (s *Spec) renameChains(t *specText, node int, was, now string) {
 			if r.Action.Chain != ch.Name {
 				continue
 			}
+			r.Action.Chain = name
+			text := r.String()
 			_, n, _ := t.find("rules", j)
-			if text, ok := n.(*ast.StringNode); ok { // as it is written, with its ${NAME}s
-				t.set(strings.TrimSuffix(text.Value, ch.Name)+name, "rules", j)
+			if s, ok := n.(*ast.StringNode); ok && strings.HasSuffix(s.Value, ch.Name) { // it keeps its ${NAME}s
+				text = strings.TrimSuffix(s.Value, ch.Name) + name
 			}
+			t.set(text, "rules", j)
 		}
 		if s.Presets.Chain == ch.Name {
 			t.set(name, "presets", "chain")
