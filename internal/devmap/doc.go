@@ -18,8 +18,8 @@
 //	  connect_on_boot: true
 //	  lan: false                # a switch: only for a node that the app adds
 //	lists:                      # optional: GeoIP list blobs (`tpol-admin lists build`)
-//	  - name: ru
-//	    file: lists/ru.geoip    # relative to the spec's directory
+//	  - name: dm
+//	    file: lists/dm.geoip    # relative to the spec's directory
 //	nodes:
 //	  - name: server-1          # also names the node's key files
 //	    ipv4: 100.64.0.1        # optional, as is ipv6
@@ -39,10 +39,10 @@
 //	    lan: false              # the space's nodes reach the machine, and it them (default true)
 //	    tunnel: false           # its internet traffic goes by the rules (default true)
 //	  - name: device-a
-//	    lists: [ru]             # optional: the lists the node uses
-//	    chains: [us]            # optional: chains besides those the rules and presets use
-//	    exit: us                # optional: the chain of its default rule and presets
-//	    exits: [nl]             # optional: chains its member may pick in its place
+//	    lists: [dm]             # optional: the lists the node uses
+//	    chains: [exit2]         # optional: chains besides those the rules and presets use
+//	    exit: exit2             # optional: the chain of its default rule and presets
+//	    exits: [exit1]          # optional: chains its member may pick in its place
 //	    defaults:               # optional: its own, ahead of the space's
 //	      kill_switch: true
 //	paths:                      # [one end, relays..., other end]
@@ -55,12 +55,12 @@
 //	  - {between: [server-1, server-2], transports: [udp], by_egress_interface: [udp]}   # out by server-1's egress.interface
 //	  - {between: [device-b, server-1], suspend: false}   # stays open while idle; true: suspends; without it, as the nodes say
 //	rules:                      # optional, for every node with tunnel on: first match wins
-//	  - domain-suffix:example.ru -> direct
-//	  - default -> chain:nl
+//	  - domain-suffix:example.org -> direct
+//	  - default -> chain:exit1
 //	chains:
-//	  - {name: nl, exit_node: server-3}   # a node with egress: true
-//	  - {name: us, exit_node: server-4}
-//	presets: {domestic: ru, chain: nl}   # optional: what the presets use
+//	  - {name: exit1, exit_node: server-3}   # a node with egress: true
+//	  - {name: exit2, exit_node: server-4}
+//	presets: {domestic: dm, chain: exit1}   # optional: what the presets use
 //
 // Values may use ${NAME}, filled from the environment by `tpol-admin map build`,
 // for addresses known only at run time (the lab's, which Docker assigns).

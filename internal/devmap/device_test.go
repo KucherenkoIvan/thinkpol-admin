@@ -25,9 +25,9 @@ paths:
   # - [c, in-1]
 
 # the rules
-rules: [default -> chain:nl]
+rules: [default -> chain:exit2]
 chains:
-  - {name: nl, exit_node: out}
+  - {name: exit2, exit_node: out}
   - {name: spare, exit_node: alone}
 `
 
@@ -158,7 +158,7 @@ func TestDevicesThatCantBeAdded(t *testing.T) {
 		"has no server in-9":   {deviceSpec, Device{Name: "new", Server: "in-9", LAN: true}},
 		"has ingress off":      {deviceSpec, Device{Name: "new", Server: "mid", LAN: true}},
 		"no way from alone":    {deviceSpec, Device{Name: "new", Server: "alone", Tunnel: true}},
-		"no default exit":      {strings.Replace(deviceSpec, "chain:nl]", "direct]", 1), Device{Name: "new", Server: "in-2", Tunnel: true}},
+		"no default exit":      {strings.Replace(deviceSpec, "chain:exit2]", "direct]", 1), Device{Name: "new", Server: "in-2", Tunnel: true}},
 	} {
 		if _, _, err := parseDeviceSpec(t, tc.text).AddDevice(tc.d); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("want %q, got %v", want, err)

@@ -100,13 +100,13 @@ func TestSpecErrorsNameTheirLocation(t *testing.T) {
 		{"path through a relay at home that lets nobody in", nodes + "  - {name: h, relay: true}\n  - {name: e}\npaths:\n  - [d, h, e]\n", []string{"spec.yaml:11:9: h has ingress off, so d can't connect to it"}},
 		{"same path twice", nodes + "paths:\n  - [d, s]\n  - [d, s]\n", []string{"spec.yaml:10:5: same path as line 9"}},
 		{"same path reversed", nodes + "paths:\n  - [d, s]\n  - [s, d]\n", []string{"spec.yaml:10:5: same path as line 9, reversed"}},
-		{"list without a name", "lists:\n  - file: ru.geoip\n" + nodes, []string{"spec.yaml:2:5: list without a name"}},
-		{"list without a file", "lists:\n  - name: ru\n" + nodes, []string{"spec.yaml:2:5: list ru: file is missing"}},
-		{"bad list name", "lists:\n  - {name: RU_1, file: x}\n" + nodes, []string{`spec.yaml:2:12: list name "RU_1": use 1-32`}},
-		{"list twice", "lists:\n  - {name: ru, file: a}\n  - {name: ru, file: b}\n" + nodes, []string{`spec.yaml:3:12: list "ru" is declared twice`}},
-		{"list field", "lists:\n  - {name: ru, file: a, kind: geoip}\n" + nodes, []string{`unknown field "kind"`}},
-		{"node names an unknown list", "nodes:\n  - name: d\n    lists: [ru]\n", []string{`spec.yaml:3:13: d: unknown list "ru"`}},
-		{"node names a list twice", "lists:\n  - {name: ru, file: a}\nnodes:\n  - name: d\n    lists: [ru, ru]\n", []string{`spec.yaml:5:17: d: list "ru" is named twice`}},
+		{"list without a name", "lists:\n  - file: dm.geoip\n" + nodes, []string{"spec.yaml:2:5: list without a name"}},
+		{"list without a file", "lists:\n  - name: dm\n" + nodes, []string{"spec.yaml:2:5: list dm: file is missing"}},
+		{"bad list name", "lists:\n  - {name: DM_1, file: x}\n" + nodes, []string{`spec.yaml:2:12: list name "DM_1": use 1-32`}},
+		{"list twice", "lists:\n  - {name: dm, file: a}\n  - {name: dm, file: b}\n" + nodes, []string{`spec.yaml:3:12: list "dm" is declared twice`}},
+		{"list field", "lists:\n  - {name: dm, file: a, kind: geoip}\n" + nodes, []string{`unknown field "kind"`}},
+		{"node names an unknown list", "nodes:\n  - name: d\n    lists: [dm]\n", []string{`spec.yaml:3:13: d: unknown list "dm"`}},
+		{"node names a list twice", "lists:\n  - {name: dm, file: a}\nnodes:\n  - name: d\n    lists: [dm, dm]\n", []string{`spec.yaml:5:17: d: list "dm" is named twice`}},
 		{"ingress not a boolean", "nodes:\n  - name: s\n    lan: false\n    tunnel: false\n    ingress: yes\n", []string{`spec.yaml:5:14: s: ingress "yes" is neither true nor false`}},
 		{"egress not a boolean", "nodes:\n  - name: s\n    lan: false\n    tunnel: false\n    egress: [true]\n", []string{"spec.yaml:5:13: expected a single value"}},
 		{"a member's node dials one with ingress off", "nodes:\n  - {name: s, lan: false, tunnel: false, endpoints: ['udp://192.0.2.1:4500']}\n  - {name: d}\npaths:\n  - [d, s]\n  - [s, d]\n",
@@ -119,14 +119,14 @@ func TestSpecErrorsNameTheirLocation(t *testing.T) {
 		// or without a space name.
 		{"node name with a trailing dash", "nodes:\n  - name: d-\n", []string{"spec.yaml:2:11: node name \"d-\""}},
 		{"rule unparsable", nodes + "rules:\n  - everything -> direct\n", []string{"spec.yaml:9:5: rule:"}},
-		{"rule with an unknown chain", nodes + "rules:\n  - default -> chain:nl\n", []string{"spec.yaml:9:5: rule default -> chain:nl: no chain nl"}},
-		{"rule with an undeclared list", nodes + "rules:\n  - geoip:ru -> direct\n  - default -> block\n", []string{"spec.yaml:9:5: rule geoip:ru -> direct: no list ru"}},
-		{"rule with a geosite list", nodes + "rules:\n  - geosite:ru -> direct\n  - default -> block\n", []string{"spec.yaml:9:5: rule geosite:ru -> direct: geosite lists aren't in specs yet"}},
+		{"rule with an unknown chain", nodes + "rules:\n  - default -> chain:exit2\n", []string{"spec.yaml:9:5: rule default -> chain:exit2: no chain exit2"}},
+		{"rule with an undeclared list", nodes + "rules:\n  - geoip:dm -> direct\n  - default -> block\n", []string{"spec.yaml:9:5: rule geoip:dm -> direct: no list dm"}},
+		{"rule with a geosite list", nodes + "rules:\n  - geosite:dm -> direct\n  - default -> block\n", []string{"spec.yaml:9:5: rule geosite:dm -> direct: geosite lists aren't in specs yet"}},
 		{"last rule not default", nodes + "rules:\n  - local -> direct\n", []string{"spec.yaml:9:5: the last rule must match default"}},
-		{"chain exit without egress", nodes + "chains:\n  - {name: nl, exit_node: s}\n", []string{"spec.yaml:9:27: chain nl: s has egress off"}},
-		{"node with an unknown chain", nodes + "  - {name: b, chains: [nl]}\n", []string{`b: unknown chain "nl"`}},
-		{"node offers an unknown exit", nodes + "  - {name: b, exits: [nl]}\n", []string{`b: unknown chain "nl"`}},
-		{"an exit with tunnel off", nodes + "  - {name: b, lan: false, tunnel: false, exit: nl}\n", []string{"b: an exit with tunnel: false"}},
+		{"chain exit without egress", nodes + "chains:\n  - {name: exit2, exit_node: s}\n", []string{"spec.yaml:9:30: chain exit2: s has egress off"}},
+		{"node with an unknown chain", nodes + "  - {name: b, chains: [exit2]}\n", []string{`b: unknown chain "exit2"`}},
+		{"node offers an unknown exit", nodes + "  - {name: b, exits: [exit2]}\n", []string{`b: unknown chain "exit2"`}},
+		{"an exit with tunnel off", nodes + "  - {name: b, lan: false, tunnel: false, exit: exit2}\n", []string{"b: an exit with tunnel: false"}},
 		{"only a fallback", nodes + "paths:\n  - [d, s]\nlinks:\n  - {between: [d, s], fallback: [udp]}\n", []string{"spec.yaml:11:6: links: transports is missing"}},
 		{"a suspend that says nothing", nodes + "paths:\n  - [d, s]\nlinks:\n  - {between: [d, s], suspend: idle}\n", []string{`spec.yaml:11:32: links: suspend "idle" is neither true nor false`}},
 		{"a fallback beside suspend", nodes + "paths:\n  - [d, s]\nlinks:\n  - {between: [d, s], fallback: [udp], suspend: true}\n", []string{"spec.yaml:11:6: links: transports is missing"}},
@@ -140,12 +140,12 @@ func TestSpecErrorsNameTheirLocation(t *testing.T) {
 		{"by an egress interface with no such endpoint", twoServers + "  - {between: [a, b], transports: [udp], by_egress_interface: [tls]}\n", []string{"links: b has no tls endpoint"}},
 		{"a plugin by an egress interface", twoServers + "  - {between: [a, b], transports: [udp], by_egress_interface: [pigeon]}\n", []string{"links: pigeon can't leave by the egress interface"}},
 		{"one address by both ways", twoServers + "  - {between: [a, b], transports: [reality], by_egress_interface: [reality]}\n", []string{"links: reality leaves by the egress interface and pigeon doesn't, both to 192.0.2.2:443"}},
-		{"chain exit unknown", nodes + "chains:\n  - {name: nl, exit_node: x}\n", []string{`spec.yaml:9:27: chain nl: unknown node "x"`}},
-		{"chain without an exit", nodes + "chains:\n  - {name: nl}\n", []string{"spec.yaml:9:6: chain nl: exit_node is missing"}},
-		{"preset unknown list", nodes + "presets:\n  domestic: ru\n", []string{"spec.yaml:9:13: presets: no list ru"}},
-		{"preset unknown chain", nodes + "presets:\n  chain: nl\n", []string{"spec.yaml:9:10: presets: no chain nl"}},
-		{"chain name invalid", nodes + "chains:\n  - {name: NL, exit_node: s}\n", []string{`spec.yaml:9:12: chain name "NL"`}},
-		{"a default no option has", "nodes:\n  - name: a\n    defaults:\n      exit: nl\n", []string{`spec.yaml:4:7: unknown field "exit"`}},
+		{"chain exit unknown", nodes + "chains:\n  - {name: exit2, exit_node: x}\n", []string{`spec.yaml:9:30: chain exit2: unknown node "x"`}},
+		{"chain without an exit", nodes + "chains:\n  - {name: exit2}\n", []string{"spec.yaml:9:6: chain exit2: exit_node is missing"}},
+		{"preset unknown list", nodes + "presets:\n  domestic: dm\n", []string{"spec.yaml:9:13: presets: no list dm"}},
+		{"preset unknown chain", nodes + "presets:\n  chain: exit2\n", []string{"spec.yaml:9:10: presets: no chain exit2"}},
+		{"chain name invalid", nodes + "chains:\n  - {name: EXIT2, exit_node: s}\n", []string{`spec.yaml:9:12: chain name "EXIT2"`}},
+		{"a default no option has", "nodes:\n  - name: a\n    defaults:\n      exit: exit2\n", []string{`spec.yaml:4:7: unknown field "exit"`}},
 		{"defaults of the wrong kind", "nodes:\n  - name: a\n    defaults:\n      kill_switch: on\n      link_redial_interval_ms: 1s\n      transports: {udp: {idle_check: {min: 5, max: 1m}}}\n",
 			[]string{`spec.yaml:4:20: a: defaults: kill_switch "on" is neither true nor false`, `spec.yaml:5:32: a: defaults: link_redial_interval_ms "1s" is not a whole number`, `spec.yaml:6:44: a: defaults: transports.udp.idle_check "5" is not a duration`}},
 		{"defaults out of bounds", "nodes:\n  - name: a\n    defaults:\n      split_tunnel: all\n      dns: {upstream: [resolver.example.net]}\n      link_redial_interval_ms: 3600001\n      transports:\n        udp: {wakeup_limit_seconds: 4294967295, idle_check: {min: 5s}}\n        P2P: {wakeup_limit_seconds: 1}\n",
@@ -153,7 +153,7 @@ func TestSpecErrorsNameTheirLocation(t *testing.T) {
 				"spec.yaml:8:37: a: defaults: no node can use this transports.udp.wakeup_limit_seconds", "spec.yaml:8:67: a: defaults: no node can use this transports.udp.idle_check", "a: defaults: no node can use this transports.P2P "}},
 		{"a member's defaults on a node that runs closed off", "nodes:\n  - name: a\n    lan: false\n    tunnel: false\n    relay: true\n    defaults: {kill_switch: false, connect_on_boot: true, allow_local_network: true, split_tunnel: space, dns: {upstream: [192.0.2.53]}, apps: [org.example.a]}\n",
 			[]string{"spec.yaml:6:29: a: defaults: kill_switch is a member's to choose, and a node that runs closed off has none", "defaults: connect_on_boot is", "defaults: allow_local_network is", "defaults: split_tunnel is", "defaults: dns.upstream is", "defaults: apps is"}},
-		{"the space's defaults", nodes + "defaults:\n  kill_switch: on\n  lan: maybe\n  exit: nl\n", []string{`unknown field "exit"`}},
+		{"the space's defaults", nodes + "defaults:\n  kill_switch: on\n  lan: maybe\n  exit: exit2\n", []string{`unknown field "exit"`}},
 		{"the space's defaults of the wrong kind", nodes + "defaults:\n  kill_switch: on\n  lan: maybe\n  split_tunnel: all\n", []string{`spec.yaml:9:16: space: defaults: kill_switch "on" is neither`, `spec.yaml:10:8: space: defaults: lan "maybe" is neither`}},
 		{"the space's defaults out of bounds", nodes + "defaults:\n  split_tunnel: all\n", []string{"spec.yaml:9:17: space: defaults: no node can use this split_tunnel"}},
 		{"an app that is none", nodes + "defaults:\n  apps: [org.example.a, browser]\n", []string{"spec.yaml:9:25: space: defaults: no node can use this apps"}},
@@ -335,12 +335,12 @@ func TestNetworksComeFromTheSpace(t *testing.T) {
 }
 
 func TestReadLists(t *testing.T) {
-	abs, err := filepath.Abs("/abs/by.geoip")
+	abs, err := filepath.Abs("/abs/ag.geoip")
 	if err != nil {
 		t.Fatal(err)
 	}
-	spec := "lists:\n  - {name: ru, file: lists/ru.geoip}\n  - {name: by, file: " + abs + "}\n" +
-		"nodes:\n  - name: d\n    lists: [by, ru]\n  - name: s\n    lan: false\n    tunnel: false\n    ingress: true\n    endpoints: [udp://192.0.2.1:4500]\npaths:\n  - [d, s]\n"
+	spec := "lists:\n  - {name: dm, file: lists/dm.geoip}\n  - {name: ag, file: " + abs + "}\n" +
+		"nodes:\n  - name: d\n    lists: [ag, dm]\n  - name: s\n    lan: false\n    tunnel: false\n    ingress: true\n    endpoints: [udp://192.0.2.1:4500]\npaths:\n  - [d, s]\n"
 	s, err := ParseSpec("specs/spec.yaml", []byte(spec), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -349,7 +349,7 @@ func TestReadLists(t *testing.T) {
 	if err := ReadLists(s, func(path string) ([]byte, error) { read = append(read, path); return testList(path) }); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(read, []string{filepath.FromSlash("specs/lists/ru.geoip"), abs}) {
+	if !slices.Equal(read, []string{filepath.FromSlash("specs/lists/dm.geoip"), abs}) {
 		t.Errorf("read %v", read)
 	}
 	f := fixture{spec: s}
@@ -364,7 +364,7 @@ func TestReadLists(t *testing.T) {
 	if h := m.Header().Blobs; len(h) != 2 || h[0].Name != "" || h[0] != unnamed(s.Lists[0].Ref) || h[1] != unnamed(s.Lists[1].Ref) {
 		t.Errorf("header blobs %+v", h)
 	}
-	if b := secs["d"].Blobs; len(b) != 2 || b[0] != s.Lists[1].Ref || b[1] != s.Lists[0].Ref || b[0].Name != "by" {
+	if b := secs["d"].Blobs; len(b) != 2 || b[0] != s.Lists[1].Ref || b[1] != s.Lists[0].Ref || b[0].Name != "ag" {
 		t.Errorf("d's blobs %+v", b)
 	}
 	if b := secs["s"].Blobs; len(b) != 0 {
@@ -385,7 +385,7 @@ func TestReadLists(t *testing.T) {
 	// checked before the content).
 	nine := func(string) ([]byte, error) { return make([]byte, 9<<20), nil }
 	tooMuch, _ := ParseSpec("spec.yaml", []byte(spec), nil)
-	if err := ReadLists(tooMuch, nine); err == nil || !strings.Contains(err.Error(), "list by: the lists together pass 16777216 bytes") {
+	if err := ReadLists(tooMuch, nine); err == nil || !strings.Contains(err.Error(), "list ag: the lists together pass 16777216 bytes") {
 		t.Errorf("lists past the total: %v", err)
 	}
 	unread, _ := ParseSpec("spec.yaml", []byte(spec), nil)

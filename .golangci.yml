@@ -10,8 +10,7 @@ linters:
     depguard:
       rules:
         # the domain layer imports only the stdlib and the kernel's ddd
-        # package — extend the allow list with internal/shared/domain when it
-        # appears
+        # package
         domain-purity:
           list-mode: strict
           files:

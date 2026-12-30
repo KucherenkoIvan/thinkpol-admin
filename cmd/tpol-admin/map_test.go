@@ -369,11 +369,11 @@ func TestMapBuildVersions(t *testing.T) {
 	}
 }
 
-const dbipFixture = "5.3.0.0,5.3.255.255,RU\n" +
-	"37.17.0.0,37.17.127.255,BY\n" +
-	"77.88.8.0,77.88.8.255,RU\n" +
+const dbipFixture = "192.0.2.0,192.0.2.255,DM\n" +
+	"198.51.100.0,198.51.100.255,AG\n" +
+	"203.0.113.0,203.0.113.255,DM\n" +
 	"::,1fff:ffff:ffff:ffff:ffff:ffff:ffff:ffff,ZZ\n" +
-	"2a02:6b8::,2a02:6b8:ffff:ffff:ffff:ffff:ffff:ffff,RU\n"
+	"2001:db8::,2001:db8:ffff:ffff:ffff:ffff:ffff:ffff,DM\n"
 
 func TestListsBuild(t *testing.T) {
 	dir := t.TempDir()
@@ -385,11 +385,11 @@ func TestListsBuild(t *testing.T) {
 
 	var first []byte
 	for range 2 {
-		code, stdout, stderr := runCLI(t, "lists", "build", "-only", "RU", "-out", out, src)
+		code, stdout, stderr := runCLI(t, "lists", "build", "-only", "DM", "-out", out, src)
 		if code != 0 {
 			t.Fatalf("exit %d, stderr %q", code, stderr)
 		}
-		blob, err := os.ReadFile(filepath.Join(out, "ru.geoip"))
+		blob, err := os.ReadFile(filepath.Join(out, "dm.geoip"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -398,8 +398,8 @@ func TestListsBuild(t *testing.T) {
 			t.Fatalf("blob: %v %v", set.Prefixes(), err)
 		}
 		// name, sha256, bytes, then entries in and prefixes out per family:
-		// two RU ranges for IPv4, one for IPv6.
-		row := fmt.Sprintf("ru %x %d 2 2 1 1", sha256.Sum256(blob), len(blob))
+		// two DM ranges for IPv4, one for IPv6.
+		row := fmt.Sprintf("dm %x %d 2 2 1 1", sha256.Sum256(blob), len(blob))
 		lines := strings.Split(strings.TrimSpace(stdout), "\n")
 		if len(lines) != 4 || strings.Join(strings.Fields(lines[1]), " ") != row ||
 			lines[2] != "" || !strings.HasPrefix(lines[3], "IP Geolocation by DB-IP (CC BY 4.0)") {
@@ -413,15 +413,15 @@ func TestListsBuild(t *testing.T) {
 		}
 		first = blob
 	}
-	if _, err := os.Stat(filepath.Join(out, "by.geoip")); !os.IsNotExist(err) {
-		t.Fatalf("by.geoip written without being asked for: %v", err)
+	if _, err := os.Stat(filepath.Join(out, "ag.geoip")); !os.IsNotExist(err) {
+		t.Fatalf("ag.geoip written without being asked for: %v", err)
 	}
 
 	code, _, stderr := runCLI(t, "lists", "build", "-out", out, src)
 	if code != 0 || !strings.Contains(stderr, "warning: zz: left out 1 IPv6 entries overlapping the IPv4-mapped range") {
 		t.Fatalf("all lists: exit %d, stderr %q", code, stderr)
 	}
-	if _, err := os.Stat(filepath.Join(out, "by.geoip")); err != nil {
+	if _, err := os.Stat(filepath.Join(out, "ag.geoip")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -429,7 +429,7 @@ func TestListsBuild(t *testing.T) {
 		args []string
 		code int
 	}{
-		{[]string{"-only", "kz", "-out", out, src}, 1},
+		{[]string{"-only", "be", "-out", out, src}, 1},
 		{[]string{"-out", out, filepath.Join(dir, "missing.csv")}, 1},
 		{[]string{"-out", out, filepath.Join(dir, "source.mmdb")}, 1},
 		{[]string{"-format", "v2fly", "-out", out, src}, 1},
@@ -451,17 +451,17 @@ func TestMapBuildTakesLists(t *testing.T) {
 	if err := os.WriteFile(src, []byte(dbipFixture), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	mustRunCLI(t, "lists", "build", "-only", "ru", "-out", filepath.Join(dir, "lists"), src)
-	blob, err := os.ReadFile(filepath.Join(dir, "lists", "ru.geoip"))
+	mustRunCLI(t, "lists", "build", "-only", "dm", "-out", filepath.Join(dir, "lists"), src)
+	blob, err := os.ReadFile(filepath.Join(dir, "lists", "dm.geoip"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	spec := filepath.Join(dir, "spec.yaml")
 	if err := os.WriteFile(spec, []byte(`lists:
-  - {name: ru, file: lists/ru.geoip}
+  - {name: dm, file: lists/dm.geoip}
 nodes:
   - {name: s, lan: false, tunnel: false, ingress: true, endpoints: ["udp://192.0.2.1:4500"]}
-  - {name: d, lists: [ru]}
+  - {name: d, lists: [dm]}
 paths:
   - [d, s]
 `), 0o644); err != nil {
@@ -475,15 +475,15 @@ paths:
 	if out := mustRunCLI(t, "map", "inspect", "-keys", keys, mapFile); !strings.Contains(out, "blobs:\n  - geoip: "+sum) {
 		t.Errorf("header:\n%s", out)
 	}
-	if out := mustRunCLI(t, "map", "inspect", "-keys", keys, "-node-key", filepath.Join(keys, "d.key"), mapFile); !strings.Contains(out, "  - geoip ru: "+sum) {
+	if out := mustRunCLI(t, "map", "inspect", "-keys", keys, "-node-key", filepath.Join(keys, "d.key"), mapFile); !strings.Contains(out, "  - geoip dm: "+sum) {
 		t.Errorf("d's section:\n%s", out)
 	}
 
-	if err := os.WriteFile(filepath.Join(dir, "lists", "ru.geoip"), []byte("junk"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "lists", "dm.geoip"), []byte("junk"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if code, _, stderr := runCLI(t, "map", "build", "-keys", keys, "-out", mapFile, spec); code != 1 ||
-		!strings.Contains(stderr, "spec.yaml:2:6: list ru: ") || !strings.Contains(stderr, "is not a GeoIP list blob") {
+		!strings.Contains(stderr, "spec.yaml:2:6: list dm: ") || !strings.Contains(stderr, "is not a GeoIP list blob") {
 		t.Errorf("a junk list: exit %d, stderr %q", code, stderr)
 	}
 }

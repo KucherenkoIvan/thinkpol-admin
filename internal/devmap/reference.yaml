@@ -73,8 +73,8 @@ defaults:
 # their peers: give at least one that runs closed off a copy, in its data directory as
 # space/seeds/<sha256 of the file, hex> (the SHA-256 `tpol-admin lists build` prints).
 lists:
-  - name: ru                  # how rules name it: geoip:ru
-    file: lists/ru.geoip
+  - name: dm                  # how rules name it: geoip:dm
+    file: lists/dm.geoip
 
 nodes:
   - name: server-1            # a DNS label: lowercase letters, digits and
@@ -155,7 +155,7 @@ nodes:
     egress: true
 
   - name: device-a            # no endpoints, no listen: it dials
-    lists: [ru]               # the lists this node's rules use
+    lists: [dm]               # the lists this node's rules use
     # Optional: chains it gets besides those the space's rules and presets use,
     # for its own rules to name. This and exits wait while its tunnel is off.
     chains: [spare]
@@ -167,7 +167,7 @@ nodes:
       apps: [org.example.browser, org.example.mail]
 
   - name: device-b
-    lists: [ru]
+    lists: [dm]
     # With lan: false no other node of a member may have a path to it. With
     # tunnel: false it gets no rules, chains and presets, so nothing leads its
     # internet traffic into the space.
@@ -175,7 +175,7 @@ nodes:
     tunnel: true
     # Optional, with tunnel on: the chain that takes the default rule's and the
     # presets' place for it.
-    exit: nl
+    exit: exit1
     # Optional: chains its member may pick in place of the one
     # above (or the presets', else the default rule's), which is always offered.
     exits: [spare]
@@ -276,8 +276,8 @@ links:
 # tunnel on gets them, and needs a geoip rule's list in its lists.
 rules:
   - local -> direct
-  - domain-suffix:example.ru -> direct
-  - default -> chain:nl
+  - domain-suffix:example.org -> direct
+  - default -> chain:exit1
 
 # Chains: a name and the exit node, one with egress on. A node with tunnel on gets the
 # chains the rules and presets use and those in its own `chains` and `exits`, and needs a
@@ -285,7 +285,7 @@ rules:
 # says that the two talk. Its paths to other chains' exit nodes are left out of
 # the map, so its section doesn't tell that they exist.
 chains:
-  - name: nl
+  - name: exit1
     exit_node: server-3
   - name: spare
     exit_node: server-4
@@ -294,5 +294,5 @@ chains:
 # member's own choice, `thinkpol split-tunnel`) are built from: the domestic list (in
 # the lists of every node with tunnel on) and the chain.
 presets:
-  domestic: ru
-  chain: nl
+  domestic: dm
+  chain: exit1

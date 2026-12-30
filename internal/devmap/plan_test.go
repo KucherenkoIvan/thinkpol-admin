@@ -191,13 +191,13 @@ func TestFirstHopsFollowPathOrder(t *testing.T) {
 func TestListsInAPath(t *testing.T) {
 	const spec = `nodes:
   - {name: d}
-  - {name: ru1, lan: false, tunnel: false, endpoints: ['udp://192.0.2.1:4500'], ingress: true, relay: true}
-  - {name: ru2, lan: false, tunnel: false, endpoints: ['udp://192.0.2.2:4500'], ingress: true, relay: true}
+  - {name: entry1, lan: false, tunnel: false, endpoints: ['udp://192.0.2.1:4500'], ingress: true, relay: true}
+  - {name: entry2, lan: false, tunnel: false, endpoints: ['udp://192.0.2.2:4500'], ingress: true, relay: true}
   - {name: mid1, lan: false, tunnel: false, endpoints: ['udp://192.0.2.3:4500'], relay: true}
   - {name: mid2, lan: false, tunnel: false, endpoints: ['udp://192.0.2.4:4500'], relay: true}
-  - {name: nl, lan: false, tunnel: false, endpoints: ['udp://192.0.2.5:4500'], egress: true}
+  - {name: exit2, lan: false, tunnel: false, endpoints: ['udp://192.0.2.5:4500'], egress: true}
 paths:
-  - [d, [ru2, ru1], [mid1, mid2], nl]
+  - [d, [entry2, entry1], [mid1, mid2], exit2]
 `
 	_, secs, names := newFixture(t, "spec.yaml", []byte(spec), nil).sections(t, 1)
 	list := func(ids []netmap.NodeID) string {
@@ -226,10 +226,10 @@ paths:
 		got[at+" dials"] = list(links)
 	}
 	want := map[string]string{
-		"d to nl": "ru2 ru1", "nl to d": "mid1 mid2",
-		"ru1 to nl": "mid1 mid2", "ru2 to nl": "mid1 mid2", "ru1 to d": "d", "ru2 to d": "d",
-		"mid1 to nl": "nl", "mid2 to nl": "nl", "mid1 to d": "ru2 ru1", "mid2 to d": "ru2 ru1",
-		"d dials": "ru2 ru1", "ru1 dials": "mid1 mid2", "ru2 dials": "mid1 mid2", "mid1 dials": "nl", "mid2 dials": "nl", "nl dials": "",
+		"d to exit2": "entry2 entry1", "exit2 to d": "mid1 mid2",
+		"entry1 to exit2": "mid1 mid2", "entry2 to exit2": "mid1 mid2", "entry1 to d": "d", "entry2 to d": "d",
+		"mid1 to exit2": "exit2", "mid2 to exit2": "exit2", "mid1 to d": "entry2 entry1", "mid2 to d": "entry2 entry1",
+		"d dials": "entry2 entry1", "entry1 dials": "mid1 mid2", "entry2 dials": "mid1 mid2", "mid1 dials": "exit2", "mid2 dials": "exit2", "exit2 dials": "",
 	}
 	if !maps.Equal(got, want) {
 		t.Fatalf("got  %v\nwant %v", got, want)
@@ -242,14 +242,14 @@ func TestAFastestEntryInAPath(t *testing.T) {
 	const spec = `nodes:
   - {name: d}
   - {name: other}
-  - {name: ru1, lan: false, tunnel: false, endpoints: ['udp://192.0.2.1:4500'], ingress: true, relay: true}
-  - {name: ru2, lan: false, tunnel: false, endpoints: ['udp://192.0.2.2:4500'], ingress: true, relay: true}
+  - {name: entry1, lan: false, tunnel: false, endpoints: ['udp://192.0.2.1:4500'], ingress: true, relay: true}
+  - {name: entry2, lan: false, tunnel: false, endpoints: ['udp://192.0.2.2:4500'], ingress: true, relay: true}
   - {name: mid1, lan: false, tunnel: false, endpoints: ['udp://192.0.2.3:4500'], relay: true}
   - {name: mid2, lan: false, tunnel: false, endpoints: ['udp://192.0.2.4:4500'], relay: true}
-  - {name: nl, lan: false, tunnel: false, endpoints: ['udp://192.0.2.5:4500'], egress: true}
+  - {name: exit2, lan: false, tunnel: false, endpoints: ['udp://192.0.2.5:4500'], egress: true}
 paths:
-  - [d, {fastest: [ru2, ru1]}, mid1, mid2, nl]
-  - [other, [ru2, ru1], mid1, mid2, nl]
+  - [d, {fastest: [entry2, entry1]}, mid1, mid2, exit2]
+  - [other, [entry2, entry1], mid1, mid2, exit2]
 `
 	_, secs, names := newFixture(t, "spec.yaml", []byte(spec), nil).sections(t, 1)
 	var got []string
@@ -261,7 +261,7 @@ paths:
 			if p.Follow {
 				got = append(got, at+" follows "+names[p.ID])
 			}
-			if at == "d" && (len(p.Paths) != 2 || names[p.Paths[0].FirstHop] != "ru2") {
+			if at == "d" && (len(p.Paths) != 2 || names[p.Paths[0].FirstHop] != "entry2") {
 				t.Errorf("d's first hops are %v, want the list as written", p.Paths)
 			}
 		}
@@ -272,7 +272,7 @@ paths:
 		}
 	}
 	slices.Sort(got)
-	if want := []string{"d to nl", "mid1 follows d", "nl follows d"}; !slices.Equal(got, want) {
+	if want := []string{"d to exit2", "exit2 follows d", "mid1 follows d"}; !slices.Equal(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 }
@@ -627,9 +627,9 @@ presets: {chain: home}
 // A geoip rule goes to every device, so every device names its list.
 func TestDevicesNeedTheListsOfGeoIPRules(t *testing.T) {
 	spec := `lists:
-  - {name: ru, file: ru.geoip}
+  - {name: dm, file: dm.geoip}
 nodes:
-  - {name: a, lists: [ru]}
+  - {name: a, lists: [dm]}
   - {name: b}
   - name: s
     lan: false
@@ -641,16 +641,16 @@ paths:
   - [a, s]
   - [b, s]
 rules:
-  - geoip:ru -> direct
+  - geoip:dm -> direct
   - default -> chain:out
 chains:
   - {name: out, exit_node: s}
 `
 	f := newFixture(t, "spec.yaml", []byte(spec), nil)
-	if _, _, err := Plan(f.spec, f.keys, 1, nil); err == nil || !strings.Contains(err.Error(), "b: rule geoip:ru -> direct needs the list") {
+	if _, _, err := Plan(f.spec, f.keys, 1, nil); err == nil || !strings.Contains(err.Error(), "b: rule geoip:dm -> direct needs the list") {
 		t.Fatalf("err %v", err)
 	}
-	f = newFixture(t, "spec.yaml", []byte(strings.Replace(spec, "{name: b}", "{name: b, lists: [ru]}", 1)), nil)
+	f = newFixture(t, "spec.yaml", []byte(strings.Replace(spec, "{name: b}", "{name: b, lists: [dm]}", 1)), nil)
 	if _, err := Build(f.spec, f.keys, 1, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -723,9 +723,9 @@ paths:
   - [tunnel, entry, exit]
   - [neither, entry, exit]
 links: [{between: [both, friend], transports: [p2p]}]
-rules: [default -> chain:nl]
-chains: [{name: nl, exit_node: exit}]
-presets: {chain: nl}
+rules: [default -> chain:exit2]
+chains: [{name: exit2, exit_node: exit}]
+presets: {chain: exit2}
 `
 	_, secs, names := newFixture(t, "spec.yaml", []byte(spec), nil).sections(t, 1)
 	for node, want := range map[string]struct {
@@ -1018,7 +1018,7 @@ func TestASpaceOfMembersMachinesAlone(t *testing.T) {
 	for name, test := range map[string]struct{ from, to, want string }{
 		"no STUN":                {`stun: ["192.0.2.9:3478"], `, "", "a and h1 find a p2p link"},
 		"no Nostr relay":         {`, nostr: ["wss://192.0.2.9"]`, "", "a and h1 find a p2p link"},
-		"a list":                 {"nodes:\n", "lists:\n  - {name: ru, file: ru.blob}\nnodes:\n", "hands them on"},
+		"a list":                 {"nodes:\n", "lists:\n  - {name: dm, file: dm.blob}\nnodes:\n", "hands them on"},
 		"a link's ends no peers": {"  - [h1, h2]\n", "", "h1 and h2 find a p2p link"},
 		"nobody lets in":         {"  - [a, h1]\n", "  - [a, h1]\n  - [a, b]\n", "neither a nor b has endpoints"},
 	} {
@@ -1136,7 +1136,7 @@ paths:
 // Two chains with exits of their own, and a third only device b is allowed.
 const chainsSpec = `nodes:
   - {name: a}
-  - {name: b, chains: [us]}
+  - {name: b, chains: [exit3]}
   - name: entry
     lan: false
     tunnel: false
@@ -1149,37 +1149,37 @@ const chainsSpec = `nodes:
     tunnel: false
     endpoints: [udp://192.0.2.2:4500]
     relay: true
-  - name: nl
+  - name: exit2
     lan: false
     tunnel: false
     endpoints: [udp://192.0.2.3:4500]
     egress: true
-  - name: de
+  - name: exit1
     lan: false
     tunnel: false
     endpoints: [udp://192.0.2.4:4500]
     egress: true
-  - name: us
+  - name: exit3
     lan: false
     tunnel: false
     endpoints: [udp://192.0.2.5:4500]
     egress: true
 paths:
-  - [a, entry, middle, nl]
-  - [b, entry, middle, nl]
-  - [a, entry, de]
-  - [b, entry, de]
-  - [a, entry, us]
-  - [b, entry, us]
+  - [a, entry, middle, exit2]
+  - [b, entry, middle, exit2]
+  - [a, entry, exit1]
+  - [b, entry, exit1]
+  - [a, entry, exit3]
+  - [b, entry, exit3]
 rules:
-  - cidr:203.0.113.0/24 -> chain:de
+  - cidr:203.0.113.0/24 -> chain:exit1
   - default -> direct
 chains:
-  - {name: nl, exit_node: nl}
-  - {name: de, exit_node: de}
-  - {name: us, exit_node: us}
+  - {name: exit2, exit_node: exit2}
+  - {name: exit1, exit_node: exit1}
+  - {name: exit3, exit_node: exit3}
 presets:
-  chain: nl
+  chain: exit2
 `
 
 func chainNames(s netmap.Section) []string {
@@ -1195,7 +1195,7 @@ func chainNames(s netmap.Section) []string {
 func TestADeviceGetsOnlyItsChains(t *testing.T) {
 	f := newFixture(t, "spec.yaml", []byte(chainsSpec), nil)
 	_, secs, _ := f.sections(t, 1)
-	for dev, want := range map[string][]string{"a": {"nl", "de"}, "b": {"nl", "de", "us"}} {
+	for dev, want := range map[string][]string{"a": {"exit2", "exit1"}, "b": {"exit2", "exit1", "exit3"}} {
 		if got := chainNames(secs[dev]); !slices.Equal(got, want) {
 			t.Errorf("%s has chains %v, want %v", dev, got, want)
 		}
@@ -1215,13 +1215,13 @@ func TestADeviceGetsOnlyItsChains(t *testing.T) {
 	for _, c := range []struct {
 		in, of string
 		want   int
-	}{{"a", "us", 0}, {"us", "a", 0}, {"b", "us", 4}, {"us", "b", 4}, {"a", "middle", 0}, {"a", "nl", 4}} {
+	}{{"a", "exit3", 0}, {"exit3", "a", 0}, {"b", "exit3", 4}, {"exit3", "b", 4}, {"a", "middle", 0}, {"a", "exit2", 4}} {
 		if got := mentions(c.in, c.of); got != c.want {
 			t.Errorf("%s's section holds %d of %s's id, key and addresses, want %d", c.in, got, c.of, c.want)
 		}
 	}
 	if bytes.Contains(section("a"), []byte("192.0.2.5")) {
-		t.Error("a's section has us's address")
+		t.Error("a's section has exit3's address")
 	}
 	if p := secs["middle"].Peers; len(p) != 0 {
 		t.Errorf("the middle relay has WireGuard peers: %v", p)
@@ -1235,14 +1235,14 @@ func TestTheExitsADeviceOffers(t *testing.T) {
 		device, presets string
 		exits, chains   []string
 	}{
-		"named":              {"exits: [us, de]", "chain: nl", []string{"nl", "us", "de"}, []string{"nl", "de", "us"}},
-		"none named":         {"chains: [us]", "chain: nl", []string{"nl"}, []string{"nl", "de", "us"}},
-		"the usual one too":  {"exits: [us, nl]", "chain: nl", []string{"nl", "us"}, []string{"nl", "de", "us"}},
-		"an exit of its own": {"exit: us, exits: [nl]", "chain: nl", []string{"us", "nl"}, []string{"nl", "de", "us"}},
-		"no usual one":       {"exits: [us]", "", nil, []string{"de"}},
-		"tunnel off":         {"tunnel: false, exits: [us]", "chain: nl", nil, nil},
+		"named":              {"exits: [exit3, exit1]", "chain: exit2", []string{"exit2", "exit3", "exit1"}, []string{"exit2", "exit1", "exit3"}},
+		"none named":         {"chains: [exit3]", "chain: exit2", []string{"exit2"}, []string{"exit2", "exit1", "exit3"}},
+		"the usual one too":  {"exits: [exit3, exit2]", "chain: exit2", []string{"exit2", "exit3"}, []string{"exit2", "exit1", "exit3"}},
+		"an exit of its own": {"exit: exit3, exits: [exit2]", "chain: exit2", []string{"exit3", "exit2"}, []string{"exit2", "exit1", "exit3"}},
+		"no usual one":       {"exits: [exit3]", "", nil, []string{"exit1"}},
+		"tunnel off":         {"tunnel: false, exits: [exit3]", "chain: exit2", nil, nil},
 	} {
-		spec := strings.NewReplacer("{name: a}", "{name: a, "+c.device+"}", "\n  chain: nl", "\n  "+c.presets).Replace(chainsSpec)
+		spec := strings.NewReplacer("{name: a}", "{name: a, "+c.device+"}", "\n  chain: exit2", "\n  "+c.presets).Replace(chainsSpec)
 		_, secs, _ := newFixture(t, "spec.yaml", []byte(spec), nil).sections(t, 1)
 		if a := secs["a"]; !slices.Equal(a.Presets.Exits, c.exits) || !slices.Equal(chainNames(a), c.chains) {
 			t.Errorf("%s: exits %v of chains %v, want %v of %v", name, a.Presets.Exits, chainNames(a), c.exits, c.chains)
@@ -1292,9 +1292,9 @@ func TestATransportByTheEgressInterface(t *testing.T) {
 
 // A preset's chain reaches the devices of a space that has no rules of its own.
 func TestPresetsNeedNoSpaceRules(t *testing.T) {
-	spec := strings.Replace(chainsSpec, "rules:\n  - cidr:203.0.113.0/24 -> chain:de\n  - default -> direct\n", "", 1)
+	spec := strings.Replace(chainsSpec, "rules:\n  - cidr:203.0.113.0/24 -> chain:exit1\n  - default -> direct\n", "", 1)
 	_, secs, _ := newFixture(t, "spec.yaml", []byte(spec), nil).sections(t, 1)
-	if got := chainNames(secs["a"]); !slices.Equal(got, []string{"nl"}) || secs["a"].Presets.Chain != "nl" {
+	if got := chainNames(secs["a"]); !slices.Equal(got, []string{"exit2"}) || secs["a"].Presets.Chain != "exit2" {
 		t.Errorf("a has chains %v, presets %+v", got, secs["a"].Presets)
 	}
 }
@@ -1303,7 +1303,7 @@ func TestPresetsNeedNoSpaceRules(t *testing.T) {
 // relay drops a longer packet without a word back.
 func TestPathEndsKnowTheMTUOfTheServersLinks(t *testing.T) {
 	_, secs, _ := newFixture(t, "spec.yaml", []byte(chainsSpec), nil).sections(t, 1)
-	for name, want := range map[string]uint32{"a": 1280, "entry": 0, "middle": 0, "nl": 1280, "de": 0} {
+	for name, want := range map[string]uint32{"a": 1280, "entry": 0, "middle": 0, "exit2": 1280, "exit1": 0} {
 		if got := secs[name].Node.MaxOverlayMTU; got != want {
 			t.Errorf("%s: %d, want %d", name, got, want)
 		}
@@ -1313,7 +1313,7 @@ func TestPathEndsKnowTheMTUOfTheServersLinks(t *testing.T) {
 	if got := secs["a"].Node.MaxOverlayMTU; got != 1220 {
 		t.Errorf("a with a narrower last link: %d, want 1220", got)
 	}
-	if got := secs["nl"].Node.MaxOverlayMTU; got != 1280 {
-		t.Errorf("nl, whose own link is the narrower one: %d, want 1280", got)
+	if got := secs["exit2"].Node.MaxOverlayMTU; got != 1280 {
+		t.Errorf("exit2, whose own link is the narrower one: %d, want 1280", got)
 	}
 }

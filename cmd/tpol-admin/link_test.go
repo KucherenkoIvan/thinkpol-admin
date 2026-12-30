@@ -34,7 +34,7 @@ import (
 const linkSpec = `# my space
 space: {name: home}
 lists:
-  - {name: ru, file: ru.geoip}
+  - {name: dm, file: dm.geoip}
 nodes:
   - name: server-1   # the way in
     lan: false
@@ -45,10 +45,10 @@ nodes:
     relay: true
   - {name: server-2, lan: false, tunnel: false, endpoints: ["udp://198.51.100.2:4500"], ingress: true, relay: true}
   - {name: server-3, lan: false, tunnel: false, endpoints: ["udp://203.0.113.3:4500"], egress: true}
-  - {name: laptop, lists: [ru]}
-  - {name: phone, lists: [ru]}
+  - {name: laptop, lists: [dm]}
+  - {name: phone, lists: [dm]}
   - name: tablet
-    lists: [ru]
+    lists: [dm]
 
 # who reaches whom
 paths:
@@ -61,10 +61,10 @@ paths:
   - [tablet, server-2, server-3]
   - [laptop, server-1, server-2]
 rules:
-  - geoip:ru -> direct
-  - default -> chain:nl
+  - geoip:dm -> direct
+  - default -> chain:exit2
 chains:
-  - {name: nl, exit_node: server-3}
+  - {name: exit2, exit_node: server-3}
 `
 
 // space is a folder with its map built and sent, and the installed thinkpol, the
@@ -140,7 +140,7 @@ func (s *space) list(bits int) {
 		s.t.Fatal(err)
 	}
 	set, _ := b.Build()
-	s.write("ru.geoip", string(set.Blob()))
+	s.write("dm.geoip", string(set.Blob()))
 }
 
 func (s *space) change(f func()) {
@@ -267,7 +267,7 @@ func (s *space) machine(text, server string, lan, tunnel bool) (keyfile.NodeKeys
 	}
 	k := keyfile.NewNodeKeys()
 	sealed, err := join.Request{
-		WireGuardKey: k.WireGuard.Public(), MapKey: k.Map.Public(), Host: "olyas-mac", System: "macOS 15", Version: "0.5.0", Name: "book",
+		WireGuardKey: k.WireGuard.Public(), MapKey: k.Map.Public(), Host: "anns-mac", System: "macOS 15", Version: "0.5.0", Name: "book",
 		LAN: lan, Tunnel: tunnel,
 	}.Seal(link.Admin)
 	if err != nil {
@@ -318,7 +318,7 @@ func TestALinkFromMadeToApproved(t *testing.T) {
 	before := s.sections()
 	s.spoilDraft()
 
-	text := s.cli("link", "new", "olya", "-via", "server-1")
+	text := s.cli("link", "new", "ann", "-via", "server-1")
 	link, err := join.ParseLink(text)
 	if err != nil {
 		t.Fatalf("%q: %v", text, err)
@@ -351,14 +351,14 @@ func TestALinkFromMadeToApproved(t *testing.T) {
 	if !dial.ServerKey.Equal(key.PublicKey()) {
 		t.Error("the link has another key than the server's")
 	}
-	if out := s.cli("link", "list"); !strings.Contains(out, "olya, through server-1: open until") {
+	if out := s.cli("link", "list"); !strings.Contains(out, "ann, through server-1: open until") {
 		t.Errorf("list: %s", out)
 	}
-	s.refused("no machine has used", "link", "approve", "olya", "000 000")
+	s.refused("no machine has used", "link", "approve", "ann", "000 000")
 
 	k, code := s.machine(text, "server-1", true, true)
 	out := s.cli("link", "list")
-	for _, want := range []string{code, "olyas-mac", "macOS 15", "0.5.0", `"book"`, "lan on, tunnel on"} {
+	for _, want := range []string{code, "anns-mac", "macOS 15", "0.5.0", `"book"`, "lan on, tunnel on"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("list doesn't show %s:\n%s", want, out)
 		}
@@ -368,13 +368,13 @@ func TestALinkFromMadeToApproved(t *testing.T) {
 		other = "111 111"
 	}
 	draft, folder := s.read("spec.yaml"), s.read("map.bin")
-	s.refused("another join code", "link", "approve", "olya", other)
+	s.refused("another join code", "link", "approve", "ann", other)
 	if s.read("spec.yaml") != draft || s.read("map.bin") != folder {
 		t.Error("a refused approval changed the folder")
 	}
 
 	digits := strings.Fields(code)
-	s.cli("link", "approve", "olya", digits[0], digits[1], "-name", "olya-mac")
+	s.cli("link", "approve", "ann", digits[0], digits[1], "-name", "ann-mac")
 	after = s.sections()
 	in := after["server-1"].Inbound[slices.IndexFunc(after["server-1"].Inbound, func(in netmap.InboundLink) bool {
 		return in.Peer == k.ID && in.Transport == linksettings.Reality
@@ -402,35 +402,35 @@ func TestALinkFromMadeToApproved(t *testing.T) {
 	entryID := after["server-1"].Node.ID
 	for _, name := range []string{"server-1", "server-3", "laptop", "phone", "tablet"} {
 		if !reflect.DeepEqual(peers[name], []netmap.Path{{FirstHop: entryID}}) {
-			t.Errorf("olya-mac's paths to %s: %v", name, peers[name])
+			t.Errorf("ann-mac's paths to %s: %v", name, peers[name])
 		}
 	}
-	if len(peers) != 5 || own.Node.Name != "olya-mac" || own.Node.ID != place.Node || !reflect.DeepEqual(own.Rules, before["laptop"].Rules) || len(own.Blobs) != 1 {
-		t.Errorf("olya-mac's section: %+v", own)
+	if len(peers) != 5 || own.Node.Name != "ann-mac" || own.Node.ID != place.Node || !reflect.DeepEqual(own.Rules, before["laptop"].Rules) || len(own.Blobs) != 1 {
+		t.Errorf("ann-mac's section: %+v", own)
 	}
 	if own.Links[0].Endpoints[1].Previous != nil {
 		t.Error("the machine has its link's secret in its map too")
 	}
-	s.refused("approved already", "link", "decline", "olya-mac")
+	s.refused("approved already", "link", "decline", "ann-mac")
 
 	// The spec keeps what its author wrote, and builds a map with the machine.
-	want := strings.Replace(draft, "    lists: [ru]\n\n# who", "    lists: [ru]\n  - name: olya-mac\n    lists: [ru]\n\n# who", 1)
-	want = strings.Replace(want, "rules:\n", "  - [olya-mac, server-1]\n  - [olya-mac, server-1, server-3]\n  - [olya-mac, server-1, laptop]\n  - [olya-mac, server-1, phone]\n  - [olya-mac, server-1, server-2, tablet]\nrules:\n", 1)
+	want := strings.Replace(draft, "    lists: [dm]\n\n# who", "    lists: [dm]\n  - name: ann-mac\n    lists: [dm]\n\n# who", 1)
+	want = strings.Replace(want, "rules:\n", "  - [ann-mac, server-1]\n  - [ann-mac, server-1, server-3]\n  - [ann-mac, server-1, laptop]\n  - [ann-mac, server-1, phone]\n  - [ann-mac, server-1, server-2, tablet]\nrules:\n", 1)
 	if got := s.read("spec.yaml"); got != want {
 		t.Errorf("spec.yaml is now\n%s\nwant\n%s", got, want)
 	}
 	t.Setenv("ADDR", "192.0.2.10")
 	s.write("spec.yaml", strings.Replace(want, "203.0.113.33", "203.0.113.3", 1))
-	if out := mustRunCLI(t, "map", "build", "spec.yaml"); strings.Contains(out, "olya") {
+	if out := mustRunCLI(t, "map", "build", "spec.yaml"); strings.Contains(out, "ann") {
 		t.Errorf("the next map: %s", out)
 	}
-	s.refused("wasn't sent", "link", "new", "ivan", "-via", "server-1")
+	s.refused("wasn't sent", "link", "new", "ben", "-via", "server-1")
 	s.cli("map", "send")
 	if got := s.open(k); got.Node.IPv4 != own.Node.IPv4 || string(got.Links[0].Endpoints[1].Credential) != string(own.Links[0].Endpoints[1].Credential) {
 		t.Error("the next map changes the machine's address or secret")
 	}
 
-	if out := s.cli("link", "list"); !strings.Contains(out, "olya-mac, through server-1: approved, not seen") {
+	if out := s.cli("link", "list"); !strings.Contains(out, "ann-mac, through server-1: approved, not seen") {
 		t.Errorf("list: %s", out)
 	}
 	s.change(func() { s.seen = []string{k.ID.String()} })
@@ -514,16 +514,16 @@ func TestARemovedMachinesNameIsFree(t *testing.T) {
 
 func TestDeclinedAndEndedLinks(t *testing.T) {
 	s := newSpace(t)
-	text := s.cli("link", "new", "olya", "-via", "server-2")
-	s.refused("an open join link already", "link", "new", "olya", "-via", "server-1")
+	text := s.cli("link", "new", "ann", "-via", "server-2")
+	s.refused("an open join link already", "link", "new", "ann", "-via", "server-1")
 	_, code := s.machine(text, "server-2", true, true)
-	s.cli("link", "decline", "olya")
+	s.cli("link", "decline", "ann")
 	if places := s.section("server-2").Places; len(places) != 1 || !places[0].Declined {
 		t.Errorf("a declined machine isn't told: %+v", places)
 	}
-	s.refused("declined already", "link", "approve", "olya", code)
+	s.refused("declined already", "link", "approve", "ann", code)
 
-	s.cli("link", "new", "olya", "-via", "server-2") // another try, under the same name
+	s.cli("link", "new", "ann", "-via", "server-2") // another try, under the same name
 	sp, ctx := s.links(), context.Background()
 	states := func(now time.Time) (out []links.State) {
 		all, err := sp.List(ctx, now)
@@ -543,10 +543,10 @@ func TestDeclinedAndEndedLinks(t *testing.T) {
 	if got := states(over); !slices.Equal(got, []links.State{links.Declined, links.Ended}) {
 		t.Errorf("states after the end %v", got)
 	}
-	if _, err := sp.Decline(ctx, over, "olya"); err == nil || !strings.Contains(err.Error(), "ended") {
+	if _, err := sp.Decline(ctx, over, "ann"); err == nil || !strings.Contains(err.Error(), "ended") {
 		t.Errorf("declining an ended link: %v", err)
 	}
-	if _, _, err := sp.New(ctx, over, "ivan", "server-1"); err != nil {
+	if _, _, err := sp.New(ctx, over, "ben", "server-1"); err != nil {
 		t.Fatal(err)
 	}
 	if places := s.section("server-2").Places; len(places) > 0 {
@@ -557,16 +557,16 @@ func TestDeclinedAndEndedLinks(t *testing.T) {
 func TestLinksAreRefused(t *testing.T) {
 	s := newSpace(t)
 	for _, r := range [][]string{
-		{"-via is missing", "olya"},
-		{"no server server-9", "olya", "-via", "server-9"},
-		{"a new machine can't connect", "olya", "-via", "server-3"},
-		{"a new machine can't connect", "olya", "-via", "laptop"},
+		{"-via is missing", "ann"},
+		{"no server server-9", "ann", "-via", "server-9"},
+		{"a new machine can't connect", "ann", "-via", "server-3"},
+		{"a new machine can't connect", "ann", "-via", "laptop"},
 		{"a node phone already", "phone", "-via", "server-1"},
-		{"node name", "Olya!", "-via", "server-1"},
+		{"node name", "Ann!", "-via", "server-1"},
 	} {
 		s.refused(r[0], append([]string{"link", "new"}, r[1:]...)...)
 	}
-	s.refused("no join link was made", "link", "decline", "olya")
+	s.refused("no join link was made", "link", "decline", "ann")
 	// Left from a machine that was taken out.
 	s.write("keys/old.pub", "")
 	s.refused("keys/old.pub", "link", "new", "old", "-via", "server-1")
@@ -575,14 +575,14 @@ func TestLinksAreRefused(t *testing.T) {
 	if err := os.Unsetenv("ADDR"); err != nil {
 		t.Fatal(err)
 	}
-	_, code := s.machine(s.cli("link", "new", "olya", "-via", "server-2"), "server-2", true, true)
-	s.refused("a node phone already", "link", "approve", "olya", code, "-name", "phone")
-	s.cli("link", "new", "oleg", "-via", "server-1")
-	s.refused("an open join link already", "link", "approve", "olya", code, "-name", "oleg")
+	_, code := s.machine(s.cli("link", "new", "ann", "-via", "server-2"), "server-2", true, true)
+	s.refused("a node phone already", "link", "approve", "ann", code, "-name", "phone")
+	s.cli("link", "new", "carl", "-via", "server-1")
+	s.refused("an open join link already", "link", "approve", "ann", code, "-name", "carl")
 	spec := s.read("spec.yaml")
 	s.write("spec.yaml", strings.ReplaceAll(spec, "server-2", "server-5"))
-	s.refused("no server server-2", "link", "approve", "olya", code)
-	if _, err := os.Stat("keys/olya.pub"); err == nil {
+	s.refused("no server server-2", "link", "approve", "ann", code)
+	if _, err := os.Stat("keys/ann.pub"); err == nil {
 		t.Error("a refused approval left the machine's keys behind")
 	}
 	s.write("spec.yaml", spec)
@@ -594,7 +594,7 @@ func TestLinksAreRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.refused("another tpol-admin", "link", "decline", "olya")
+	s.refused("another tpol-admin", "link", "decline", "ann")
 	if code, _, stderr := runCLI(t, "map", "build", "spec.yaml"); code == 0 || !strings.Contains(stderr, "another tpol-admin") {
 		t.Errorf("map build beside a link command: %s", stderr)
 	}
@@ -610,19 +610,19 @@ func TestLinksAreRefused(t *testing.T) {
 	s.write("spec.yaml", strings.Replace(strings.Join(without, ""), "rules:", "  - [tablet, server-1, server-3]\nrules:", 1))
 	mustRunCLI(t, "map", "build", "-force", "spec.yaml")
 	s.cli("map", "send")
-	s.refused("gone from the space", "link", "approve", "olya", code)
+	s.refused("gone from the space", "link", "approve", "ann", code)
 	if out := s.cli("link", "list"); !strings.Contains(out, "gone from the space") {
 		t.Errorf("list: %s", out)
 	}
-	s.cli("link", "new", "ivan", "-via", "server-1")
+	s.cli("link", "new", "ben", "-via", "server-1")
 
 	// A map that thinkpol doesn't take is kept, and sent later.
 	s.broken = true
-	s.refused("map send", "link", "decline", "ivan")
+	s.refused("map send", "link", "decline", "ben")
 	s.broken = false
-	s.refused("wasn't sent", "link", "decline", "ivan")
+	s.refused("wasn't sent", "link", "decline", "ben")
 	s.cli("map", "send")
-	s.refused("declined already", "link", "decline", "ivan")
+	s.refused("declined already", "link", "decline", "ben")
 
 	// A map published elsewhere.
 	s.change(func() { s.version, s.handed = s.version+1, s.handed+1 })

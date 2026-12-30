@@ -10,10 +10,10 @@ import (
 	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
 )
 
-const editSpec = `# дом
+const editSpec = `# σπίτι
 space: {name: home}
 lists:
-- {name: ru, file: ru.geoip}
+- {name: dm, file: dm.geoip}
 
 nodes:
   - name: server-1   # the way in
@@ -28,25 +28,25 @@ nodes:
   - {name: server-2, lan: false, tunnel: false, endpoints: ["udp://[2001:db8::2]:4500"], relay: true, ingress: true}
   - {name: server-3, lan: false, tunnel: false, endpoints: ["udp://203.0.113.3:4500"], egress: true}
   - name: "laptop"
-    lists: [ru]
+    lists: [dm]
   - name: phone
     lists:
-      - ru
+      - dm
 
 # who reaches whom
 paths:
   - [laptop, server-1]
-  - [laptop, [server-1, server-2], server-3]  # два пути
+  - [laptop, [server-1, server-2], server-3]  # δύο δρόμοι
   - - phone
     - server-1
   - [phone, {fastest: [server-1, server-2]}, server-3]
   - [laptop, server-1, phone]
 rules:
-  - geoip:ru -> direct
-  - domain-suffix:example.com -> chain:nl # work
-  - default -> chain:nl
+  - geoip:dm -> direct
+  - domain-suffix:example.com -> chain:exit2 # work
+  - default -> chain:exit2
 chains:
-  - {name: nl, exit_node: server-3}
+  - {name: exit2, exit_node: server-3}
 # the end`
 
 func editFixture(t *testing.T) *Spec {
@@ -69,11 +69,11 @@ func diff(was, now string) string {
 }
 
 func TestWhereANewSiteGoes(t *testing.T) {
-	const site = "domain-suffix:shop.example -> chain:nl"
+	const site = "domain-suffix:shop.example -> chain:exit2"
 	for name, test := range map[string]struct{ rules, want []string }{
 		"in front of what covers it": {
-			[]string{"domain-suffix:example -> direct", "domain-suffix:example.com -> chain:nl"},
-			[]string{site, "domain-suffix:example -> direct", "domain-suffix:example.com -> chain:nl"},
+			[]string{"domain-suffix:example -> direct", "domain-suffix:example.com -> chain:exit2"},
+			[]string{site, "domain-suffix:example -> direct", "domain-suffix:example.com -> chain:exit2"},
 		},
 		"in place of the same name past the space": {
 			[]string{"domain-suffix:shop.example -> direct"},
@@ -84,15 +84,15 @@ func TestWhereANewSiteGoes(t *testing.T) {
 			[]string{"domain-suffix:ads.shop.example -> block", "domain:www.shop.example -> direct", site, "domain-suffix:example -> direct"},
 		},
 		"in front of a rule for the name alone": {
-			[]string{"domain:shop.example -> block", "domain-suffix:example.com -> chain:nl"},
-			[]string{site, "domain:shop.example -> block", "domain-suffix:example.com -> chain:nl"},
+			[]string{"domain:shop.example -> block", "domain-suffix:example.com -> chain:exit2"},
+			[]string{site, "domain:shop.example -> block", "domain-suffix:example.com -> chain:exit2"},
 		},
 		"moved from behind what covers it": {
-			[]string{"domain-suffix:example -> direct", "domain-suffix:shop.example -> chain:nl"},
+			[]string{"domain-suffix:example -> direct", "domain-suffix:shop.example -> chain:exit2"},
 			[]string{site, "domain-suffix:example -> direct"},
 		},
 	} {
-		spec := strings.Replace(editSpec, "  - geoip:ru -> direct\n  - domain-suffix:example.com -> chain:nl # work\n", "  - "+strings.Join(test.rules, "\n  - ")+"\n", 1)
+		spec := strings.Replace(editSpec, "  - geoip:dm -> direct\n  - domain-suffix:example.com -> chain:exit2 # work\n", "  - "+strings.Join(test.rules, "\n  - ")+"\n", 1)
 		s, err := newFixture(t, "spec.yaml", []byte(spec), map[string]string{"ADDR": "192.0.2.10"}).spec.SetSite("shop.example", "server-3")
 		if err != nil {
 			t.Fatal(err)
@@ -110,7 +110,7 @@ func TestWhereANewSiteGoes(t *testing.T) {
 	if _, err := editFixture(t).SetSite("cidr:203.0.113.0/24", "server-3"); err == nil {
 		t.Error("a rule of another kind was put somewhere")
 	}
-	names := strings.Replace(editSpec, "rules:\n", "rules:\n  - domain:shop.example -> chain:nl\n  - domain:www.shop.example -> chain:nl\n", 1)
+	names := strings.Replace(editSpec, "rules:\n", "rules:\n  - domain:shop.example -> chain:exit2\n  - domain:www.shop.example -> chain:exit2\n", 1)
 	if s, err := newFixture(t, "spec.yaml", []byte(names), map[string]string{"ADDR": "192.0.2.10"}).spec.SetSite("shop.example", ""); err == nil {
 		t.Errorf("no connection to the site meets its rule:\n%s", s.Source)
 	}
@@ -122,18 +122,18 @@ func TestASiteIsMetFirst(t *testing.T) {
 	const hand = `  # mine
   - local -> direct
   - domain:www.shop.example -> block   # not that one
-  - geoip:ru -> chain:nl # home
-  - domain-suffix:example.org -> chain:nl
-  - 'domain-suffix:example -> chain:nl'
+  - geoip:dm -> chain:exit2 # home
+  - domain-suffix:example.org -> chain:exit2
+  - 'domain-suffix:example -> chain:exit2'
   - domain:shop.example -> block
 `
-	const other = "  - domain-suffix:example.com -> chain:nl # work\n"
+	const other = "  - domain-suffix:example.com -> chain:exit2 # work\n"
 	for name, rules := range map[string]string{
 		"no rule of its own":   hand + other,
-		"one that nothing met": hand + other + "  - domain-suffix:shop.example -> chain:nl # late\n",
-		"two of its own":       hand + "  - domain-suffix:shop.example -> direct\n" + other + "  - domain-suffix:shop.example -> chain:nl\n",
+		"one that nothing met": hand + other + "  - domain-suffix:shop.example -> chain:exit2 # late\n",
+		"two of its own":       hand + "  - domain-suffix:shop.example -> direct\n" + other + "  - domain-suffix:shop.example -> chain:exit2\n",
 	} {
-		s := newFixture(t, "spec.yaml", []byte(strings.Replace(editSpec, "  - geoip:ru -> direct\n"+other, rules, 1)), map[string]string{"ADDR": "192.0.2.10"}).spec
+		s := newFixture(t, "spec.yaml", []byte(strings.Replace(editSpec, "  - geoip:dm -> direct\n"+other, rules, 1)), map[string]string{"ADDR": "192.0.2.10"}).spec
 		// first is where a connection to a site at an address of the list goes.
 		first := func(site string) string {
 			_, sections, _ := newFixture(t, "spec.yaml", []byte(s.Source), s.Vars).sections(t, 1)
@@ -152,7 +152,7 @@ func TestASiteIsMetFirst(t *testing.T) {
 				t.Errorf("%s, %s: %s, %s, and www %s\n%s", name, step, a, b, www, s.Source)
 			}
 			rest := slices.DeleteFunc(strings.SplitAfter(s.Source, "\n"), func(line string) bool { return strings.Contains(line, "domain-suffix:shop.example") })
-			if text := strings.Join(rest, ""); !strings.Contains(text, "rules:\n"+hand+other+"  - default -> chain:nl\n") {
+			if text := strings.Join(rest, ""); !strings.Contains(text, "rules:\n"+hand+other+"  - default -> chain:exit2\n") {
 				t.Errorf("%s, %s: the others changed\n%s", name, step, text)
 			}
 		}
@@ -163,7 +163,7 @@ func TestASiteIsMetFirst(t *testing.T) {
 			{"direct", "direct", func() (*Spec, error) { return s.SetSite("shop.example", "") }},
 			{"through a server", "chain:server-1", func() (*Spec, error) { return s.SetSite("shop.example", "server-1") }},
 			{"direct again", "direct", func() (*Spec, error) { return s.SetSite("shop.example", "") }},
-			{"taken away", "chain:nl", func() (*Spec, error) { return s.RemoveSite("shop.example") }},
+			{"taken away", "chain:exit2", func() (*Spec, error) { return s.RemoveSite("shop.example") }},
 		} {
 			next, err := step.edit()
 			if err != nil {
@@ -190,13 +190,13 @@ func TestAnEditChangesOnlyItsLines(t *testing.T) {
 		"a name": {func(s *Spec) (*Spec, error) { return s.Rename("server-1", "relay") }, `
 -- name: server-1   # the way in
 -- [laptop, server-1]
--- [laptop, [server-1, server-2], server-3]  # два пути
+-- [laptop, [server-1, server-2], server-3]  # δύο δρόμοι
 -  - server-1
 -- [phone, {fastest: [server-1, server-2]}, server-3]
 -- [laptop, server-1, phone]
 +- name: relay   # the way in
 +- [laptop, relay]
-+- [laptop, [relay, server-2], server-3]  # два пути
++- [laptop, [relay, server-2], server-3]  # δύο δρόμοι
 +  - relay
 +- [phone, {fastest: [relay, server-2]}, server-3]
 +- [laptop, relay, phone]`},
@@ -211,17 +211,17 @@ func TestAnEditChangesOnlyItsLines(t *testing.T) {
 +- [laptop, server-1, mine]`},
 		"an exit goes": {func(s *Spec) (*Spec, error) { return s.Remove("server-3") }, `
 -- {name: server-3, lan: false, tunnel: false, endpoints: ["udp://203.0.113.3:4500"], egress: true}
--- [laptop, [server-1, server-2], server-3]  # два пути
+-- [laptop, [server-1, server-2], server-3]  # δύο δρόμοι
 -- [phone, {fastest: [server-1, server-2]}, server-3]
--- domain-suffix:example.com -> chain:nl # work
--- default -> chain:nl
--- {name: nl, exit_node: server-3}
+-- domain-suffix:example.com -> chain:exit2 # work
+-- default -> chain:exit2
+-- {name: exit2, exit_node: server-3}
 +- default -> direct`},
 		"a relay in lists goes": {func(s *Spec) (*Spec, error) { return s.Remove("server-2") }, `
 -- {name: server-2, lan: false, tunnel: false, endpoints: ["udp://[2001:db8::2]:4500"], relay: true, ingress: true}
--- [laptop, [server-1, server-2], server-3]  # два пути
+-- [laptop, [server-1, server-2], server-3]  # δύο δρόμοι
 -- [phone, {fastest: [server-1, server-2]}, server-3]
-+- [laptop, [server-1], server-3]  # два пути
++- [laptop, [server-1], server-3]  # δύο δρόμοι
 +- [phone, {fastest: [server-1]}, server-3]`},
 		"another exit": {func(s *Spec) (*Spec, error) { return s.SetExit("phone", "server-1") }, `
 +  exit: server-1
@@ -229,11 +229,11 @@ func TestAnEditChangesOnlyItsLines(t *testing.T) {
 +  exit_node: server-1`},
 		"the exit it has":  {func(s *Spec) (*Spec, error) { return s.SetExit("phone", "server-3") }, ""},
 		"no exit":          {func(s *Spec) (*Spec, error) { return s.SetExit("phone", "") }, "+  tunnel: false"},
-		"a site":           {func(s *Spec) (*Spec, error) { return s.SetSite("example.org", "server-3") }, "+- domain-suffix:example.org -> chain:nl"},
-		"no site":          {func(s *Spec) (*Spec, error) { return s.RemoveSite("example.com") }, "-- domain-suffix:example.com -> chain:nl # work"},
+		"a site":           {func(s *Spec) (*Spec, error) { return s.SetSite("example.org", "server-3") }, "+- domain-suffix:example.org -> chain:exit2"},
+		"no site":          {func(s *Spec) (*Spec, error) { return s.RemoveSite("example.com") }, "-- domain-suffix:example.com -> chain:exit2 # work"},
 		"no talk":          {func(s *Spec) (*Spec, error) { return s.SetTalk("phone", "laptop", false) }, "-- [laptop, server-1, phone]"},
 		"a second server":  {func(s *Spec) (*Spec, error) { return s.Link("phone", "server-2") }, "+- [phone, server-2]\n+- [phone, server-2, laptop]"},
-		"a link of a list": {func(s *Spec) (*Spec, error) { return s.Unlink("laptop", "server-2") }, "-- [laptop, [server-1, server-2], server-3]  # два пути\n+- [laptop, [server-1], server-3]  # два пути"},
+		"a link of a list": {func(s *Spec) (*Spec, error) { return s.Unlink("laptop", "server-2") }, "-- [laptop, [server-1, server-2], server-3]  # δύο δρόμοι\n+- [laptop, [server-1], server-3]  # δύο δρόμοι"},
 		"transports": {func(s *Spec) (*Spec, error) { return s.SetTransports("laptop", "server-1", []string{"reality"}) }, `
 +links:
 +- between: [laptop, server-1]
@@ -266,12 +266,12 @@ func TestAnEditChangesOnlyItsLines(t *testing.T) {
 			return without.CopyNode(s, "server-1")
 		}, `
 -- [laptop, server-1]
--- [laptop, [server-1, server-2], server-3]  # два пути
+-- [laptop, [server-1, server-2], server-3]  # δύο δρόμοι
 -- - phone
 -  - server-1
 -- [phone, {fastest: [server-1, server-2]}, server-3]
 -- [laptop, server-1, phone]
-+- [laptop, [server-2], server-3]  # два пути
++- [laptop, [server-2], server-3]  # δύο δρόμοι
 +- [phone, {fastest: [server-2]}, server-3]`},
 	} {
 		s := editFixture(t)
@@ -400,8 +400,8 @@ func TestEditsKeepExitsAndFallbacks(t *testing.T) {
 links:
   - {between: [laptop, server-1], transports: [udp], fallback: [reality, pigeon]}`
 	spec := strings.NewReplacer(`'reality://${ADDR}:443'] # both`, `'reality://${ADDR}:443', {transport: pigeon}, {transport: dove}]`,
-		"    lists: [ru]\n", "    lists: [ru]\n    exits: [near, nl]\n",
-		"  - {name: nl, exit_node: server-3}\n", "  - {name: nl, exit_node: server-3}\n  - {name: near, exit_node: server-1}\n").Replace(editSpec) + more
+		"    lists: [dm]\n", "    lists: [dm]\n    exits: [near, exit2]\n",
+		"  - {name: exit2, exit_node: server-3}\n", "  - {name: exit2, exit_node: server-3}\n  - {name: near, exit_node: server-1}\n").Replace(editSpec) + more
 	parse := func(text string) *Spec {
 		t.Helper()
 		return newFixture(t, "spec.yaml", []byte(text), map[string]string{"ADDR": "192.0.2.10"}).spec
@@ -472,11 +472,11 @@ func TestAnExitOfItsOwn(t *testing.T) {
 	}
 	_, sections, _ := newFixture(t, "spec.yaml", []byte(s.Source), s.Vars).sections(t, 1)
 	last := func(name string) string { r := sections[name].Rules; return r[len(r)-1].String() }
-	if last("phone") != "default -> chain:server-1" || last("laptop") != "default -> chain:nl" || sections["phone"].Presets.Chain != "server-1" {
+	if last("phone") != "default -> chain:server-1" || last("laptop") != "default -> chain:exit2" || sections["phone"].Presets.Chain != "server-1" {
 		t.Errorf("phone %s, laptop %s", last("phone"), last("laptop"))
 	}
 	for _, chain := range sections["laptop"].Chains {
-		if chain.Name != "nl" {
+		if chain.Name != "exit2" {
 			t.Errorf("laptop knows of the chain %s", chain.Name)
 		}
 	}
