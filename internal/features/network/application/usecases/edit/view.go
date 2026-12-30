@@ -105,9 +105,9 @@ type NodeView struct {
 	JoinCode   string        `json:"joinCode"`
 	AsksLAN    bool          `json:"asksLan"`
 	AsksTunnel bool          `json:"asksTunnel"`
-	WayOut     bool          `json:"wayOut"` // there is an exit node for its tunnel
-	NoWay      string        `json:"noWay"`  // the exit nodes that can't be reached from where it joins, where none can
-	Wrong      string        `json:"wrong"`  // what is, as the card says it
+	HasExit    bool          `json:"hasExit"` // there is an exit node for its tunnel
+	NoWay      string        `json:"noWay"`   // the exit nodes that can't be reached from where it joins, where none can
+	Wrong      string        `json:"wrong"`   // what is, as the card says it
 	Health     NodeHealth    `json:"health"`
 }
 
@@ -414,7 +414,7 @@ func (d drawing) node(n domain.Node) NodeView {
 	if v.Waiting && n.Invite.URL != "" && d.now.Linked(n.ID) { // without a link there is nothing to join
 		v.Invite, v.InviteURL, v.Expires = "ready", n.Invite.URL, millis(n.Invite.Expires)
 		asks := d.health.Requests[string(n.Invite.Place)]
-		v.JoinCode, v.AsksLAN, v.AsksTunnel, v.WayOut = asks.Code, asks.LAN, asks.Tunnel, len(d.now.WaysOut(n.ID)) > 0
+		v.JoinCode, v.AsksLAN, v.AsksTunnel, v.HasExit = asks.Code, asks.LAN, asks.Tunnel, len(d.now.WaysOut(n.ID)) > 0
 		v.NoWay = d.noWay(n.ID)
 		if n.Invite.Over {
 			v.Invite = "expired"

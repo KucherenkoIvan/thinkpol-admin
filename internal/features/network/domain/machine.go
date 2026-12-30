@@ -71,6 +71,18 @@ func (s Switches) Some() error {
 	return nil
 }
 
+// CheckJoin refuses a device what it can't join at the node with: nobody without LAN has a
+// path to a member's machine.
+func (s Switches) CheckJoin(at Node) error {
+	if err := s.Some(); err != nil {
+		return err
+	}
+	if !s.LAN && !at.ClosedOff {
+		return Refuse("switch LAN on to join at " + at.Name)
+	}
+	return nil
+}
+
 // ToAllow are those that the machine's own config.json has to allow.
 func (s Switches) ToAllow() Switches {
 	return Switches{Ingress: s.Ingress, Relay: s.Relay, Egress: s.Egress}

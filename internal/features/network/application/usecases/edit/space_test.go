@@ -619,7 +619,7 @@ func TestADeviceJoins(t *testing.T) {
 		t.Error(err)
 	}
 	h.Requests["abc"] = JoinRequest{Code: "123 456", Tunnel: true}
-	if n := node(t, s, h, id); n.JoinCode != "123 456" || n.Invite != "opened" || n.AsksLAN || !n.AsksTunnel || !n.WayOut {
+	if n := node(t, s, h, id); n.JoinCode != "123 456" || n.Invite != "opened" || n.AsksLAN || !n.AsksTunnel || !n.HasExit {
 		t.Fatalf("%+v", n)
 	}
 	n := s.Snapshot().Draft
@@ -652,7 +652,7 @@ func TestADeviceJoins(t *testing.T) {
 		m.Ahead.NoWay, m.Draft.Node(id).ExitNode = map[NodeID]map[NodeID]NodeID{"relay": test.noWay}, test.exit
 		v := edit.NewView(m, h, now)
 		i := slices.IndexFunc(v.Nodes, func(n edit.NodeView) bool { return n.ID == id })
-		if got := v.Nodes[i]; got.NoWay != test.want || !got.WayOut {
+		if got := v.Nodes[i]; got.NoWay != test.want || !got.HasExit {
 			t.Errorf("through %q: no way to %q, want %q", test.exit, got.NoWay, test.want)
 		}
 	}

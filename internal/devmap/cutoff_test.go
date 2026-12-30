@@ -178,10 +178,12 @@ func TestTheLastServerGoes(t *testing.T) {
 nodes:
   - {name: home, ingress: true}
 ` + s + `  - {name: phone}
-  - {name: far}
-links: [{between: [phone, home], transports: [p2p]}]
+  - {name: far, ingress: true}
+  - {name: tablet}
+links: [{between: [phone, home], transports: [p2p]}, {between: [tablet, far], transports: [p2p]}]
 paths:
   - [phone, home]
+  - [tablet, far]
   - [home, s]
   - [far, s]
 `
@@ -190,11 +192,11 @@ paths:
 		name, computer, next string
 		cut                  []string
 	}{
-		{"from the home computer", "home", without.Replace(spec), []string{"far"}},
-		{"from nobody knows where", "", without.Replace(spec), []string{"home", "far"}},
-		{"from a phone, which the home computer never asks", "phone", without.Replace(spec), []string{"home", "far"}},
+		{"from the home computer", "home", without.Replace(spec), []string{"far", "tablet"}},
+		{"from nobody knows where", "", without.Replace(spec), []string{"home", "phone", "far", "tablet"}},
+		{"from a phone, which the home computer never asks", "phone", without.Replace(spec), []string{"home", "far", "tablet"}},
 		{"another stays alone", "home", "nodes: [{name: far}]\n", []string{"far"}},
-		{"a server stays without the computer", "home", strings.Replace(spec, "  - [home, s]\n", "", 1), []string{"home"}},
+		{"a server stays without the computer", "home", strings.Replace(spec, "  - [home, s]\n", "", 1), []string{"home", "phone"}},
 	} {
 		b := newBuilder(t)
 		b.spec(spec)

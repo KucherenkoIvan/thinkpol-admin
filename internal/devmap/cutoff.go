@@ -256,24 +256,26 @@ func (m *mapShape) cutOff(next *mapShape, order []string, computer string) []Cut
 	if network[was[computer]] == "" { // no server stays with it
 		network[was[computer]] = now[computer]
 	}
+	alone := func(id string) bool {
+		return !slices.ContainsFunc(m.Paths, func(p []string) bool { return otherEnd(p, id) != "" })
+	}
+	goes := func(id string) bool { return now[id] != "" && !alone(id) && now[id] != network[was[id]] }
 	var cut []CutNode
 	for _, id := range order {
-		alone := !slices.ContainsFunc(m.Paths, func(p []string) bool { return otherEnd(p, id) != "" })
-		if alone {
-			cut = append(cut, m.unmet(next, id)...)
-			continue
+		if goes(id) {
+			cut = append(cut, m.explain(next, now, id))
+		} else if alone(id) {
+			cut = append(cut, m.unmet(next, id, func(to string) bool { return goes(to) && id != computer })...)
 		}
-		if now[id] == network[was[id]] {
-			continue
-		}
-		cut = append(cut, m.explain(next, now, id))
 	}
 	return cut
 }
 
+const withOthers, keepOthers = "it is connected only through others that this map cuts off", "do what is said for those, and it stays connected too"
+
 // unmet is a node that has only links of Meet, once next leaves it none that opens
-// whichever of the two maps its ends have.
-func (m *mapShape) unmet(next *mapShape, id string) (cut []CutNode) {
+// whichever of the two maps its ends have, or only those to nodes that go themselves.
+func (m *mapShape) unmet(next *mapShape, id string, goes func(string) bool) (cut []CutNode) {
 	meets := slices.ContainsFunc(m.Nostr, func(relay string) bool { return slices.Contains(next.Nostr, relay) })
 	for _, dial := range m.Meet {
 		to, its := strings.CutPrefix(dial, id+" ")
@@ -283,6 +285,8 @@ func (m *mapShape) unmet(next *mapShape, id string) (cut []CutNode) {
 			cut = []CutNode{{Name: m.Nodes[id].Name, Reason: "its link to " + m.Nodes[to].Name + " goes", instead: "keep the link in this map, remove it in the next map"}}
 		case !meets:
 			cut = []CutNode{{Name: m.Nodes[id].Name, Reason: "it looks for " + m.Nodes[to].Name + " at Nostr relays that the space has no more", instead: "keep one of them, remove it in the next map"}}
+		case goes(to):
+			cut = []CutNode{{Name: m.Nodes[id].Name, Reason: withOthers, instead: keepOthers}}
 		default:
 			return nil
 		}
@@ -291,8 +295,7 @@ func (m *mapShape) unmet(next *mapShape, id string) (cut []CutNode) {
 }
 
 func (m *mapShape) explain(next *mapShape, now map[string]string, id string) CutNode {
-	c := CutNode{Name: m.Nodes[id].Name, Reason: "it is connected only through others that this map cuts off",
-		instead: "do what is said for those, and it stays connected too"}
+	c := CutNode{Name: m.Nodes[id].Name, Reason: withOthers, instead: keepOthers}
 	var servers []string
 	var why *change
 	for _, path := range m.Paths {

@@ -83,14 +83,14 @@ function Answer({ node }: { node: NodeView }) {
   const { act, publish } = useHands()
   const [lan, setLan] = useState(node.asksLan)
   const [chosen, setTunnel] = useState<boolean>()
-  const tunnel = node.wayOut && !node.noWay && (chosen ?? (node.asksTunnel || node.exitNode !== ''))
+  const tunnel = node.hasExit && !node.noWay && (chosen ?? (node.asksTunnel || node.exitNode !== ''))
   return (
     <span className="answer nodrag nopan" onClick={(event) => event.stopPropagation()}>
       <span>
         LAN
         <Switch label="LAN" on={lan} press={() => setLan(!lan)} />
       </span>
-      {node.wayOut && (
+      {node.hasExit && (
         <span className={cx(node.noWay && 'no-way')} title={node.noWay && `No way to ${node.noWay}`}>
           <span className="cut">{node.noWay ? `No way to ${node.noWay}` : 'Tunnel'}</span>
           <Switch label="Tunnel" on={tunnel} disabled={node.noWay !== ''} press={() => setTunnel(!tunnel)} />

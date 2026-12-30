@@ -107,7 +107,7 @@ export type NodeView = {
   joinCode: string
   asksLan: boolean
   asksTunnel: boolean
-  wayOut: boolean
+  hasExit: boolean
   noWay: string
   wrong: string
   health: NodeHealth

@@ -189,11 +189,8 @@ func (c *Commands) invite(ctx context.Context, space *domain.Space, device, serv
 // Approve lets the machine in that shows the join code, with LAN and Tunnel as the admin has them.
 func (c *Commands) Approve(ctx context.Context, id domain.NodeID, code string, on domain.Switches) error {
 	return c.onWaiting(ctx, id, func(space *domain.Space, device, server domain.Node) error {
-		if err := on.Some(); err != nil {
+		if err := on.CheckJoin(server); err != nil {
 			return err
-		}
-		if !on.LAN && !server.ClosedOff { // which nobody without LAN has a path to
-			return domain.Refuse("switch LAN on to join at " + server.Name)
 		}
 		if _, err := space.NameInMap(server.ID); err != nil {
 			return err

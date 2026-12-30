@@ -9,6 +9,7 @@ import (
 	"github.com/KucherenkoIvan/thinkpol-vpn/keyfile"
 	"github.com/KucherenkoIvan/thinkpol-vpn/linksettings"
 	"github.com/KucherenkoIvan/thinkpol-vpn/netmap"
+	"github.com/goccy/go-yaml/ast"
 )
 
 // The edits below return s with one thing changed in its text and the rest of it
@@ -130,7 +131,8 @@ func (s *Spec) Rename(was, now string) (*Spec, error) {
 }
 
 // renameChains leaves alone a chain with a name of its own: chainTo calls one as its exit
-// node, with -exit behind where that is taken.
+// node, with -exit behind where that is taken. One that would get too long for a chain
+// keeps the old name.
 func (s *Spec) renameChains(t *specText, node int, was, now string) {
 	taken := map[string]bool{}
 	for _, ch := range s.Chains {
@@ -145,12 +147,18 @@ func (s *Spec) renameChains(t *specText, node int, was, now string) {
 		for taken[name] {
 			name += "-exit"
 		}
+		if netmap.CheckChainName(name) != nil {
+			continue
+		}
 		taken[name] = true
 		t.set(name, "chains", i, "name")
 		for j, r := range s.Rules {
-			if r.Action.Chain == ch.Name {
-				r.Action.Chain = name
-				t.set(r.String(), "rules", j)
+			if r.Action.Chain != ch.Name {
+				continue
+			}
+			_, n, _ := t.find("rules", j)
+			if text, ok := n.(*ast.StringNode); ok { // as it is written, with its ${NAME}s
+				t.set(strings.TrimSuffix(text.Value, ch.Name)+name, "rules", j)
 			}
 		}
 		if s.Presets.Chain == ch.Name {
