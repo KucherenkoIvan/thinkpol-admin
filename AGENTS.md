@@ -1,6 +1,6 @@
 # Agent instructions
 
-A single-binary web app on [go-kernel](https://github.com/KucherenkoIvan/go-kernel). The kernel's [architecture docs](https://github.com/KucherenkoIvan/go-kernel/blob/master/docs/architecture/1-service-structure.md) and package guides are the source of truth — read them before restructuring anything. `README.md` says what the app does and who may reach it.
+A single-binary web app on [go-kernel](https://github.com/KucherenkoIvan/go-kernel). The kernel's [architecture docs](https://github.com/KucherenkoIvan/go-kernel/blob/master/docs/architecture/1-service-structure.md) and package guides are the source of truth — read them before restructuring anything. [README.md](README.md) says what the app does, [docs/inside.md](docs/inside.md) who may reach it and where things are.
 
 ## Hard rules
 
@@ -16,6 +16,8 @@ A single-binary web app on [go-kernel](https://github.com/KucherenkoIvan/go-kern
 5. **Schema changes are migrations** in `internal/shared/infra/storage/migrations/` — numbered, up-only, never edited after commit.
 6. **There is no CI — you are the CI.** `make lint`, `make test` and `make build` must pass before every commit, and `make test-page` too when the page or what it asks for changed. Tests use real components; no sleeps, no polling.
 7. **npm**: install scripts stay off, versions exact and at least 7 days old (`ui/.npmrc`), `npm ci` only. A new package needs a reason.
+8. **Privacy.** The repository is public. Nothing from anybody's private or working life goes into code, docs, comments, tests, examples or commit messages: no people, employers, private projects or packages, servers, hosts, real addresses, providers or accounts, no absolute local paths or machine specs, nothing copied from closed code. Use documentation addresses (`192.0.2.0/24`, `2001:db8::/32`) and `example.net`. Read the staged changes for such things before every commit. When unsure, leave it out.
+9. **The machine you work on is somebody's computer.** No `sudo`, nothing run as root, no system-wide installs or settings changes. Try things on the example space (`make play`), which touches no real thinkpol, `ssh` or server.
 
 ## Conventions
 
