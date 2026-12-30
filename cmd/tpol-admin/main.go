@@ -4,9 +4,11 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -55,6 +57,9 @@ func runServe(fs *flag.FlagSet, args []string, stdout, stderr io.Writer) error {
 func serve(ctx context.Context, cfg config, out io.Writer) error {
 	page, err := web.Page(cfg.devUI)
 	if err != nil {
+		return err
+	}
+	if err := makeFolder(cfg.dir, out); err != nil {
 		return err
 	}
 	if err := network.Check(cfg.dir); err != nil {
@@ -109,6 +114,31 @@ func serve(ctx context.Context, cfg config, out io.Writer) error {
 		app.Adapter{Name: "network", Run: networkFeature.Run},
 		app.Adapter{Name: "http", Run: func(ctx context.Context) error { return httpapi.Serve(ctx, r, lis) }},
 	)
+}
+
+// makeFolder makes a missing folder, but none above it: a path with more missing is a typo.
+func makeFolder(dir string, out io.Writer) error {
+	if !missing(dir) {
+		return nil
+	}
+	dir = filepath.Clean(dir)
+	above := filepath.Dir(dir)
+	if missing(above) {
+		for up := filepath.Dir(above); up != above && missing(up); up = filepath.Dir(up) {
+			above = up
+		}
+		return fmt.Errorf("can't make %s: there is no %s", dir, above)
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(out, "made the folder %s\n", dir)
+	return nil
+}
+
+func missing(path string) bool {
+	_, err := os.Stat(path)
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 func newRouter(addr net.Addr, session *web.Session, cfg config, page http.Handler, networkFeature *network.Feature) *gin.Engine {

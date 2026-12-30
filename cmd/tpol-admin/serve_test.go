@@ -47,7 +47,11 @@ func start(t *testing.T, cfg config) (link *url.URL, stop func()) {
 		_ = in.CloseWithError(io.EOF)
 		stopped <- err
 	}()
-	line, err := bufio.NewReader(out).ReadString('\n')
+	lines := bufio.NewReader(out)
+	line, err := lines.ReadString('\n')
+	if strings.HasPrefix(line, "made the folder ") {
+		line, err = lines.ReadString('\n')
+	}
 	if err != nil {
 		t.Fatalf("no link: %v, %v", err, <-stopped)
 	}
@@ -749,7 +753,6 @@ func TestServeSaysWhatIsWrongWithTheFolder(t *testing.T) {
 	noFile := errors.Unwrap(err).Error() // as this OS says it
 	cases := map[string]struct{ dir, want string }{
 		"open already":               {h.cfg.dir, "another tpol-admin is working in"},
-		"no folder":                  {filepath.Join(t.TempDir(), "none"), noFile},
 		"something else's":           {holiday, "isn't empty"},
 		"not writable":               {readOnly, "permission denied"},
 		"without the spec":           {space("spec.yaml"), "has no spec.yaml"},

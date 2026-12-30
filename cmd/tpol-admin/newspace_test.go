@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -67,6 +68,31 @@ func secret(t *testing.T, key rest.RecoveryKeyResponse) string {
 
 func lacks(part domain.Part) func(edit.View) bool {
 	return func(v edit.View) bool { return v.Lacks == part }
+}
+
+func TestServeMakesTheFolderOfANewSpace(t *testing.T) {
+	h := newFolder(t)
+	h.cfg.dir = filepath.Join(filepath.Dir(h.cfg.dir), "another")
+	link, _ := start(t, h.cfg)
+	until(t, open(t, link).tab(), lacks(domain.ItsName))
+	if runtime.GOOS != "windows" {
+		if info, err := os.Stat(h.cfg.dir); err != nil || info.Mode().Perm() != 0o700 {
+			t.Errorf("the folder: %v, %v", info, err)
+		}
+	}
+}
+
+func TestServeMakesNoFoldersAboveIt(t *testing.T) {
+	h := newFolder(t)
+	absent := filepath.Join(h.cfg.dir, "typo")
+	h.cfg.dir = filepath.Join(absent, "more", "space")
+	err := serve(t.Context(), h.cfg, io.Discard)
+	if err == nil || !strings.HasSuffix(err.Error(), "there is no "+absent) {
+		t.Errorf("%v", err)
+	}
+	if _, err := os.Stat(absent); !os.IsNotExist(err) {
+		t.Errorf("made: %v", err)
+	}
 }
 
 // The app is closed and opened after each step, and goes on where it was.

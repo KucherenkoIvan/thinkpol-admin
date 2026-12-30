@@ -7,7 +7,7 @@ make build
 bin/tpol-admin serve ~/my-space
 ```
 
-An empty folder gets a new space; a space made with the [commands](commands.md) opens as it is: `spec.yaml`, `keys/`, `map.bin`. `serve` prints a link, and on macOS and Windows opens it in the browser. The link works once; for another browser, restart the program. Run it on one of the space's devices, or on one that is to become its first, with thinkpol running: new maps go out through it. Without that everything works but Publish, joining, and removing a device that has an open invite. It runs on macOS, Windows and Linux; on Windows it takes the folder's rights from everybody but you, SYSTEM and the administrators.
+A folder that is empty or isn't there yet gets a new space; a space made with the [commands](commands.md) opens as it is: `spec.yaml`, `keys/`, `map.bin`. `serve` prints a link, and on macOS and Windows opens it in the browser. The link works once; for another browser, restart the program. Run it on one of the space's devices, or on one that is to become its first, with thinkpol running: new maps go out through it. Without that everything works but Publish, joining, and removing a device that has an open invite. It runs on macOS, Windows and Linux; on Windows it takes the folder's rights from everybody but you, SYSTEM and the administrators.
 
 | Flag | |
 |---|---|
