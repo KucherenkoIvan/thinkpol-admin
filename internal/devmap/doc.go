@@ -14,6 +14,7 @@
 //	  name: home                # overlay names <node>.home.tpol.internal
 //	  ipv4: 100.64.0.0/10       # overlay IPv4 network, inside 100.64.0.0/10; default: the space's own /24
 //	  ipv6: fd12:3456:789a::/48 # ULA /48; default: the space's own, from space.key
+//	  broadcasts: true          # members' computers hear each other's broadcasts; default false
 //	defaults:                   # optional: what a node does where neither its member nor its config.json says
 //	  connect_on_boot: true
 //	  lan: false                # a switch: only for a node that the app adds
@@ -116,6 +117,8 @@
 //     off, and they have a path to each other. So a space may have no server.
 //   - Who may sleep: a member's node, unless it has ingress on. That one is looked for, and
 //     asked for the map, as one that runs closed off is.
+//   - Broadcasts: with broadcasts on, two ends of a path that both have LAN on hear each
+//     other's ([netmap.Peer].Hears), unless one is a phone or only goes out through the other.
 //   - Help from outside the space (stun, nostr): in the sections of nodes with a
 //     p2p link or place, with the addresses that the names have when the map is built. A name
 //     without one is left out; if none of a kind has one, no map is built.

@@ -564,6 +564,12 @@ func realityDial(r *Reality, key *ecdh.PrivateKey) ([]byte, error) {
 	})
 }
 
+// hearEachOther: of two that talk, each hears the other's broadcasts. A phone's links would
+// never rest.
+func (s *Spec) hearEachOther(a, b int) bool {
+	return s.Broadcasts && !slices.ContainsFunc([]Node{s.Nodes[a], s.Nodes[b]}, func(n Node) bool { return !n.LAN || n.IsPhone() })
+}
+
 func (p *planner) addPeersAndRoutes() error {
 	s := p.s
 	// A path's ends are peers, each with its neighbour on the path as a first
@@ -578,6 +584,7 @@ func (p *planner) addPeersAndRoutes() error {
 				Addresses:    []netip.Addr{p.ipv4[peer], p.ipv6[peer]},
 				Sleeps:       s.Nodes[peer].sleeps(),
 				ExitOnly:     exitOnly && s.goesOutBy(peer, at),
+				Hears:        !exitOnly && s.hearEachOther(at, peer),
 			})
 			j = len(sec.Peers) - 1
 		}

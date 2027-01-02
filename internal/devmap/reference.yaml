@@ -34,6 +34,12 @@ space:                        # optional
   # nostr: relays at which the nodes leave sealed notes for each other. Whoever runs
   # one, or reads all its notes, sees which addresses left them and when.
   nostr: [wss://relay.example.net]
+  # true: what a program sends to everybody on the network, or to a group, reaches the
+  # members' computers too, so games and the like find each other. They are all nodes with
+  # lan on that may talk to each other, but for phones: a node with apps in its defaults, or
+  # with phone, pixel, android, tablet or ipad in its name. Without it nothing of the kind
+  # passes.
+  broadcasts: true
 
 # The space's defaults: optional. What a node does where neither its member, its
 # config.json nor its own defaults say, with the keys and bounds of config.json. One that

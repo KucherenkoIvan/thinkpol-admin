@@ -106,7 +106,10 @@ func icon(n devmap.Node) string {
 	if n.RunsClosedOff() {
 		return "server"
 	}
-	for _, by := range [][]string{{"phone", "phone", "pixel", "android", "tablet", "ipad"}, {"box", "nas", "box", "router"}, {"pc", "pc", "desktop"}} {
+	if n.IsPhone() {
+		return "phone"
+	}
+	for _, by := range [][]string{{"box", "nas", "box", "router"}, {"pc", "pc", "desktop"}} {
 		if slices.ContainsFunc(by[1:], func(word string) bool { return strings.Contains(n.Name, word) }) {
 			return by[0]
 		}

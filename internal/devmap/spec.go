@@ -41,8 +41,10 @@ type Spec struct {
 	// STUN (host:port) and Nostr (wss://…) are servers outside the space that help its
 	// nodes find each other; empty: nobody hears of them.
 	STUN, Nostr []string
-	outside     netmap.Outside // their addresses, once looked up
-	computer    string         // the admin's node, once Plan knows it; empty for none
+	// Broadcasts: the members' computers hear each other's broadcasts (hearEachOther).
+	Broadcasts bool
+	outside    netmap.Outside // their addresses, once looked up
+	computer   string         // the admin's node, once Plan knows it; empty for none
 	// Defaults are the space's, for a node without a value of its own (NodeDefaults).
 	Defaults netmap.Defaults
 	// SwitchDefaults are for a node that is added, by the switches' names in a node. No
@@ -150,6 +152,11 @@ type Node struct {
 // taken for a member's machine whose member turned LAN and tunnel off.
 func (n Node) RunsClosedOff() bool {
 	return !n.LANOrTunnel() && (n.Ingress || n.Relay || n.Egress || len(n.Listeners) > 0)
+}
+
+// IsPhone goes by the apps set for it and by its name: nothing else says so.
+func (n Node) IsPhone() bool {
+	return n.Defaults.Apps != nil || slices.ContainsFunc([]string{"phone", "pixel", "android", "tablet", "ipad"}, func(word string) bool { return strings.Contains(n.Name, word) })
 }
 
 // sleeps: it may, as a phone does, so nobody looks for it or asks it for a map.
@@ -272,6 +279,8 @@ type rawSpec struct {
 
 		STUN  rawServers `yaml:"stun"`
 		Nostr rawServers `yaml:"nostr"`
+
+		Broadcasts scalar `yaml:"broadcasts"`
 	} `yaml:"space"`
 	Defaults rawSpaceDefaults `yaml:"defaults"`
 	Lists    []rawList        `yaml:"lists"`
@@ -556,6 +565,7 @@ func (c *checker) spec(raw *rawSpec) *Spec {
 
 	s.STUN = c.servers("stun", raw.Space.STUN, publicSTUN, checkSTUN)
 	s.Nostr = c.servers("nostr", raw.Space.Nostr, publicNostr, checkNostr)
+	s.Broadcasts = c.trueOrFalse("space", "broadcasts", raw.Space.Broadcasts, false)
 	c.spaceDefaults(s, raw.Defaults)
 	listByName := c.lists(s, raw.Lists)
 	byName := map[string]int{}

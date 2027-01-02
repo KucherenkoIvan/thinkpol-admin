@@ -1317,3 +1317,49 @@ func TestPathEndsKnowTheMTUOfTheServersLinks(t *testing.T) {
 		t.Errorf("exit2, whose own link is the narrower one: %d, want 1280", got)
 	}
 }
+
+// With broadcasts on, the members' computers that talk to each other hear each other: no
+// server, no phone, and nobody that only comes for an exit.
+func TestWhoHearsWhom(t *testing.T) {
+	const spec = `nodes:
+  - {name: s, lan: false, tunnel: false, endpoints: ["udp://192.0.2.1:4500"], ingress: true, relay: true, egress: true}
+  - {name: a}
+  - {name: b}
+  - {name: c, tunnel: false}
+  - {name: my-phone}
+  - {name: galaxy, defaults: {apps: [org.example.app]}}
+  - {name: home, egress: true}
+paths:
+  - [a, s]
+  - [home, s]
+  - [a, s, b]
+  - [a, s, c]
+  - [a, s, my-phone]
+  - [a, s, galaxy]
+  - [b, s, c]
+rules:
+  - default -> chain:home
+chains:
+  - {name: home, exit_node: home}
+`
+	all := map[string][]string{"a": {"b", "c"}, "b": {"a", "c"}, "c": {"a", "b"}}
+	for space, want := range map[string]map[string][]string{"broadcasts: true": all, "broadcasts: false": nil, "name: example": nil} {
+		f := newFixture(t, "spec.yaml", []byte("space: {"+space+"}\n"+spec), nil)
+		_, secs, names := f.sections(t, 1)
+		for name, sec := range secs {
+			var got []string
+			for _, p := range sec.Peers {
+				if p.Hears {
+					got = append(got, names[p.ID])
+				}
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, want[name]) {
+				t.Errorf("%s: %s and %q hear each other, want %q", space, name, got, want[name])
+			}
+		}
+	}
+	if _, err := ParseSpec("spec.yaml", []byte("space: {broadcasts: everywhere}\n"+spec), nil); err == nil {
+		t.Error("broadcasts that are neither true nor false are taken")
+	}
+}
